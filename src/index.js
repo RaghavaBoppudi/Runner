@@ -1,4 +1,4 @@
-// Entry point: dashboard + watcher (polls nvoids every POLL_SECONDS, with jitter) + paced mailer.
+// Entry point: dashboard + watcher (polls nvoids every POLL_SECONDS, with jitter) + paced mailer + after-hours replies.
 //   node src/index.js          run everything
 //   node src/index.js --once   one poll, no dashboard, no sending (handy for testing)
 import { config, emailConfigured } from './config.js';
@@ -7,6 +7,7 @@ import { pollOnce } from './pipeline.js';
 import { listResumeFiles } from './resumes.js';
 import { startServer } from './server.js';
 import { startMailer } from './mailer.js';
+import { startAutoReplier } from './autoreply.js';
 import { refreshDrafts, clearStaleRematch, purgeOffTargetDrafts } from './actions.js';
 
 const once = process.argv.includes('--once');
@@ -30,6 +31,7 @@ if (once) {
 
 await startServer();
 const stopMailer = startMailer();
+const stopAutoReplier = startAutoReplier();
 
 let timer;
 const loop = async () => {
@@ -39,6 +41,6 @@ const loop = async () => {
 };
 loop();
 
-const stop = () => { clearTimeout(timer); stopMailer(); logEvent('info', 'shutdown', null, 'Stopped'); db.close(); process.exit(0); };
+const stop = () => { clearTimeout(timer); stopMailer(); stopAutoReplier(); logEvent('info', 'shutdown', null, 'Stopped'); db.close(); process.exit(0); };
 process.on('SIGINT', stop);
 process.on('SIGTERM', stop);

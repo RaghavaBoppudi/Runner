@@ -6,10 +6,15 @@
 // Patterns ported from the Python nvoids-resume-mailer, which tuned them on ~6,000 real nvoids postings.
 // Every entry is a case-insensitive regex; add or delete lines to widen or narrow what you get.
 
-// ── 1a. Skip if the TITLE matches ────────────────────────────────────────────
 import { cleanJd } from './matcher.js';
 import { db } from './db.js';
 import { config } from './config.js';
+
+// nvoids' own ads on the listing: skipped without fetching the job page.
+const ADVERT = /resumes? for just|hrtech offerings|job board software/i;
+export const isAdvert = (row) => ADVERT.test(row.title);
+
+// ── 1a. Skip if the TITLE matches ────────────────────────────────────────────
 
 const EXCLUDE_TITLE = [
   /hot[\s\-_.]*list/i,                                         // consultant hotlists
@@ -25,8 +30,7 @@ const EXCLUDE_TITLE = [
   // package-specific roles (title only: a JD that merely integrates with SAP etc. is fine)
   /\bsap\b/i, /\bmainframes?\b/i, /\bcobol\b/i, /\bsalesforce\b/i, /\bpeoplesoft\b/i, /\bworkday\b/i,
   /\bservicenow\b/i, /\bguidewire\b/i, /\baem\b/i,
-  // site ads
-  /resumes? for just/i, /hrtech offerings/i, /job board software/i,
+  ADVERT,   // site ads
 ];
 
 // ── 1b. Skip if the TITLE or JD matches ───────────────────────────────────────
@@ -123,9 +127,7 @@ const TECH_ROLE_TITLE = /\b(?:engineers?|developers?|programmers?|scientists?|re
 
 // Vendor blacklist (Vendors tab). A term matches the recruiter's email domain or address, the company
 // name, or appears as a phrase in the JD (e.g. "acme systems" in a gmail posting's signature).
-export function blacklistTerms() {
-  try { return db.prepare(`SELECT term FROM vendor_blacklist`).all().map(r => r.term); } catch { return []; }
-}
+const blacklistTerms = () => db.prepare(`SELECT term FROM vendor_blacklist`).all().map(r => r.term);
 export function blacklistHit(job) {
   const terms = blacklistTerms();
   if (!terms.length) return '';
@@ -193,7 +195,3 @@ export function classify(job) {
   return { keep: true, reason, flags };
 }
 
-// Ads on the listing — skip without fetching the detail page.
-export function isAdvert(row) {
-  return /resumes? for just|hrtech offerings|job board software/i.test(row.title);
-}

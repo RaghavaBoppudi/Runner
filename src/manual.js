@@ -2,23 +2,17 @@
 // posting — resume match, email in your format, Review, vendor rules, paced send — and are numbered
 // 1001, 1002, … so you can always tell them apart (nvoids numbers are in the millions).
 import { config } from './config.js';
-import { db, now, logEvent, setJobStatus } from './db.js';
+import { db, now, logEvent, setJobStatus, getJob } from './db.js';
 import { classify, blacklistHit } from './filters.js';
 import { extractLocation, signatureName } from './scraper.js';
 import { makeDraft, jdHash } from './pipeline.js';
 import { roleTitle, isGreeting, stripHiring, FIELD_LABEL } from './email.js';
 import { parseVendor, similarity } from './rules.js';
 
-export const MANUAL_START = 1001;
-export const isManual = (job) => job?.source === 'manual' || (Number(job?.id) > 0 && Number(job?.id) < 1_000_000);
+const MANUAL_START = 1001;
 
 const EMAIL_RE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
 
-// The recruiter's address in pasted text: prefer one next to "Email:"/"Reply to:"/"Contact:", and never
-// yours or a CC address. Handles "maya\n.rao@x.com" (a line break inside the address).
-function findRecruiterEmail(text) {
-  return pickRecruiterEmail(glueLines(text));
-}
 // Rejoin an address split across lines: "maya\n.rao@x.com" (next line starts with . or @), or
 // "maya.\nrao@x.com" only when that line is nothing but the address fragment, so a sentence ending
 // "…share resumes via Email." is never glued onto the address below it ("email.sourav@…").
@@ -26,7 +20,10 @@ function glueLines(text) {
   return text.replace(/([A-Za-z0-9._%+-])[ \t]*\n\s*([.@])/g, '$1$2')
     .replace(/(^|\n)[ \t]*([A-Za-z0-9._%+-]+[.@])[ \t]*\n\s*(?=[A-Za-z0-9])/g, '$1$2');
 }
-function pickRecruiterEmail(joined) {
+// The recruiter's address in pasted text: prefer one next to "Email:"/"Reply to:"/"Contact:", and never
+// yours or a CC address.
+function findRecruiterEmail(text) {
+  const joined = glueLines(text);
   const mine = new Set([config.gmailUser, config.senderEmail, ...config.ccEmails].map(s => String(s).toLowerCase()));
   const all = [...joined.matchAll(EMAIL_RE)].map(m => ({ addr: m[0].toLowerCase().replace(/\.$/, ''), at: m.index }))
     .filter(e => !mine.has(e.addr) && !/nvoids/i.test(e.addr));
@@ -89,15 +86,40 @@ function nextManualId() {
   return Math.max(MANUAL_START, max + 1);
 }
 
+const cleanText = (raw) => String(raw ?? '').replace(/\r/g, '').replace(/\u00a0/g, ' ').trim();
+// The first short line that could be a role, as a fallback headline for roleTitle.
+const firstLine = (jd) => jd.split('\n').map(l => stripHiring(l.trim())).find(l => l.length >= 3 && l.length <= 90 && !isGreeting(l) && !FIELD_LABEL.test(l)) ?? '';
+const readTitle = (fields, jd) => String(fields.title ?? '').trim() || roleTitle({ title: firstLine(jd), jd_text: jd });
+const readLocation = (fields, jd) => String(fields.location ?? '').trim() || extractLocation(jd);
+const sameJd = (hash) => db.prepare(`SELECT id, title FROM jobs WHERE jd_hash = ? AND status != 'filtered_out' ORDER BY id DESC`).all(hash);
+// Same recruiter, near-identical JD already on file → probably the same requirement.
+const twinJds = (to, jd, same) => db.prepare(`SELECT id, title, jd_text FROM jobs WHERE lower(recruiter_email) = ? ORDER BY id DESC LIMIT 50`).all(to)
+  .filter(p => !same.some(x => x.id === p.id) && similarity(p.jd_text, jd) >= config.repostSimilarity);
+
+// What a pasted JD would become, without saving anything: the paste screen shows it (and any duplicate) before you
+// create the draft. Fields you typed win over what is read from the JD.
+export function previewManualJob(fields) {
+  const jd = cleanText(fields.jd_text);
+  if (jd.length < 80) return { short: true };
+  const to = String(fields.to_email ?? '').trim().toLowerCase() || findRecruiterEmail(jd);
+  const same = sameJd(jdHash(jd));
+  const twins = parseVendor(to) ? twinJds(to, jd, same) : [];
+  const blocked = to ? blacklistHit({ recruiter_email: to, title: fields.title ?? '', jd_text: jd }) : '';
+  return {
+    to_email: to, valid_to: Boolean(parseVendor(to)), title: readTitle(fields, jd), location: readLocation(fields, jd), blocked,
+    duplicate: same.length ? duplicate('same', pickDup(same)) : twins.length ? duplicate('twin', pickDup(twins), to) : null,
+  };
+}
+
 // fields: { jd_text (required), to_email?, title?, location? } — anything left blank is read from the JD.
 export async function addManualJob(fields) {
-  const jd = String(fields.jd_text ?? '').replace(/\r/g, '').replace(/ /g, ' ').trim();
+  const jd = cleanText(fields.jd_text);
   if (jd.length < 80) throw new Error('Paste the full job description (it looks too short).');
 
   const replace = fields.replace === true || fields.replace === 'true';
   const force = !replace && (fields.force === true || fields.force === 'true');   // add anyway, as a follow-up
   const hash = jdHash(jd);
-  const same = db.prepare(`SELECT id, title FROM jobs WHERE jd_hash = ? AND status != 'filtered_out' ORDER BY id DESC`).all(hash);
+  const same = sameJd(hash);
   if (same.length && !replace && !force) return duplicate('same', pickDup(same));
 
   const to = String(fields.to_email ?? '').trim().toLowerCase() || findRecruiterEmail(jd);
@@ -105,19 +127,15 @@ export async function addManualJob(fields) {
   const bl = blacklistHit({ recruiter_email: to, title: fields.title ?? '', jd_text: jd });
   if (bl) throw new Error(`${to} is on your Blocked list (“${bl}”). Nothing was added.`);
 
-  // Same recruiter, near-identical JD already on file → probably the same requirement.
-  const prior = db.prepare(`SELECT id, title, jd_text FROM jobs WHERE lower(recruiter_email) = ? ORDER BY id DESC LIMIT 50`).all(to);
-  const twins = prior.filter(p => !same.some(x => x.id === p.id) && similarity(p.jd_text, jd) >= config.repostSimilarity);
+  const twins = twinJds(to, jd, same);
   if (twins.length && !replace && !force) return duplicate('twin', pickDup(twins), to);
   const dupOf = force && (twins.length || same.length) ? pickDup([...twins, ...same]) : null;
   const replaced = replace ? [...same, ...twins] : [];
   for (const j of replaced) { const a = priorApp(j.id); if (a && (a.status === 'sent' || a.status === 'sending')) return duplicate('twin', j, to) }
 
   const id = nextManualId();
-  const firstLine = jd.split('\n').map(l => stripHiring(l.trim())).find(l => l.length >= 3 && l.length <= 90 && !isGreeting(l) && !FIELD_LABEL.test(l)) ?? '';
-  const draftJob = { id, title: String(fields.title ?? '').trim(), jd_text: jd };
-  const title = draftJob.title || roleTitle({ ...draftJob, title: firstLine });
-  const location = String(fields.location ?? '').trim() || extractLocation(jd);
+  const title = readTitle(fields, jd);
+  const location = readLocation(fields, jd);
   const t = now();
   db.prepare(`INSERT INTO jobs (id, uid, url, title, location_listed, location_jd, posted_raw, posted_at, posted_utc, recruiter_email, recruiter_name,
                                 company, jd_text, jd_hash, status, status_reason, source, ref_id, scraped_at, updated_at)
@@ -126,7 +144,7 @@ export async function addManualJob(fields) {
   logEvent('info', 'manual_added', id, `MANUAL #${id}: “${title}” → ${to} (pasted by you)`);
   for (const j of replaced) retire(j.id, id);
 
-  const job = db.prepare(`SELECT * FROM jobs WHERE id = ?`).get(id);
+  const job = getJob(id);
   const verdict = classify(job);
   if (!verdict.keep) verdict.flags.unshift(`Would have been skipped if it came from nvoids: ${verdict.reason}`);
   if (dupOf) verdict.flags.unshift(followUpFlag(dupOf));

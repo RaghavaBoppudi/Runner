@@ -1,13 +1,13 @@
 // Everything you can do to a draft from the dashboard. Approving only QUEUES the email — the paced
 // mailer (mailer.js) sends it, after re-checking the vendor rules.
-import { db, now, logEvent, audit, setJobStatus, getApp, updateApp, getState, setState } from './db.js';
+import { db, now, logEvent, audit, setJobStatus, getApp, getJob, updateApp, getState, setState } from './db.js';
 import { listResumeFiles, rankResumes } from './resumes.js';
 import { config } from './config.js';
 import { buildDraft, assertNoSourceMention, assertNoJobDetails, normalizeCcEmails, ccFor } from './email.js';
 import { lockFor, lockLabel, parseVendor, tomorrow, nextMonday } from './rules.js';
 import { blacklistHit, blockedAddress, classify } from './filters.js';
 
-const jobOf = (app) => db.prepare(`SELECT * FROM jobs WHERE id = ?`).get(app.job_id);
+const jobOf = (app) => getJob(app.job_id);
 
 function mustGet(id) {
   const app = getApp(Number(id));
@@ -251,7 +251,7 @@ export function rematchStatus() {
   return { done: 0, total: 0, changed: 0, ...saved, running: rematchRunning, stopping: rematchRunning && rematchStopRequested };
 }
 
-function startRematch(ids) {
+export function rematchSome(ids) {
   if (rematchRunning) throw new Error('A re-match is already running');
   rematchRunning = true;
   rematchStopRequested = false;
@@ -281,11 +281,7 @@ function startRematch(ids) {
 export function rematchAll(source = '') {
   const where = source === 'manual' ? `AND j.source = 'manual'` : source === 'nvoids' ? `AND j.source IS NOT 'manual'` : '';
   const ids = db.prepare(`SELECT a.id FROM applications a JOIN jobs j ON j.id = a.job_id WHERE a.status IN ('draft','failed') ${where} ORDER BY a.job_id DESC`).all().map(r => r.id);
-  return startRematch(ids);
-}
-
-export function rematchSome(ids) {
-  return startRematch(ids);
+  return rematchSome(ids);
 }
 
 export function stopRematch() {

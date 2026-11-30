@@ -20,7 +20,7 @@ every 60s ─► nvoids listing ─► new job ids only ─► open each posting
               A vendor LOCK overrides the pick.
                                                      │
                                                      ▼
-                       Review tab: PRIORITY (posted < 10 min ago) · Standard · Held
+                       Queue: New (posted < 10 min ago) · Needs attention · Ready
                        you can change the resume, To, subject or text → Approve → queue
                                                      │
                                                      ▼
@@ -57,30 +57,60 @@ that, each check only opens postings newer than the last one it saw.
 
 ## Dashboard
 
+Three tabs, full width, so the screen is used for content:
+
 | Tab | What's there |
 |---|---|
-| **Review** | **Priority** drafts (posted in the last 10 min) at the top, then emails **Held** by a vendor rule (with the reason and the buttons to resolve them), then **Standard** drafts, then the **queue** of approved emails waiting to send (with **Pull back**). Each draft shows a resume dropdown with every folder's match %, the JD skills the resume covers and misses, warnings, the editable email, and the full JD. |
-| **Applied** | Everything sent, skipped or failed: sent time, approved time, resume folder, match %, lock, location and recruiter. CSV download, plus `Sent_History.md` (each email's exact text and the full JD). |
-| **Vendors** | Add, edit or remove **permanent locks**. Shows every vendor you've emailed (sends, this week, last sent, folders sent, today's folder, lock) and the change history. |
-| **All scraped** | Every posting the bot saw, with its status and why it was kept or dropped. |
-| **Log** | Every check, draft, approval, hold, send and error. |
-| **Health** | App status and a **CC recipients** field. Save one or more comma-separated email addresses here; the setting applies immediately and persists across restarts. |
+| **Queue** | The drafts on the left (**New** in the last 10 min, **Needs attention**: held or failed, **Ready**, then **Queued** in sending order), the open email in the middle, its job description and match details on the right. It opens on the top draft; **Approve** or **Skip** moves straight to the next one, which is already loaded. A queued email can still be edited (it keeps its place) or pulled back. Keys: `j`/`k` move, `a` approve, `s` skip, `r` re-match, `x` select, `/` filter. |
+| **Sent** | Everything sent, skipped, failed or expired on the left, searchable by anything in it; the one you pick on the right, exactly as it went out, with the attached resume to open or download. |
+| **Settings** | Sending and watcher switches, Gmail, dry run, daily cap, test email, CC list, rescue, after-hours replies, today's numbers, your data (resumes, Log, Postings, `Sent_History.md`, CSV exports), recruiters and their statuses, resume locks and the blocked list. |
 
-Header controls: **Pause sending** (the queue waits), **Pause watcher** (stops checking nvoids),
-**Check now**, **Test email to me**, a countdown to the next send, sent today / daily cap, and a
-**DRY RUN** badge when it's on. The pause switches survive restarts.
+**New draft from a JD:** paste a job description anywhere outside a text field (or press `n`, or **New**). The
+screen shows the JD beside what Runevoid read from it (recruiter, role, location) and any duplicate before anything
+is saved; fix a field if needed and press **⌘↩**. A duplicate never blocks: you can create it anyway, send it now,
+resend the same resume, or replace the earlier one.
 
-Look and sound: the dashboard is drawn as a 1-bit desktop window (`public/runevoid.css`, set in Archivo,
-bundled in `public/fonts` under the SIL Open Font License). Buttons and keys make mechanical click sounds,
-synthesised in the browser by `public/clicks.js`; the speaker button in the title bar turns them off.
-The dashboard opens in the light theme; the sun/moon button beside it switches to dark (`public/theme.js`).
-The browser remembers both choices. Scrollbars are drawn by the page (`public/scrollbars.js`) so they look the
-same in every browser; text boxes grow with their text instead of scrolling.
-Messages, confirmations and drop-down menus are drawn by the page too (`public/dialogs.js`, `public/menus.js`),
-and the app icons (`public/favicon.svg`, `favicon-32.png`, `apple-touch-icon.png`) are 1-bit pixel art.
+**⌘K** opens the command bar: go to any page, pause or resume sending and the watcher, scan, rescue, re-match,
+send a test, export, switch theme, or search everything (emails, names, phone numbers, companies, job numbers).
 
-The CC list can also be set in `.env` as `CC_EMAILS`. Once you save a list in the dashboard's Health
-tab, that saved list takes precedence over `.env`; clear the field and save to remove all CC recipients.
+The top bar shows what needs you (Gmail not connected, a failed check, failed sends, dry run), whether the watcher and
+sending are on, the countdown to the next send and today's count.
+
+Look: Archivo (bundled in `public/fonts` under the SIL Open Font License), cream and ink with one orange accent,
+1px rules and no boxes (`public/runevoid.css`); light by default, the sun/moon button switches to dark. Page code is
+in `public/app.js` (shared: actions, ⌘K, paste screen), `queue.js`, `sent.js` and `settings.js`; messages,
+confirmations and drop-down menus are drawn by `public/dialogs.js` and `public/menus.js`.
+
+The CC list can also be set in `.env` as `CC_EMAILS`. Once you save a list in Settings, that saved list takes precedence over `.env`; clear the field and save to remove all CC recipients.
+
+## After-hours replies
+
+On weekday evenings Runevoid answers new email so recruiters know you got it. From **7 PM on your Mac's clock**
+until the next **9 AM New York time** (EST or EDT, whichever applies), every new email in Gmail's **Primary** inbox gets
+one reply in its thread, from `templates/autoreply.txt`:
+
+> Hi Maya, Thanks for your email. I've received it and will get back to you by 9 AM ET with everything you've asked for.
+
+The window starts by your Mac's time zone and ends by New York time, wherever you are. A window that opens on
+Friday evening closes on Saturday at 9 AM ET; Saturday and Sunday evenings have none. The inbox is read every 2 minutes
+over IMAP with the same app password. Nothing is marked as read.
+
+A sender gets **one** reply per evening. No reply goes to: you or your CC list; the Blocked list; no-reply and system
+senders; mailing lists and mass mail (anything with an unsubscribe header); bulk mail; calendar invites; other
+auto-replies and bounces; or anyone you already wrote to yourself after their email arrived. Each reply is marked
+`Auto-Submitted: auto-replied`, so other auto-responders don't answer it. At most 100 replies go out per evening.
+
+Turn it on or off in **Status → After-hours replies**, which also lists the latest decisions and why each email was
+or wasn't answered. It only works while Runevoid runs and the Mac is awake: a closed lid means no replies.
+Set `AUTOREPLY_DRY_RUN=true` in `.env` to log what it would send without sending (`DRY_RUN` does this too).
+
+| `.env` | Default | |
+|---|---|---|
+| `AUTOREPLY_START_HOUR` | `19` | Hour on this Mac's clock the window opens |
+| `AUTOREPLY_END_HOUR` / `AUTOREPLY_END_TZ` | `9` / `America/New_York` | When it closes |
+| `AUTOREPLY_DAYS` | `1-5` | Evenings it opens (0 = Sunday … 6 = Saturday) |
+| `AUTOREPLY_PRIMARY_ONLY` | `true` | Skip Gmail's Promotions, Social, Updates and Forums tabs |
+| `AUTOREPLY_MAX_PER_EVENING` | `100` | Safety limit |
 
 ## Vendor rules
 
@@ -90,7 +120,7 @@ what has really gone out.
 
 | Rule | What happens | Your options when held |
 |---|---|---|
-| **Permanent lock** (Vendors tab) | The vendor only ever gets the locked resume folder. Drafts use it from the start. If you lock after a draft exists, the text is rewritten for the locked resume (or held if you edited it). If the locked file is missing, or fits the job below `MIN_MATCH_SCORE`, the email is held and no other resume is substituted. | Switch to locked resume · Retry · Skip |
+| **Permanent lock** (Settings → Resume locks) | The vendor only ever gets the locked resume folder. Drafts use it from the start. If you lock after a draft exists, the text is rewritten for the locked resume (or held if you edited it). If the locked file is missing, or fits the job below `MIN_MATCH_SCORE`, the email is held and no other resume is substituted. | Switch to locked resume · Retry · Skip |
 | **Repost** | Held if the same vendor already got the same job title within 30 days, or a ≥70%-identical JD within 3 hours. | Not a repost, send anyway · Skip |
 | **Same-day** | A vendor never gets two **different** resumes on the same day. The same resume twice is fine. | Use today's resume · Send tomorrow · Skip |
 | **Weekly cap** | At most 3 emails per address per calendar week (resets Monday). | Send next week · Skip |
@@ -101,16 +131,14 @@ signature, words nvoids scrubbed such as "(No )", a work-authorization status in
 "local only", or a W2 mention; the JD is thin; someone else at the same company got a different
 resume; or the same JD already went out through another vendor (double-submission risk).
 
-The bot can't tell when a vendor submits you (it doesn't read your inbox). Add the lock yourself
-when that happens.
+The bot can't tell when a vendor submits you (only the after-hours replies read your inbox, and they don't track
+submissions). Add the lock yourself when that happens.
 
 ## Resumes
 
-The bot reads `.docx` files placed directly in `RESUMES_DIR` and also supports the older
-`RESUMES_DIR/<number>/Resume.docx` layout. To add a resume, copy its Word `.docx` file into
-`RESUMES_DIR`; its filename (without `.docx`) is its name in the dashboard and in vendor locks.
-For example, `AI Resume.docx` appears as **AI Resume**. You can also keep numbered subfolders;
-those appear as **Folder 1**, **Folder 2**, and so on. Edited resumes are re-read automatically.
+The bot reads every `.docx` file placed directly in `RESUMES_DIR`. To add a resume, copy its Word file
+there; its filename (without `.docx`) is its name in the dashboard and in vendor locks. For example,
+`AI Resume.docx` appears as **AI Resume**. Edited resumes are re-read automatically.
 
 **Match %** = the share of the JD's *weighted* skills that the resume also has (`src/matcher.js`, using the
 ~300-skill list in `src/vocab.js` ported from the Python mailer). A skill counts more when it's in the job
@@ -120,7 +148,7 @@ TensorFlow), and "AWS or Azure" is satisfied by either. Terms missing from the v
 when found in explicit skill/technology lists or clauses such as "experience with X"; those terms are
 matched literally against each resume. nvoids' auto-generated `Keywords:` line and the recruiter's
 signature are ignored. Low-fit scraped postings retain their ranking and missing-keyword details in
-"All scraped"; older low-fit postings can be re-scored there with the current matcher.
+Postings (Settings → Data); older low-fit postings can be re-scored there with the current matcher.
 
 The Review list keeps priority postings separate from standard ones; each group is sorted by the best
 match across your resumes, with the selected resume shown alongside it.

@@ -19,13 +19,13 @@ export const EMAIL_OMIT = new Set(['ai']);
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const aliasPattern = (a) => a.split(/\s+/).map(esc).join('[\\s\\-]+');
 
-export const TERMS = new Map();   // key → { key, display, weight, re }
+const TERMS = new Map();   // key → { key, display, weight, re }
 for (const [display, aliases] of VOCAB) {
   const key = display.toLowerCase();
   // A skill can be extended in a later vocabulary group. Merge spellings instead of
   // silently replacing earlier aliases (for example JavaScript / ECMAScript).
   const prior = TERMS.get(key);
-  const spellings = [...new Set([key, ...(prior?.spellings ?? []), ...aliases])].sort((a, b) => b.length - a.length);
+  const spellings = [...new Set([key, ...(prior?.spellings ?? []), ...aliases.map(a => a.toLowerCase())])].sort((a, b) => b.length - a.length);
   TERMS.set(key, {
     key, display, spellings,
     weight: GENERIC.has(key) ? GENERIC_WEIGHT : 1,

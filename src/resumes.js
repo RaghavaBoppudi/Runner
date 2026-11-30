@@ -1,7 +1,6 @@
 // Resume library + matcher.
 //
-// Library: Word files directly in RESUMES_DIR (identified by filename), plus legacy
-// <RESUMES_DIR>/<N>/<RESUME_FILE_NAME> numbered folders.
+// Library: every Word file directly in RESUMES_DIR is one resume, named by its file name.
 // Matching is fully local (no API):
 //   score = weighted keyword coverage (matcher.js: the share of the JD's skill weight the resume has)
 //   near-ties (within resume-lanes.json `tie_gap`) → the job title's lane, then the on-device embedding
@@ -25,20 +24,13 @@ const RESUME_CACHE_DIR = join(config.dataDir, 'resume-cache');
 
 export function listResumeFiles() {
   if (!existsSync(config.resumesDir)) return [];
-  const entries = readdirSync(config.resumesDir, { withFileTypes: true });
-  const direct = entries
+  return readdirSync(config.resumesDir, { withFileTypes: true })
     .filter(d => d.isFile() && !d.name.startsWith('~$') && extname(d.name).toLowerCase() === '.docx')
-    .map(d => ({ folder: basename(d.name, extname(d.name)), name: basename(d.name, extname(d.name)), path: join(config.resumesDir, d.name) }));
-  const numbered = entries
-    .filter(d => d.isDirectory() && /^\d+$/.test(d.name))
-    .map(d => ({ folder: d.name, name: `Folder ${d.name}`, path: join(config.resumesDir, d.name, config.resumeFileName) }))
-    .filter(r => existsSync(r.path));
-  return [...direct, ...numbered].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
+    .map(d => { const name = basename(d.name, extname(d.name)); return { folder: name, name, path: join(config.resumesDir, d.name) }; })
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
 }
 
-export function resumeLabel(folder) {
-  return listResumeFiles().find(r => r.folder === String(folder))?.name ?? ( /^\d+$/.test(String(folder)) ? `Folder ${folder}` : String(folder ?? ''));
-}
+
 
 async function loadResume(info) {
   const { path } = info;
@@ -61,8 +53,7 @@ function makeResumeEntry({ folder, name, path }, stat, saved) {
   const text = saved.text;
   return {
     folder, name: name ?? folder, path, mtimeMs: stat.mtimeMs, size: stat.size,
-    text, chunks: saved.chunks, vecs: saved.vecs ?? null,
-    skills: skillsIn(text), terms: countTerms(text),
+    text, chunks: saved.chunks, vecs: saved.vecs ?? null, terms: countTerms(text),
   };
 }
 
@@ -101,7 +92,7 @@ async function loadResumeData(info, stat) {
   return entry;
 }
 
-export async function loadLibrary() {
+async function loadLibrary() {
   const files = listResumeFiles();
   const out = [];
   for (const f of files) {
@@ -158,39 +149,6 @@ function semanticScore(jdVecs, resumeVecs) {
   const mean = best.reduce((s, v) => s + v, 0) / best.length;
   // MiniLM cosine for related tech text sits ~0.2–0.8; stretch to 0..1.
   return Math.min(1, Math.max(0, (mean - 0.2) / 0.6));
-}
-
-// ── Skill keywords ────────────────────────────────────────────────────────────
-
-const SKILLS = {
-  'Python': /\bpython\b/i, 'Java': /\bjava\b(?!script)/i, 'Scala': /\bscala\b/i, 'SQL': /\bsql\b/i, 'R': /\bR\b(?= |,|\/)/,
-  'Go': /\bgolang\b/i, 'TypeScript': /\btypescript\b/i, 'C++': /c\+\+/i,
-  'LLM': /\bllms?\b|large language model/i, 'Generative AI': /generative ai|\bgen ?ai\b/i, 'RAG': /\brag\b|retrieval[- ]augmented/i,
-  'Agents': /\bagentic\b|ai agents?|multi-agent/i, 'Prompt engineering': /prompt engineering/i, 'Fine-tuning': /fine[- ]?tun|lora|qlora|peft/i,
-  'LangChain': /langchain/i, 'LangGraph': /langgraph/i, 'LlamaIndex': /llama ?index/i, 'CrewAI': /crewai/i, 'AutoGen': /autogen/i,
-  'OpenAI': /openai|gpt-?[345]/i, 'Claude': /\bclaude\b|anthropic/i, 'Gemini': /\bgemini\b/i, 'Llama': /\bllama\b/i, 'Hugging Face': /hugging ?face/i,
-  'Vector DB': /vector (?:db|database|store|search)/i, 'Pinecone': /pinecone/i, 'FAISS': /\bfaiss\b/i, 'Chroma': /chroma(?:db)?\b/i, 'Weaviate': /weaviate/i, 'pgvector': /pgvector/i,
-  'Elasticsearch/OpenSearch': /elasticsearch|opensearch/i,
-  'Machine learning': /machine learning/i, 'Deep learning': /deep learning|neural network/i, 'NLP': /\bnlp\b|natural language/i, 'Computer vision': /computer vision|\bopencv\b|yolo/i,
-  'PyTorch': /pytorch/i, 'TensorFlow': /tensorflow|keras/i, 'scikit-learn': /scikit|sklearn/i, 'XGBoost': /xgboost|lightgbm/i, 'Transformers': /\btransformers?\b|\bbert\b/i,
-  'MLOps': /\bmlops\b/i, 'LLMOps': /\bllmops\b/i, 'MLflow': /mlflow/i, 'Kubeflow': /kubeflow/i, 'Airflow': /airflow/i,
-  'SageMaker': /sagemaker/i, 'Bedrock': /\bbedrock\b/i, 'Vertex AI': /vertex ai/i, 'Azure ML': /azure (?:ml|machine learning)/i, 'Azure OpenAI': /azure openai/i, 'Databricks': /databricks/i, 'Azure Data Factory': /data factory|\badf\b/i,
-  'AWS': /\baws\b|amazon web services/i, 'Azure': /\bazure\b/i, 'GCP': /\bgcp\b|google cloud/i,
-  'Docker': /docker/i, 'Kubernetes': /kubernetes|\bk8s\b|\beks\b|\baks\b|\bgke\b/i, 'Terraform': /terraform/i, 'CI/CD': /ci\/cd|github actions|jenkins|gitlab ci/i,
-  'ETL': /\betl\b|\belt\b pipelines?|data integration/i,
-  'Spark': /\bspark\b|pyspark/i, 'Kafka': /kafka/i, 'Snowflake': /snowflake/i, 'FastAPI': /fastapi/i, 'Flask': /\bflask\b/i, 'REST APIs': /rest(?:ful)? api/i,
-  'Model serving': /model serving|triton|vllm|torchserve|bentoml|ray serve/i, 'Evaluation': /\bevals?\b|evaluation framework|ragas|llm-as-a-judge/i,
-  'Responsible AI': /responsible ai|ai governance|guardrails/i, 'Power BI': /power ?bi/i, 'Tableau': /tableau/i,
-};
-
-function skillsIn(text) {
-  return new Set(Object.entries(SKILLS).filter(([, re]) => re.test(text)).map(([k]) => k));
-}
-
-// Where a skill first shows up in the JD — earlier = more central to the posting.
-function firstPos(text, skill) {
-  const m = SKILLS[skill].exec(text);
-  return m ? m.index : Infinity;
 }
 
 // ── Background themes for the email ("My background includes …") ────────────
@@ -360,7 +318,7 @@ export async function rankResumes(jdText, title = '') {
 //   RoleFit modestly rewards evidence aligned with senior/lead titles; mid-level stays neutral.
 //   The former 1.4–1.5 multi-stack multiplier saturated many scores at 100 despite incomplete JD coverage.
 
-function familyOf(folder, cfg, resumeTerms = new Map(), resumeText = '') {
+function familyOf(folder, cfg, resumeTerms = new Map()) {
   for (const [fam, folders] of Object.entries(cfg.families ?? {})) if (folders.map(String).includes(String(folder))) return [fam];
   // Most current resumes are named files, not numbered folders. Their curated filenames are much more
   // discriminative than body text, where broad keyword mentions otherwise make every resume look alike.
@@ -384,14 +342,13 @@ function familyOf(folder, cfg, resumeTerms = new Map(), resumeText = '') {
 }
 
 // Every family the title names, in the order of `job_families` ("Java Lead [AI driven]" → java + ai).
-export function jobFamilies(title, cfg) {
+function jobFamilies(title, cfg) {
   const t = words(title);
   const fams = (cfg.job_families ?? []).filter(([, phrases]) => phrases.some(p => t.includes(words(p)))).map(([fam]) => fam);
   // An `exclusive` family wins alone: "AI Governance Consultant" is a governance job, not also an AI one.
   const only = fams.find(f => (cfg.exclusive ?? []).includes(f));
   return only ? [only] : fams;
 }
-export function jobFamily(title, cfg) { return jobFamilies(title, cfg)[0] ?? ''; }
 
 // Clusters the JD really spans: at least 2 of its skills, or 15% of its keyword weight.
 function clustersIn(weights, cfg) {
@@ -406,7 +363,6 @@ function clustersIn(weights, cfg) {
 }
 
 function damage({ base, folder, lane, jobFams, jdClusters, resumeTerms, resumeText, title, cfg }) {
-  const d = 100; // title/resume lane belongs in the explanation and tie-breaks, not a coverage multiplier.
   const covered = jdClusters.filter(c => c.keys.length && c.keys.filter(k => resumeTerms.has(k)).length / c.keys.length >= 0.5);
   const jdClusterSkills = jdClusters.flatMap(c => c.keys);
   const uniqueClusterSkills = [...new Set(jdClusterSkills)];
@@ -415,7 +371,7 @@ function damage({ base, folder, lane, jobFams, jdClusters, resumeTerms, resumeTe
     : 1;
   const dmgType = 0.90 + 0.10 * stackCoverage;
   const crit = (cfg.custom ?? []).map(String).includes(String(folder)) && base >= 50 ? 1.02 : 1.0;
-  const families = familyOf(folder, cfg, resumeTerms, resumeText);
+  const families = familyOf(folder, cfg, resumeTerms);
   const familyClashes = jobFams.flatMap(j => families.map(f => cfg.resistance?.[j]?.[f] ?? 0));
   const R = familyClashes.length ? Math.min(...familyClashes) : 0;
   const res = R >= 75 ? 100 / (4 * R + 100) : 1 - R / 100;
@@ -430,8 +386,8 @@ function damage({ base, folder, lane, jobFams, jdClusters, resumeTerms, resumeTe
     : seniorRole && maxYears >= 8 ? 1.02
     : 1.0;
   const final = Math.min(base, base * dmgType * crit * res * def * roleFit);
-  return { final, parts: { d, base: Math.round(base), dmgType: Math.round(dmgType * 100) / 100, stackCoverage: Math.round(stackCoverage * 100), crit, R, res: Math.round(res * 100) / 100, def, roleFit, roleBand: leadRole ? 'lead' : seniorRole ? 'senior' : midRole ? 'mid-level' : 'unspecified', families, clusters: covered.map(c => c.name), jdClusters: jdClusters.map(c => c.name) } };
+  return { final, parts: { base: Math.round(base), dmgType: Math.round(dmgType * 100) / 100, stackCoverage: Math.round(stackCoverage * 100), crit, R, res: Math.round(res * 100) / 100, def, roleFit, roleBand: leadRole ? 'lead' : seniorRole ? 'senior' : midRole ? 'mid-level' : 'unspecified', families, clusters: covered.map(c => c.name), jdClusters: jdClusters.map(c => c.name) } };
 }
 
 // The job family for a title, using resume-lanes.json (for neutral fallbacks elsewhere).
-export function familyForTitle(title) { return jobFamily(title, lanes()); }
+export const familyForTitle = (title) => jobFamilies(title, lanes())[0] ?? '';

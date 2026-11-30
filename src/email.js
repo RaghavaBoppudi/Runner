@@ -1,6 +1,7 @@
 // Drafting, the Gmail connection, and the human-readable Sent_History.md.
 // Nothing here decides WHEN to send — that's the paced queue in mailer.js.
-import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { basename, join } from 'node:path';
 import nodemailer from 'nodemailer';
 import { config, emailConfigured, ROOT } from './config.js';
@@ -27,7 +28,7 @@ function fill(tpl, vars) {
 
 // Only greet by name when it looks like a real name ("Maya"), not a mailbox handle ("jdoe24").
 // Falls back to a first.last address ("maya.rao@…" → "Maya").
-function firstName(name, email) {
+export function firstName(name, email) {
   const w = (name ?? '').trim().split(/\s+/)[0]?.replace(/[^A-Za-z'-]/g, '');
   // "Maya", "maya" or "MAYA" → "Maya"; never a role word ("Hi Hr,", "Hi Team,").
   if (w && w.length > 1 && /^[A-Za-z]/.test(w) && !/^(?:hr|team|recruiter|recruiters|recruiting|recruitment|admin|info|jobs|careers|hiring|talent|sales|support|staffing|contact|hello|dear|mr|ms|mrs)$/i.test(w))
@@ -40,7 +41,6 @@ function firstName(name, email) {
 // "URGENT REQUIREMENT : AI APP Engineer-W2-Onsite.-Atlanta, GA", "Only :: Contract :: Senior AI Engineer :: Fort Worth, TX".
 // The headline is split into pieces at its separators; pieces that are only noise (urgency, visa, W2/C2C, local-only,
 // work mode, cities/states, pay, durations, ticket numbers) are dropped, and the piece that names the role is kept.
-const ROLE_WORD = /\b(?:AI|A\.I\.|ML|LLMs?|Gen ?AI|GenAI|NLP|MLOps|Data|Cloud|Engineer|Architect|Developer|Consultant|Scientist|Lead|Manager|Analyst|Specialist|Programmer|Administrator)\b/i;
 const ROLE_NOUN = /\b(?:engineers?|engineering|developers?|architects?|scientists?|leads?|consultants?|analysts?|managers?|specialists?|programmers?|administrators?|admins?|fde|sre|devsecops|devops|experts?|sme|directors?|researchers?|designers?|testers?|owners?)\b/gi;
 const AI_WORD = /\b(?:AI|A\.I\.|ML|GenAI|Gen AI|LLMs?|NLP|MLOps|LLMOps|RAG|Agentic)\b/;
 const STATE_CODES = 'AL|AK|AZ|AR|CA|CO|CT|DE|FL|Fl|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY|DC';
@@ -103,7 +103,7 @@ function fixShouting(s) {
   return s.replace(/[A-Za-z][A-Za-z.]*/g, w => /^[A-Z]{2,4}$/.test(w) || /^(?:[A-Z]\.)+$/.test(w) ? w : w[0].toUpperCase() + w.slice(1).toLowerCase());
 }
 
-export function cleanTitle(t) {
+function cleanTitle(t) {
   let base = String(t ?? '').replace(/\s*\(\s*/g, ' (').replace(/\s*\)\s*/g, ') ')   // "Intelligence(AI)consultant"
     .replace(/artificial intelligence\s*(?:\(\s*AI\s*\)|,\s*AI\b)\s*/i, 'AI ')          // "Artificial Intelligence (AI) Consultant" → "AI Consultant"
     .replace(/\bAI_ML\b/gi, 'AI/ML')
@@ -195,18 +195,6 @@ export function roleTitle(job) {
   if (roleLine) return cleanTitle(roleLine);
   if (!isGreeting(job.title) && !isGreeting(head) && !FIELD_LABEL.test(job.title ?? '') && head.length >= 3) return head;
   return FAMILY_TITLE[familyForTitle(`${job.title ?? ''} ${jd.slice(0, 400)}`)] ?? 'AI/ML Engineer';
-}
-
-// "(Phoenix, AZ – Job ID: 3778363)" / "(Remote – Job ID: …)" / "(Job ID: …)"
-function placeAndId(loc, id) {
-  let place = '';
-  if (/^\s*(?:100%\s*)?remote\b/i.test(loc ?? '')) place = 'Remote';
-  else if (loc) {
-    const p = loc.replace(/\s*[(\-–|].*$/, '').replace(/,?\s*(?:USA|United States)$/i, '').trim();
-    if (p.length > 2 && p.length < 40) place = p;
-  }
-  const idPart = id ? `Job ID: ${id}` : '';
-  return [place, idPart].filter(Boolean).join(' – ');
 }
 
 // The end client when the JD names one: "initiatives at Amex", "Prior Amex (American Express) experience",
@@ -386,7 +374,7 @@ export function buildDraft(job, chosen, { thin = false } = {}) {
 const BOLD = /\b(C-?2-?C|H-?1-?B)\b/gi;
 const plainText = (body) => body.replace(/\*\*/g, '');
 const escHtml = (s) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-export function toHtml(body) {
+function toHtml(body) {
   const html = escHtml(plainText(body)).replace(BOLD, '<b>$1</b>').replace(/\n/g, '<br>\n');
   return `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#222">${html}</div>`;
 }
@@ -436,7 +424,7 @@ export function assertNoJobDetails(job, subject, body) {
 }
 
 let transporter = null;
-function getTransport() {
+export function getTransport() {
   transporter ??= nodemailer.createTransport({
     service: 'gmail',
     auth: { user: config.gmailUser, pass: config.gmailAppPassword },
@@ -501,14 +489,31 @@ export async function deliver({ to, subject, body, resumePath, cc = ccFor(to) })
     html: toHtml(body),
     attachments: [{ filename: basename(resumePath), path: resumePath }],
   });
-  return info.messageId ?? null;
+  return { messageId: info.messageId ?? null, cc };
+}
+
+// The body as the recruiter saw it, for the dashboard: same text and bold as the HTML part, without its inline colours.
+export function sentBodyHtml(body) {
+  return escHtml(plainText(String(body ?? ''))).replace(BOLD, '<b>$1</b>');
+}
+
+// Keep the exact resume that is about to be attached: data/sent-resumes/<first 16 of sha256>/<file name>.
+// Content-addressed, so the same version is stored once however many times it is sent, and editing the
+// original on the Desktop later never changes what an old email shows.
+const SENT_RESUMES_DIR = join(config.dataDir, 'sent-resumes');
+export function snapshotResume(resumePath) {
+  const buf = readFileSync(resumePath);
+  const dir = join(SENT_RESUMES_DIR, createHash('sha256').update(buf).digest('hex').slice(0, 16));
+  const out = join(dir, basename(resumePath));
+  if (!existsSync(out)) { mkdirSync(dir, { recursive: true }); writeFileSync(out, buf); }
+  return out;
 }
 
 // A complete sample email with a real resume attached, sent only to your own Gmail address.
 export async function sendTestToSelf(resumePath) {
   const job = { id: 0, title: 'Senior GenAI Engineer (sample)', location_jd: 'Remote', recruiter_name: config.senderName, company: '' };
   const d = buildDraft(job, { matched: ['Python', 'LLM', 'RAG', 'LangChain'] });
-  return deliver({ to: config.gmailUser, subject: `[TEST] ${d.subject}`, body: d.body, resumePath, cc: [] });
+  return (await deliver({ to: config.gmailUser, subject: `[TEST] ${d.subject}`, body: d.body, resumePath, cc: [] })).messageId;
 }
 
 // Human-readable log, appended right after each real send. Never read back by the program.

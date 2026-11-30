@@ -1,4 +1,4 @@
-// Loads .env (if present) and exposes typed settings. Uses Node's built-in env-file loader.
+// Loads .env (if present, with Node's built-in loader) and exposes typed settings.
 import { existsSync, mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,6 +11,15 @@ if (existsSync(envPath)) process.loadEnvFile(envPath);
 const num = (v, d) => (v === undefined || v === '' || Number.isNaN(Number(v)) ? d : Number(v));
 const bool = (v, d) => (v === undefined || v === '' ? d : /^(1|true|yes|on)$/i.test(v));
 
+function dayset(v) {
+  const days = new Set();
+  for (const part of String(v).split(',')) {
+    const m = /^\s*([0-6])\s*(?:-\s*([0-6]))?\s*$/.exec(part);
+    if (m) for (let d = Number(m[1]); d <= Number(m[2] ?? m[1]); d++) days.add(d);
+  }
+  return days.size ? days : new Set([1, 2, 3, 4, 5]);
+}
+
 export const config = {
   gmailUser:        process.env.GMAIL_USER ?? '',
   gmailAppPassword: (process.env.GMAIL_APP_PASSWORD ?? '').replace(/\s+/g, ''),
@@ -22,8 +31,7 @@ export const config = {
   // CC'd on every recruiter email (comma-separated). Not on "Test email to me".
   ccEmails:         (process.env.CC_EMAILS ?? '').split(',').map(s => s.trim()).filter(Boolean),
 
-  resumesDir:     process.env.RESUMES_DIR ?? 'C:\\Resumes',
-  resumeFileName: process.env.RESUME_FILE_NAME ?? 'Resume.docx',
+  resumesDir: process.env.RESUMES_DIR ?? join(ROOT, 'resumes'),   // every .docx directly in it is one resume
 
   pollSeconds:     Math.max(60, num(process.env.POLL_SECONDS, 60)),
   maxCatchupPages: num(process.env.MAX_CATCHUP_PAGES, 3),
@@ -32,8 +40,8 @@ export const config = {
 
   // Matching gates
   minMatchScore: num(process.env.MIN_MATCH_SCORE, 40),   // best resume below this → no draft (logged as low_match)
-  minAiJdTerms:  Math.max(1, num(process.env.MIN_AI_JD_TERMS, 4)),
-  aiJdOnly:      bool(process.env.AI_JD_ONLY, false),  // let a generic title ("Senior Engineer") in on JD terms alone; off = AI must be in the title   // title has no AI/ML term → the JD needs this many distinct AI/ML technologies
+  minAiJdTerms:  Math.max(1, num(process.env.MIN_AI_JD_TERMS, 4)),   // distinct AI/ML technologies a generic title's JD needs
+  aiJdOnly:      bool(process.env.AI_JD_ONLY, false),   // let a generic title ("Senior Engineer") in on MIN_AI_JD_TERMS JD terms; off = AI must be in the title
   minJdSkills:   num(process.env.MIN_JD_SKILLS, 4),      // fewer known skills in the JD → draft marked "thin"
 
   // Sending: queue + pacing
@@ -61,6 +69,17 @@ export const config = {
   companyConflictDays:    num(process.env.COMPANY_CONFLICT_DAYS, 30),
   recruiterCooldownDays:  num(process.env.RECRUITER_COOLDOWN_DAYS, 3),
 
+  // After-hours acknowledgement replies (src/autoreply.js): weekdays from START_HOUR on this Mac's clock until the
+  // next END_HOUR in END_TZ. Days: 0 = Sunday … 6 = Saturday, as a comma list or ranges ("1-5").
+  autoreplyStartHour:   num(process.env.AUTOREPLY_START_HOUR, 19),
+  autoreplyEndHour:     num(process.env.AUTOREPLY_END_HOUR, 9),
+  autoreplyEndTz:       process.env.AUTOREPLY_END_TZ || 'America/New_York',
+  autoreplyDays:        dayset(process.env.AUTOREPLY_DAYS || '1-5'),
+  autoreplyPollSeconds: Math.max(60, num(process.env.AUTOREPLY_POLL_SECONDS, 120)),
+  autoreplyMaxPerWindow: num(process.env.AUTOREPLY_MAX_PER_EVENING, 100),
+  autoreplyDryRun:      bool(process.env.AUTOREPLY_DRY_RUN, false),   // log the replies it would send, send none (DRY_RUN does this too)
+  autoreplyPrimaryOnly: bool(process.env.AUTOREPLY_PRIMARY_ONLY, true),   // only Gmail's Primary tab, not Promotions/Social/Updates
+
   port: num(process.env.PORT, 7892),
 
   dataDir: process.env.DATA_DIR || join(ROOT, 'data'),
@@ -81,6 +100,4 @@ export function dailyCap(onDate = new Date()) {
   return Math.min(config.dailyCapMax, base + config.dailyCapRampStep * Math.floor(days / config.dailyCapRampEveryDays));
 }
 
-export function emailConfigured() {
-  return Boolean(config.gmailUser && config.gmailAppPassword);
-}
+export const emailConfigured = () => Boolean(config.gmailUser && config.gmailAppPassword);

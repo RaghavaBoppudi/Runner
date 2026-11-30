@@ -1,4 +1,5 @@
 // One poll cycle: new listings → detail → filter → match resume → draft (waits for your approval).
+// processJob returns true when it made a draft.
 import { createHash } from 'node:crypto';
 import { config } from './config.js';
 import { fetchNewListings, fetchJobDetail, fetchListingPage } from './scraper.js';
@@ -6,13 +7,13 @@ import { classify, isAdvert, blacklistHit } from './filters.js';
 import { rankResumes } from './resumes.js';
 import { buildDraft } from './email.js';
 import { lockFor, lockLabel, sameJdAtVendor } from './rules.js';
-import { db, now, logEvent, getState, setState, setJobStatus } from './db.js';
+import { db, now, logEvent, getState, setState, setJobStatus, getJob } from './db.js';
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const DETAIL_DELAY_MS = 300;   // short pause between one worker's detail-page requests
 const DETAIL_CONCURRENCY = 6;  // detail pages fetched at once
 
-function jdHash(text) {
+export function jdHash(text) {
   const norm = (text ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().slice(0, 2000);
   return norm ? createHash('sha1').update(norm).digest('hex') : null;
 }
@@ -26,9 +27,9 @@ function insertListing(row) {
 }
 
 async function processJob(id) {
-  const job = db.prepare(`SELECT * FROM jobs WHERE id = ?`).get(id);
+  const job = getJob(id);
 
-  if (isAdvert(job)) { setJobStatus(id, 'filtered_out', 'advert, not a requirement'); return; }
+  if (isAdvert(job)) { setJobStatus(id, 'filtered_out', 'advert, not a requirement'); return false; }
 
   const d = await fetchJobDetail(job.url);
   db.prepare(`UPDATE jobs SET recruiter_email = ?, recruiter_name = ?, company = ?, jd_text = ?, jd_hash = ?, location_jd = ?, updated_at = ? WHERE id = ?`)
@@ -36,11 +37,11 @@ async function processJob(id) {
   Object.assign(job, d);
 
   const verdict = classify(job);
-  if (!verdict.keep) { setJobStatus(id, 'filtered_out', verdict.reason); return; }
+  if (!verdict.keep) { setJobStatus(id, 'filtered_out', verdict.reason); return false; }
 
-  if (!job.recruiter_email) { setJobStatus(id, 'no_email', 'no recruiter email on the posting'); logEvent('warn', 'no_email', id, `${job.title}: kept, but the posting has no email`); return; }
+  if (!job.recruiter_email) { setJobStatus(id, 'no_email', 'no recruiter email on the posting'); logEvent('warn', 'no_email', id, `${job.title}: kept, but the posting has no email`); return false; }
 
-  await makeDraft(job, verdict);
+  return Boolean(await makeDraft(job, verdict));
 }
 
 // Match resumes and write the draft. Shared by nvoids postings and JDs you paste in (manual: true).
@@ -95,7 +96,7 @@ export async function makeDraft(job, verdict, { manual = false, matchResult, for
 // "Apply anyway" (Activity → Low resume fit): draft a low-fit posting with your best resume, whatever its match.
 // It still lands in Review for approval and still goes through every vendor rule at send time.
 export async function applyAnyway(id) {
-  const job = db.prepare(`SELECT * FROM jobs WHERE id = ?`).get(Number(id));
+  const job = getJob(id);
   if (!job || job.status !== 'low_match') throw new Error('This posting is not in the low-fit list');
   if (!job.recruiter_email) throw new Error('This posting has no recruiter email');
   const bl = blacklistHit(job);
@@ -113,7 +114,7 @@ export async function applyAnyway(id) {
 }
 
 export async function rematchLowMatch(id) {
-  const job = db.prepare(`SELECT * FROM jobs WHERE id = ?`).get(Number(id));
+  const job = getJob(id);
   if (!job || job.status !== 'low_match') throw new Error('This posting is not in the low-fit list');
   const verdict = classify(job);
   if (!verdict.keep) {
@@ -128,8 +129,6 @@ export async function rematchLowMatch(id) {
   const app = await makeDraft(job, verdict, { matchResult });
   return { status: app ? 'pending_approval' : 'low_match', score: matchResult.ranked[0].score };
 }
-
-export { jdHash };
 
 let running = false;
 
@@ -165,8 +164,7 @@ export async function pollOnce({ force = false } = {}) {
       while (next < queue.length) {
         const id = queue[next++];
         try {
-          await processJob(id);
-          if (db.prepare(`SELECT status FROM jobs WHERE id = ?`).get(id).status === 'pending_approval') drafted++;
+          if (await processJob(id)) drafted++;
         } catch (e) {
           setJobStatus(id, 'error', e.message);
           logEvent('error', 'job_failed', id, e.message);
@@ -219,10 +217,8 @@ export async function rescue(hours = 6, maxPages = 25) {
       const fresh = inWindow.filter(insertListing);
       for (const r of fresh.sort((a, b) => b.id - a.id)) {
         found++;
-        try {
-          await processJob(r.id);
-          if (db.prepare(`SELECT status FROM jobs WHERE id = ?`).get(r.id).status === 'pending_approval') drafted++;
-        } catch (e) { setJobStatus(r.id, 'error', e.message); }
+        try { if (await processJob(r.id)) drafted++; }
+        catch (e) { setJobStatus(r.id, 'error', e.message); }
         await sleep(DETAIL_DELAY_MS);
       }
       if (inWindow.length < rows.length) break;   // this page already reaches past the window

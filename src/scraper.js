@@ -34,7 +34,7 @@ function noteLayout(kind) {
 }
 
 // j_details.jsp ↔ job_details.jsp, for when a stored link points at the page name the site no longer uses.
-export function otherDetailUrl(url) {
+function otherDetailUrl(url) {
   return DETAIL_LINK.test(url) ? url.replace(/(j|job)_details\.jsp/i, (_, p) => (p.toLowerCase() === 'j' ? 'job_details.jsp' : 'j_details.jsp')) : null;
 }
 
@@ -55,7 +55,7 @@ async function fetchText(url, attempt = 1) {
 }
 
 // Cloudflare email protection: first byte is the XOR key for the rest.
-export function decodeCfEmail(hex) {
+function decodeCfEmail(hex) {
   if (!hex || hex.length < 4) return '';
   const key = parseInt(hex.slice(0, 2), 16);
   let out = '';
@@ -136,7 +136,7 @@ export async function fetchJobDetail(url) {
   return parseJobDetail(html);
 }
 
-export function parseJobDetail(html) {
+function parseJobDetail(html) {
   const $ = cheerio.load(html);
   // "View All" links carry the poster's address in plain text (old layout): read them before decoding.
   const linkEmails = $('a[href*="job_email.jsp?email="]').toArray().map(a => decodeURIComponent(($(a).attr('href') ?? '').split('email=')[1] ?? '').trim());

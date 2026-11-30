@@ -58,7 +58,7 @@ export function similarity(a, b) {
 }
 
 // Title as a repost key: drop location/visa/contract noise so "AI Engineer - Dallas, TX" == "AI Engineer".
-export function normTitle(t) {
+function normTitle(t) {
   return String(t ?? '').toLowerCase()
     .replace(/\(.*?\)/g, ' ')
     .replace(/\b(?:urgent(?:ly)?|immediate|hiring|need(?:ed)?|requirement|opening|for|job opportunity|looking for)\b/g, ' ')
@@ -87,7 +87,7 @@ function sentTo(address) {
 const fileOf = (s) => s.resume_path ? ` (${String(s.resume_path).split(/[\\/]/).pop()})` : '';
 
 // Returns { reason, folder } — folder is the resume that recruiter already got, so you can resend the same one.
-export function findRepost(app, job) {
+function findRepost(app, job) {
   const v = parseVendor(app.to_email); if (!v) return null;
   const nt = normTitle(job.title);
   for (const s of sentTo(v.address)) {
@@ -130,7 +130,7 @@ export function sameJdAtVendor(address, job) {
 
 // An nvoids posting you already applied to through a JD pasted on the Manual tab (#1001+): same title from
 // the same vendor company, or ≥ REPOST_SIMILARITY identical text from anyone, within DUPLICATE_WINDOW_DAYS.
-export function manualMatch(job) {
+function manualMatch(job) {
   const v = parseVendor(job.recruiter_email);
   const nt = normTitle(job.title);
   const rows = db.prepare(`SELECT a.status, a.to_email, a.resume_folder, a.sent_at, a.queued_at, j.id job_id, j.title, j.jd_text FROM applications a JOIN jobs j ON j.id = a.job_id
@@ -146,13 +146,13 @@ export function manualMatch(job) {
   return null;
 }
 
-export function todaysFolder(address) {
+function todaysFolder(address) {
   const v = parseVendor(address); if (!v) return null;
   return db.prepare(`SELECT resume_folder FROM applications WHERE status = 'sent' AND lower(to_email) = ? AND sent_at >= ? ORDER BY sent_at LIMIT 1`)
     .get(v.address, today())?.resume_folder ?? null;
 }
 
-export function weeklyCount(address) {
+function weeklyCount(address) {
   const v = parseVendor(address); if (!v) return 0;
   return db.prepare(`SELECT COUNT(*) n FROM applications WHERE status = 'sent' AND lower(to_email) = ? AND sent_at >= ?`)
     .get(v.address, fmtLocal(startOfWeek())).n;
