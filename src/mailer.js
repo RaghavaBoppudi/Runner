@@ -8,7 +8,7 @@
 // after a held or failed email, and none before the first send after idle.
 import { existsSync } from 'node:fs';
 import { config, dailyCap } from './config.js';
-import { db, now, logEvent, audit, getState, setState, setJobStatus, getApp, getJob, updateApp } from './db.js';
+import { db, now, logEvent, audit, getState, setState, setJobStatus, getApp, getJob, updateApp, isDryRun } from './db.js';
 import { resolveForSend, sentTodayCount, dailyCapSentTodayCount } from './rules.js';
 import { buildDraft, deliver, appendHistory, assertNoJobDetails, snapshotResume } from './email.js';
 
@@ -70,7 +70,7 @@ export function queueStatus() {
   const next = nextForCap(q, sent, cap);
   const nextAt = next ? (next.source === 'manual' ? Math.max(Date.now(), manualGate()) : Math.max(Date.now(), gate(next.priority))) : null;
   return { paused: sendingPaused(), queued: q.length, waitingLater, nextAt, nextIsPriority: Boolean(next?.priority),
-    sentToday: sentTodayCount(), dailyCapSentToday: sent, cap, dryRun: config.dryRun };
+    sentToday: sentTodayCount(), dailyCapSentToday: sent, cap, dryRun: isDryRun() };
 }
 
 let capLoggedFor = '';
@@ -117,8 +117,8 @@ async function sendNext() {
   }
 
   const a = getApp(app.id);
-  if (config.dryRun) {
-    updateApp(a.id, { status: 'held', hold_kind: 'dry_run', hold_reason: `DRY RUN: would have sent now to ${a.to_email} with resume folder ${a.resume_folder}. Set DRY_RUN=false to send for real.` });
+  if (isDryRun()) {
+    updateApp(a.id, { status: 'held', hold_kind: 'dry_run', hold_reason: `DRY RUN: would have sent now to ${a.to_email} with resume folder ${a.resume_folder}. Turn Dry run off to send for real.` });
     setJobStatus(a.job_id, 'held', 'dry run');
     logEvent('info', 'dry_run', a.job_id, `DRY RUN: would send to ${a.to_email} with resume folder ${a.resume_folder}`);
     return;
@@ -167,6 +167,6 @@ export function startMailer() {
     finally { busy = false; }
   };
   const timer = setInterval(tick, 2_000);
-  logEvent('info', 'mailer', null, `Mailer started${config.dryRun ? ' in DRY RUN mode (nothing will be sent)' : ''}${sendingPaused() ? ' — sending is PAUSED' : ''}`);
+  logEvent('info', 'mailer', null, `Mailer started${isDryRun() ? ' in DRY RUN mode (nothing will be sent)' : ''}${sendingPaused() ? ' — sending is PAUSED' : ''}`);
   return () => clearInterval(timer);
 }

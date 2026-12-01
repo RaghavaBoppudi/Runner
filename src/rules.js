@@ -1,6 +1,6 @@
 // Vendor rules — which resume a vendor may get, and whether an email may go out NOW.
 // Ported from the Python nvoids-resume-mailer. Checked twice:
-//   • when you look at a draft  → shown as warnings (draftWarnings)
+//   • when you look at a draft  → shown as notice boxes (draftNotices)
 //   • right before each send    → enforced as HOLDS (resolveForSend), one email at a time, so a backlog
 //                                 is always judged against what has really gone out so far.
 //
@@ -18,6 +18,7 @@ import { config } from './config.js';
 import { db, fmtLocal, today } from './db.js';
 import { listResumeFiles } from './resumes.js';
 import { blacklistHit } from './filters.js';
+import { cityState } from './email.js';
 
 // ── Vendor identity ──────────────────────────────────────────────────────────
 
@@ -87,18 +88,18 @@ function sentTo(address) {
 const fileOf = (s) => s.resume_path ? ` (${String(s.resume_path).split(/[\\/]/).pop()})` : '';
 
 // Returns { reason, folder } — folder is the resume that recruiter already got, so you can resend the same one.
-function findRepost(app, job) {
+function findRepost(app, job, { anyTime = false } = {}) {
   const v = parseVendor(app.to_email); if (!v) return null;
   const nt = normTitle(job.title);
   for (const s of sentTo(v.address)) {
     if (s.job_id === job.id) continue;
     if (nt && normTitle(s.title) === nt && s.sent_at >= daysAgo(config.duplicateWindowDays)) {
-      return { folder: s.resume_folder, reason: `${v.address} already got “${s.title}” on ${s.sent_at} with resume folder ${s.resume_folder}${fileOf(s)} (same job title within ${config.duplicateWindowDays} days)` };
+      return { id: s.id, folder: s.resume_folder, why: `Same job title within ${config.duplicateWindowDays} days`, reason: `${v.address} already got “${s.title}” on ${s.sent_at} with resume folder ${s.resume_folder}${fileOf(s)} (same job title within ${config.duplicateWindowDays} days)` };
     }
-    if (s.sent_at >= hoursAgo(config.repostCooldownHours)) {
+    if (anyTime || s.sent_at >= hoursAgo(config.repostCooldownHours)) {
       const sim = similarity(job.jd_text, s.jd_text);
       if (sim >= config.repostSimilarity) {
-        return { folder: s.resume_folder, reason: `${v.address} got a ${Math.round(sim * 100)}% identical job description on ${s.sent_at} (“${s.title}”) with resume folder ${s.resume_folder}${fileOf(s)} — likely the same job reposted` };
+        return { id: s.id, folder: s.resume_folder, why: `${Math.round(sim * 100)}% identical job description: likely the same job reposted`, reason: `${v.address} got a ${Math.round(sim * 100)}% identical job description on ${s.sent_at} (“${s.title}”) with resume folder ${s.resume_folder}${fileOf(s)} — likely the same job reposted` };
       }
     }
   }
@@ -115,7 +116,7 @@ const FREE_MAIL = new Set(['gmail.com', 'googlemail.com', 'yahoo.com', 'yahoo.co
 export function sameJdAtVendor(address, job) {
   const v = parseVendor(address); if (!v || FREE_MAIL.has(v.domain)) return null;
   const nt = normTitle(job.title);
-  const rows = db.prepare(`SELECT a.to_email, a.resume_folder, a.sent_at, j.id job_id, j.title, j.jd_text FROM applications a JOIN jobs j ON j.id = a.job_id
+  const rows = db.prepare(`SELECT a.id, a.to_email, a.resume_folder, a.sent_at, j.id job_id, j.title, j.jd_text FROM applications a JOIN jobs j ON j.id = a.job_id
                            WHERE a.status = 'sent' AND lower(a.to_email) LIKE ? AND lower(a.to_email) != ? AND a.sent_at >= ? ORDER BY a.sent_at DESC LIMIT 200`)
     .all(`%@${v.domain}`, v.address, daysAgo(config.duplicateWindowDays));
   for (const s of rows) {
@@ -123,7 +124,7 @@ export function sameJdAtVendor(address, job) {
     const sameTitle = nt && normTitle(s.title) === nt;
     const sim = sameTitle ? 1 : similarity(job.jd_text, s.jd_text);
     if (sameTitle || sim >= config.repostSimilarity)
-      return { folder: s.resume_folder, to_email: s.to_email, sent_at: s.sent_at, title: s.title, how: sameTitle ? 'same job title' : `${Math.round(sim * 100)}% identical JD` };
+      return { id: s.id, folder: s.resume_folder, to_email: s.to_email, sent_at: s.sent_at, title: s.title, how: sameTitle ? 'same job title' : `${Math.round(sim * 100)}% identical JD` };
   }
   return null;
 }
@@ -133,7 +134,7 @@ export function sameJdAtVendor(address, job) {
 function manualMatch(job) {
   const v = parseVendor(job.recruiter_email);
   const nt = normTitle(job.title);
-  const rows = db.prepare(`SELECT a.status, a.to_email, a.resume_folder, a.sent_at, a.queued_at, j.id job_id, j.title, j.jd_text FROM applications a JOIN jobs j ON j.id = a.job_id
+  const rows = db.prepare(`SELECT a.id, a.status, a.to_email, a.resume_folder, a.sent_at, a.queued_at, j.id job_id, j.title, j.jd_text FROM applications a JOIN jobs j ON j.id = a.job_id
                            WHERE j.source = 'manual' AND a.status IN ('sent','queued','sending') AND coalesce(a.sent_at, a.queued_at) >= ?
                            ORDER BY coalesce(a.sent_at, a.queued_at) DESC LIMIT 300`).all(daysAgo(config.duplicateWindowDays));
   for (const m of rows) {
@@ -158,9 +159,71 @@ function weeklyCount(address) {
     .get(v.address, fmtLocal(startOfWeek())).n;
 }
 
+// The emails this address got since Monday, oldest first, each named by the location in its subject plus
+// the day it went out and the resume attached
+// ("Austin, TX", "Remote"). The sent subject is the source of truth; if its location part can't be read,
+// the location is worked out from the job the same way the subject is. No location → the role, marked
+// "(no location)". Two emails to the same place → the role is added to each so they can be told apart.
+const SEND_COLS = `a.id, a.status, a.to_email, a.subject, a.sent_at, a.queued_at, a.resume_folder, j.title, j.location_jd, j.location_listed, j.jd_text`;
+// Place and role of a sent email, read from its subject ("<role> - <City, ST> - <name>"), falling back to the job.
+function describeSend(r) {
+  const tail = config.senderName ? ` - ${config.senderName}` : '';
+  let subj = String(r.subject ?? '').trim();
+  if (tail && subj.endsWith(tail)) subj = subj.slice(0, -tail.length);
+  const cut = subj.lastIndexOf(' - ');
+  const last = cut > 0 ? subj.slice(cut + 3).trim() : '';
+  const fromJob = cityState(r);
+  const looksLikePlace = last && (last === fromJob || /^remote$/i.test(last) || /,\s*[A-Z]{2}$/.test(last));
+  const at = r.sent_at ?? r.queued_at ?? '';
+  return { id: r.id, status: r.status, to: String(r.to_email ?? '').toLowerCase(), place: looksLikePlace ? last : fromJob,
+    role: (looksLikePlace ? subj.slice(0, cut) : subj).trim() || String(r.title ?? '').trim() || 'untitled role',
+    folder: r.resume_folder ?? '', sent_at: at, day: whenLabel(at) };
+}
+// "today", "Mon" within this week, else "Nov 24".
+function whenLabel(at) {
+  const day = String(at).slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return '';
+  if (day === today()) return 'today';
+  const d = new Date(`${day}T12:00:00`);
+  return d >= startOfWeek() ? d.toLocaleDateString('en-US', { weekday: 'short' }) : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+}
+function sendsById(ids) {
+  const want = [...new Set(ids.filter(Boolean))]; if (!want.length) return [];
+  return db.prepare(`SELECT ${SEND_COLS} FROM applications a JOIN jobs j ON j.id = a.job_id WHERE a.id IN (${want.map(() => '?').join(',')}) ORDER BY COALESCE(a.sent_at, a.queued_at)`)
+    .all(...want).map(describeSend);
+}
+function weeklySends(address) {
+  const v = parseVendor(address); if (!v) return [];
+  const rows = db.prepare(`SELECT ${SEND_COLS} FROM applications a JOIN jobs j ON j.id = a.job_id
+                           WHERE a.status = 'sent' AND lower(a.to_email) = ? AND a.sent_at >= ? ORDER BY a.sent_at`)
+    .all(v.address, fmtLocal(startOfWeek()));
+  const items = rows.map(r => {
+    const d = describeSend(r);
+    return { ...d, meta: sendMeta(r) };
+  });
+  const seen = new Map();
+  for (const i of items) if (i.place) seen.set(i.place.toLowerCase(), (seen.get(i.place.toLowerCase()) ?? 0) + 1);
+  return items.map(i => ({ ...i, dup: Boolean(i.place && seen.get(i.place.toLowerCase()) > 1),
+    text: !i.place ? `${i.role} (no location, ${i.meta})` : seen.get(i.place.toLowerCase()) > 1 ? `${i.place} (${i.role}, ${i.meta})` : `${i.place} (${i.meta})` }));
+}
+// "Mon, agentic resume": the day it went out (or "today") and the resume folder attached.
+function sendDay(r) {
+  const day = String(r.sent_at ?? '').slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return '';
+  return day === today() ? 'today' : new Date(`${day}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short' });
+}
+function sendMeta(r) {
+  return [sendDay(r), r.resume_folder ? `${r.resume_folder} resume` : ''].filter(Boolean).join(', ') || 'unknown send';
+}
+// Text form (held reason, log): one email per line.
+function weeklyLine(address) {
+  const sends = weeklySends(address);
+  return sends.length ? `:\n${sends.map(x => `• ${x.text}`).join('\n')}\n` : '';
+}
+
 function companyConflict(address, folder) {
   const v = parseVendor(address); if (!v) return null;
-  return db.prepare(`SELECT to_email, resume_folder, sent_at FROM applications
+  return db.prepare(`SELECT id, to_email, resume_folder, sent_at FROM applications
                      WHERE status = 'sent' AND lower(to_email) LIKE ? AND lower(to_email) != ? AND resume_folder != ? AND sent_at >= ?
                      ORDER BY sent_at DESC LIMIT 1`).get(`%@${v.domain}`, v.address, folder, daysAgo(config.companyConflictDays)) ?? null;
 }
@@ -176,34 +239,78 @@ export function dailyCapSentTodayCount() {
 
 // ── Warnings shown on a draft (nothing blocked here) ─────────────────────────
 
-export function draftWarnings(app, job) {
-  const w = [];
-  const mm = job.source !== 'manual' && manualMatch(job);
-  if (mm) w.push(`Already applied via MANUAL #${mm.job_id} on ${mm.when} with folder ${mm.resume_folder} (${mm.status === 'sent' ? 'sent' : 'queued'} to ${mm.to_email}; ${mm.how})`);
-  for (const f of JSON.parse(app.flags_json || '[]')) w.push(f);
-  if (app.thin) w.push(`Thin posting: the JD names fewer than ${config.minJdSkills} known skills, so the resume pick is a guess`);
-  const lock = lockFor(app.to_email);
-  if (lock) w.push(`Vendor LOCKED to resume folder ${lock.resume_folder} (${lockLabel(lock)}${lock.reason ? `: ${lock.reason}` : ''})`);
-  const rp = findRepost(app, job);
-  if (rp) w.push(`Repost: ${rp.reason}. It will be held at send time${rp.folder && rp.folder !== app.resume_folder ? `; this draft uses ${app.resume_folder}, so pick ${rp.folder} in the Resume menu to resend the same one` : rp.folder ? ' (this draft already uses the same resume)' : ''}.`);
+// ── What a draft should know before it goes out (nothing blocked here) ──────
+// Each notice is one box on the draft card: { key, tone, title, status, notes[], rows[], meter?, held }.
+// rows are earlier emails (id, day, place, role, folder, to, tag). An email is listed in one box only: the first
+// box that claims it, in the order below, so nothing shows twice. `held` marks the box that explains a hold.
+const REUSED_FLAG = /^Same job already sent to /;   // pipeline note, now drawn from live data as the company box
+
+export function draftNotices(app, job) {
+  const out = [], used = new Set();
+  const held = app.status === 'held' ? app.hold_kind : null;
+  const claim = (rows) => rows.filter(r => !used.has(r.id) && used.add(r.id));
+  const draftFolder = app.resume_folder;
+  const sameTag = (r) => r.folder && r.folder === draftFolder ? 'same resume' : '';
+
+  // 1. This address, this week (also carries the same-day and in-week repost checks).
+  const limit = config.maxPerRecipientPerWeek;
+  const week = weeklySends(app.to_email);
+  // A draft already held as a repost keeps pointing at that email after the cooldown has passed.
+  const rp = findRepost(app, job) ?? (held === 'repost' ? findRepost(app, job, { anyTime: true }) : null);
+  const rpInWeek = Boolean(rp && week.some(w => w.id === rp.id));
   const tf = todaysFolder(app.to_email);
-  if (tf && tf !== app.resume_folder && !app.override_same_day) w.push(`This vendor already got your ${tf} resume today. It will be held so you can choose: Send Anyway, use the same resume, or send tomorrow`);
-  const wk = weeklyCount(app.to_email);
-  if (wk >= config.maxPerRecipientPerWeek) w.push(`This address already got ${wk} emails this week (limit ${config.maxPerRecipientPerWeek}); it will be held until next week`);
-  else if (wk > 0) w.push(`This address got ${wk} email(s) from you this week`);
-  const cc = companyConflict(app.to_email, app.resume_folder);
-  if (cc) w.push(`Someone else at this company (${cc.to_email}) got resume folder ${cc.resume_folder} on ${cc.sent_at}`);
-  if (job.jd_hash) {
-    const dup = db.prepare(`SELECT a.sent_at, a.to_email FROM applications a JOIN jobs j ON j.id = a.job_id
-                            WHERE j.jd_hash = ? AND a.status = 'sent' AND a.job_id != ? AND lower(a.to_email) != lower(?) ORDER BY a.sent_at DESC LIMIT 1`)
-      .get(job.jd_hash, job.id, app.to_email);
-    if (dup) w.push(`The same job description was already sent to ${dup.to_email} on ${dup.sent_at}: a second vendor may cause a double submission`);
+  const sameDay = Boolean(tf && tf !== draftFolder && !app.override_same_day);
+  const repostNote = (r) => `${r.why}.${r.folder && r.folder !== draftFolder ? ` This draft uses ${draftFolder}; pick ${r.folder} in the Resume menu to resend the same one.` : ''}${held === 'repost' ? '' : ' It will be held at send time.'}`;
+  if (week.length) {
+    const notes = [];
+    if (sameDay) notes.push(`Got your ${tf} resume today and this draft uses ${draftFolder}. ${held === 'same_day' ? 'Choose' : 'It will be held so you can choose'}: Send Anyway, use the same resume, or send tomorrow.`);
+    if (rpInWeek) notes.push(`Marked “same job”: ${repostNote(rp)}`);
+    if (week.length >= limit) notes.push('Weekly limit reached: this one waits for next week.');
+    out.push({ key: 'week', tone: notes.length ? 'bad' : 'info', title: 'Sent to this address this week', meter: { n: week.length, limit },
+      status: `${week.length} of ${limit}${week.length >= limit ? ' · full' : ''}`, notes,
+      rows: claim(week).map(r => ({ ...r, tag: rpInWeek && r.id === rp.id ? 'same job' : sameTag(r) })),
+      held: held === 'same_day' || held === 'weekly_cap' || (held === 'repost' && rpInWeek) });
   }
-  return w;
+  // 2. The same job, sent to this address before this week.
+  if (rp && !rpInWeek) {
+    out.push({ key: 'repost', tone: 'bad', title: 'Already sent this job to this address', notes: [repostNote(rp)],
+      rows: claim(sendsById([rp.id])).map(r => ({ ...r, tag: 'same job' })), held: held === 'repost' });
+  }
+  // 3. Applied to through Manual.
+  const mm = job.source !== 'manual' && manualMatch(job);
+  if (mm) {
+    out.push({ key: 'manual', tone: 'bad', title: 'Already applied through Manual', status: mm.how,
+      rows: claim(sendsById([mm.id])).map(r => ({ ...r, tag: r.status === 'sent' ? 'manual' : 'queued' })), showTo: true });
+  }
+  // 4. Others at the same company: the same job (resume reused) and a different resume recently.
+  const prior = sameJdAtVendor(app.to_email, job);
+  const cc = companyConflict(app.to_email, draftFolder);
+  const coRows = claim(sendsById([prior?.id, cc?.id])).map(r => ({ ...r, tag: prior && r.id === prior.id ? 'same job' : 'other resume' }));
+  if (coRows.length) {
+    const notes = [];
+    if (prior && coRows.some(r => r.id === prior.id)) notes.push(`Same job (${prior.how}) went out with ${prior.folder}${prior.folder === draftFolder ? ', and this draft uses it too' : `; this draft uses ${draftFolder}`}.`);
+    if (cc && coRows.some(r => r.id === cc.id)) notes.push(`A colleague got ${cc.resume_folder}, a different resume from this draft's ${draftFolder}.`);
+    out.push({ key: 'company', tone: 'warn', title: 'Sent to someone else at this company', notes, rows: coRows, showTo: true, held: held === 'same_jd_edited' });
+  }
+  // 5. The same JD through another vendor.
+  if (job.jd_hash) {
+    const dups = db.prepare(`SELECT a.id FROM applications a JOIN jobs j ON j.id = a.job_id
+                             WHERE j.jd_hash = ? AND a.status = 'sent' AND a.job_id != ? AND lower(a.to_email) != lower(?) ORDER BY a.sent_at DESC LIMIT 5`)
+      .all(job.jd_hash, job.id, app.to_email).map(r => r.id);
+    const rows = claim(sendsById(dups)).map(r => ({ ...r, tag: 'same JD' }));
+    if (rows.length) out.push({ key: 'jd', tone: 'bad', title: 'Same job description sent through another vendor', notes: ['A second vendor submitting you to the same job can cause a double submission.'], rows, showTo: true });
+  }
+  // 6. Lock.
+  const lock = lockFor(app.to_email);
+  if (lock) out.push({ key: 'lock', tone: 'warn', title: `Locked to ${lock.resume_folder}`, status: lockLabel(lock), notes: lock.reason ? [lock.reason] : [], held: ['lock_missing', 'lock_edited', 'lock_low_fit'].includes(held) });
+  // 7. About the posting itself.
+  const notes = JSON.parse(app.flags_json || '[]').filter(f => !REUSED_FLAG.test(f));
+  if (app.thin) notes.push(`Thin posting: the JD names fewer than ${config.minJdSkills} known skills, so the resume pick is a guess`);
+  if (notes.length) out.push({ key: 'post', tone: 'warn', title: 'Check the posting', status: `${notes.length} ${notes.length === 1 ? 'note' : 'notes'}`, notes });
+  return out.sort((a, b) => Number(b.held) - Number(a.held));   // the box that explains a hold comes first
 }
 
-// ── Enforcement right before a send ──────────────────────────────────────────
-// Returns { action: 'send', folder, path, rebuild } or { action: 'hold', kind, reason, todays_folder? }.
+export function weeklyLimit() { return config.maxPerRecipientPerWeek; }
 
 export function resolveForSend(app, job) {
   let folder = app.resume_folder;
@@ -248,7 +355,7 @@ export function resolveForSend(app, job) {
 
   const wk = weeklyCount(app.to_email);
   if (wk >= config.maxPerRecipientPerWeek) {
-    return { action: 'hold', kind: 'weekly_cap', reason: `${app.to_email} already got ${wk} emails this week (limit ${config.maxPerRecipientPerWeek}).` };
+    return { action: 'hold', kind: 'weekly_cap', reason: `${app.to_email} already got ${wk} emails from you this week (the limit is ${config.maxPerRecipientPerWeek})${weeklyLine(app.to_email)}` };
   }
 
   return { action: 'send', folder, path, rebuild };

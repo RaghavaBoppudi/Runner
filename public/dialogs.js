@@ -1,4 +1,4 @@
-// 1-bit dialogs in place of the browser's alert(), confirm() and prompt(), which are drawn by the
+// Styled dialogs in place of the browser's alert(), confirm() and prompt(), which are drawn by the
 // operating system and can't be styled.
 //
 //   await rvAlert('Saved.')                                  -> undefined
@@ -10,8 +10,9 @@
 (() => {
   'use strict';
 
-  const ICON = '<svg class="i x2" viewBox="0 0 16 16" aria-hidden="true" focusable="false">'
-    + '<path d="M8 1L15 14H1z"/><rect class="f" x="7" y="5" width="2" height="5"/><rect class="f" x="7" y="11" width="2" height="2"/></svg>';
+  // Lucide triangle-alert, drawn like the icons in src/icons.js
+  const ICON = '<svg class="i x2" viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
+    + '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>';
 
   let seq = 0;
 

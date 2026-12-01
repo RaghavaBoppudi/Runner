@@ -10,12 +10,12 @@
     if (!row) return;
     current?.classList.remove('active'); row.classList.add('active'); current = row;
     row.scrollIntoView({ block: 'nearest' });
-    history.replaceState(null, '', url(box.value.trim(), row.dataset.id));
+    history.replaceState(history.state, '', url(box.value.trim(), row.dataset.id));
     pane.innerHTML = '<div class="empty">Loading…</div>';
     try { const j = await (await fetch(`/api/card/${row.dataset.id}?view=sent`)).json(); if (current === row) pane.innerHTML = j.html; }
     catch { pane.innerHTML = '<div class="empty">Could not load this email.</div>'; }
   }
-  list.addEventListener('click', (e) => { const r = e.target.closest('.srow'); if (r && !e.metaKey && !e.ctrlKey) { e.preventDefault(); open(r); } });
+  list.addEventListener('click', (e) => { const r = e.target.closest('.srow'); if (r && !e.metaKey && !e.ctrlKey) { e.preventDefault(); open(r); showDetail(); } });
   document.addEventListener('keydown', (e) => {
     if (typingIn(e.target) || e.metaKey || e.ctrlKey || e.altKey || document.querySelector('dialog[open]')) return;
     const rows = [...list.querySelectorAll('.srow')], i = rows.indexOf(current);
@@ -31,7 +31,7 @@
       try {
         const j = await (await fetch(`/sent/rows?q=${encodeURIComponent(q)}`, { signal: ctl.signal })).json();
         list.innerHTML = j.list; count.textContent = j.count; current = null;
-        history.replaceState(null, '', url(q));
+        history.replaceState(history.state, '', url(q));
       } catch (e) { if (e.name !== 'AbortError') count.textContent = 'Search failed'; }
     }, 180);
   });

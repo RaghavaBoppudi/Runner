@@ -18,7 +18,7 @@ async function verify(b) {
   const m = document.getElementById('vmsg'); m.textContent = j.ok ? 'Login OK' : j.error; m.className = j.ok ? 'ok' : 'bad';
 }
 async function blockAddr(addr, b) {
-  if (!(await rvConfirm(`Block ${addr}? Runevoid will never send them anything, and their unsent emails are skipped.`, { ok: 'Block' }))) return;
+  if (!(await rvConfirm(`Block ${addr}? RuNvoids will never send them anything, and their unsent emails are skipped.`, { ok: 'Block' }))) return;
   b.disabled = true; const j = await post('/api/blacklist', { term: addr }); if (j.ok) location.reload(); else { b.disabled = false; rvAlert(j.error); }
 }
 async function bladd(b) {

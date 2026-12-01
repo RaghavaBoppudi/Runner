@@ -2,14 +2,16 @@
 // the JSON API the pages call.
 //
 // Security (this page can send email): listens on 127.0.0.1 only; rejects any Host header that isn't
-// localhost (DNS rebinding); every POST must carry the X-Runevoid header (a custom header other websites
+// localhost (DNS rebinding); every POST must carry the X-RuNvoids header (a custom header other websites
 // cannot send without a CORS preflight, which we never answer) and, if present, a same-origin Origin.
 // Job text comes from the internet and is always HTML-escaped.
 import express from 'express';
 import { basename, join } from 'node:path';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import mammoth from 'mammoth';
 import { config, ROOT } from './config.js';
-import { db, getState, setState, logEvent, getApp, getJob } from './db.js';
+import { db, getState, setState, logEvent, getApp, getJob, setDryRun } from './db.js';
 import { sendTestToSelf, verifyEmail, setCcEmails } from './email.js';
 import { listResumeFiles } from './resumes.js';
 import { pollOnce, rescue, rematchLowMatch, applyAnyway } from './pipeline.js';
@@ -19,7 +21,7 @@ import { approve, cancelQueued, skip, resolveHold, setLock, removeLock, rematch,
 import { addManualJob, previewManualJob } from './manual.js';
 import {
   esc, layout, counts, pendingCount, invalidateCounts, notFound, queuePage, draftView, queuedView, emailView, attachmentOf, resumePreview,
-  sentPage, settingsPage, logsPage, historyPage, scrapedPage, searchPage, freshItems, APP_JS, SCRIPTS,
+  sentPage, settingsPage, boardsPage, boardLink, logsPage, historyPage, scrapedPage, searchPage, freshItems, APP_JS, SCRIPTS,
 } from './ui.js';
 
 function toCsv(rows) {
@@ -35,7 +37,7 @@ const LOCAL_HOSTS = new Set([`127.0.0.1:${config.port}`, `localhost:${config.por
 function guard(req, res, next) {
   if (!LOCAL_HOSTS.has(String(req.headers.host ?? '').toLowerCase())) return res.status(403).send('Forbidden host');
   if (req.method === 'POST') {
-    if (req.headers['x-runevoid'] !== '1') return res.status(403).json({ ok: false, error: 'Missing dashboard header' });
+    if (req.headers['x-runvoids'] !== '1') return res.status(403).json({ ok: false, error: 'Missing dashboard header' });
     const origin = req.headers.origin;
     if (origin && !LOCAL_HOSTS.has(origin.replace(/^https?:\/\//, '').toLowerCase())) return res.status(403).json({ ok: false, error: 'Cross-site request refused' });
     invalidateCounts(); res.on('finish', invalidateCounts);
@@ -66,6 +68,8 @@ export function startServer() {
   app.get('/', (_req, res) => res.send(layout('queue', queuePage(), { full: true, script: SCRIPTS.queue })));
   app.get('/sent', (req, res) => res.send(layout('sent', sentPage({ q: String(req.query.q ?? '') }), { full: true, script: SCRIPTS.sent })));
   app.get('/sent/rows', (req, res) => res.type('application/json').send(sentPage({ q: String(req.query.q ?? ''), rowsOnly: true })));
+  app.get('/boards', (_req, res) => res.send(layout('boards', boardsPage())));
+  app.get('/dice', (_req, res) => res.redirect('/boards'));
   app.get('/settings', (_req, res) => res.send(layout('settings', settingsPage(), { script: SCRIPTS.settings })));
   app.get('/scraped', (req, res) => res.send(layout('scraped', scrapedPage({ show: String(req.query.show ?? ''), day: String(req.query.day ?? 'today'), q: String(req.query.q ?? '').slice(0, 200) }))));
   app.get('/logs', (_req, res) => res.send(layout('logs', logsPage())));
@@ -122,7 +126,7 @@ export function startServer() {
     const sql = exportsSql[req.params.name];
     if (!sql) return res.status(404).send('Not found');
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader('Content-Disposition', `attachment; filename="runevoid-${req.params.name}"`);
+    res.setHeader('Content-Disposition', `attachment; filename="runvoids-${req.params.name}"`);
     res.send('﻿' + toCsv(db.prepare(sql).all()));
   });
 
@@ -130,6 +134,14 @@ export function startServer() {
   app.get('/api/summary', (_req, res) => res.json({ pending: pendingCount(counts()), last_poll_at: getState('last_poll_at'), queue: queueStatus() }));
 
   // Actions
+  // Boards links open in Firefox, not the default browser. Only a fixed board search can be opened (by its index).
+  app.post('/api/open-board', ok(async req => {
+    const url = boardLink(Number(req.body?.i));
+    if (!url) throw new Error('Unknown board search');
+    if (process.platform !== 'darwin') throw new Error('Opening in Firefox needs macOS');
+    try { await promisify(execFile)('open', ['-a', 'Firefox', url], { timeout: 10_000 }); }
+    catch { throw new Error('Could not open Firefox. Is it installed in Applications?'); }
+  }));
   app.post('/api/poll', ok(() => pollOnce({ force: true })));
   app.post('/api/rescue', ok(req => rescue(Number(req.body?.hours ?? 6))));
   app.post('/api/rematch-low/:id', ok(req => rematchLowMatch(req.params.id)));
@@ -140,6 +152,8 @@ export function startServer() {
   app.post('/api/skip/:id', ok(req => { skip(req.params.id); }));
   app.post('/api/rematch/:id', ok(req => rematch(req.params.id)));
   app.post('/api/rematch-all', ok(req => rematchAll(String(req.body?.source ?? ''))));
+  // The top bar's Sync Resumes: what's in the resume folder now, then re-match every draft against it.
+  app.post('/api/sync-resumes', ok(() => { const n = listResumeFiles().length; return n ? { resumes: n, ...rematchAll() } : { resumes: 0 }; }));
   app.post('/api/rematch-stop', ok(() => { stopRematch(); }));
   app.get('/api/rematch-progress', (_req, res) => res.json(rematchStatus()));
   app.post('/api/bulk', ok(async req => {
@@ -162,6 +176,7 @@ export function startServer() {
   app.post('/api/vendor-status', ok(req => { setVendorStatus(req.body ?? {}); }));
   app.post('/api/blacklist', ok(req => addBlacklist(req.body ?? {})));
   app.post('/api/blacklist/:id/delete', ok(req => { removeBlacklist(req.params.id); }));
+  app.post('/api/dry-run', ok(req => { setDryRun(Boolean(req.body?.on)); }));
   app.post('/api/pause-sending', ok(req => { setSendingPaused(Boolean(req.body?.on)); }));
   app.post('/api/pause-watcher', ok(req => {
     setState('watcher_paused', req.body?.on ? '1' : '0');

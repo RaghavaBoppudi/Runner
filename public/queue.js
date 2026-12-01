@@ -35,7 +35,7 @@ async function openItem(el, focusList, fresh) {
   el.classList.add('active'); current = el;
   el.scrollIntoView({ block: 'nearest' });
   if (focusList) el.focus({ preventScroll: true });
-  history.replaceState(null, '', `/?open=${el.dataset.id}`);
+  history.replaceState(history.state, '', `/?open=${el.dataset.id}`);
   let html = !fresh && ahead.get(el.dataset.id);
   ahead.delete(el.dataset.id);
   if (!html) { pane.innerHTML = '<div class="empty">Loading…</div>'; html = await fetchCard(el.dataset.id); }
@@ -46,7 +46,7 @@ async function openItem(el, focusList, fresh) {
   if (n && !ahead.has(n.dataset.id)) fetchCard(n.dataset.id).then(h => { if (h) ahead.set(n.dataset.id, h); });
 }
 function showEmpty(text) {
-  current = null; history.replaceState(null, '', '/');
+  current = null; history.replaceState(history.state, '', '/');
   pane.innerHTML = `<div class="empty"><h3>${text}</h3><p>Paste a job description anywhere to add one, or press <kbd>n</kbd>.</p></div>`;
 }
 
@@ -58,7 +58,7 @@ pane.addEventListener('click', (e) => {
 }, true);
 list.addEventListener('click', (e) => {
   if (e.target.matches('input[type=checkbox]')) { updateBulk(); return; }
-  const it = e.target.closest('.item'); if (it) openItem(it);
+  const it = e.target.closest('.item'); if (it) { openItem(it); showDetail(); }
 });
 function move(d) { const all = items(); if (!all.length) return; let i = all.indexOf(current); i = i < 0 ? 0 : Math.max(0, Math.min(all.length - 1, i + d)); openItem(all[i], true); }
 function markDone(text) {
@@ -147,7 +147,7 @@ document.addEventListener('keydown', (e) => {
   const click = (sel) => { const b = pane.querySelector(sel); if (b) b.click(); };
   if (e.key === 'j' || e.key === 'ArrowDown') { e.preventDefault(); move(1); }
   else if (e.key === 'k' || e.key === 'ArrowUp') { e.preventDefault(); move(-1); }
-  else if (e.key === 'Enter' && t.classList?.contains('item')) openItem(t);
+  else if (e.key === 'Enter' && t.classList?.contains('item')) { openItem(t); showDetail(); }
   else if (e.key === '/') { e.preventDefault(); filter.focus(); }
   else if (e.key === 'x' && current) { const c = current.querySelector('input'); if (c) { c.checked = !c.checked; updateBulk(); } }
   else if (e.key === 'a' && current) click('[data-act=approve]');

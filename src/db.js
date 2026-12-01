@@ -9,10 +9,17 @@
 //   events            the full automation log (polls, errors, matches, sends)
 //   state             small key/value store (last seen nvoids id, pause switches, pacing clock)
 import { DatabaseSync } from 'node:sqlite';
+import { existsSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { config } from './config.js';
 
-export const DB_PATH = join(config.dataDir, 'runevoid.db');
+export const DB_PATH = join(config.dataDir, 'runvoids.db');
+// One-time move from the pre-rename filename. Runs before the database is opened, and only when the new file
+// doesn't exist yet, so the WAL and shared-memory files travel with it.
+const LEGACY_DB_PATH = join(config.dataDir, 'runevoid.db');
+if (!existsSync(DB_PATH) && existsSync(LEGACY_DB_PATH)) {
+  for (const suffix of ['', '-wal', '-shm']) if (existsSync(LEGACY_DB_PATH + suffix)) renameSync(LEGACY_DB_PATH + suffix, DB_PATH + suffix);
+}
 export const db = new DatabaseSync(DB_PATH);
 
 db.exec(`
@@ -171,6 +178,14 @@ export function audit(action, detail) {
 export const getState = (key, fallback = null) => db.prepare(`SELECT value FROM state WHERE key = ?`).get(key)?.value ?? fallback;
 export const setState = (key, value) =>
   db.prepare(`INSERT INTO state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(key, String(value));
+
+// Dry run: everything runs except the actual send. DRY_RUN in .env is the starting value; the switch in the
+// dashboard overrides it from then on (stored in state, so it survives restarts).
+export const isDryRun = () => { const v = getState('dry_run'); return v === null ? config.dryRun : v === '1'; };
+export function setDryRun(on) {
+  setState('dry_run', on ? '1' : '0');
+  logEvent('info', on ? 'dry_run_on' : 'dry_run_off', null, on ? 'Dry run turned on: nothing will be sent' : 'Dry run turned off: emails really go out');
+}
 
 export const getJob = (id) => db.prepare(`SELECT * FROM jobs WHERE id = ?`).get(Number(id));
 export const getApp = (id) => db.prepare(`SELECT * FROM applications WHERE id = ?`).get(Number(id));

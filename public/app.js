@@ -7,7 +7,7 @@
 function setLabel(b, text) { const s = b.querySelector('.bl > span'); if (s) s.textContent = text; else b.textContent = text; }
 
 async function post(url, data) {
-  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Runevoid': '1' }, body: JSON.stringify(data || {}) });
+  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-RuNvoids': '1' }, body: JSON.stringify(data || {}) });
   return r.json();
 }
 async function simple(url, data, btn, confirmText) {
@@ -43,6 +43,19 @@ async function pollNow(b) {
   if (j.drafted && typeof pullFresh === 'function') pullFresh();
   refreshBadge();
   setTimeout(() => say(''), 6000);
+}
+// Sync resumes: re-read the resume folder and re-match every draft against it. Edited drafts keep their text and
+// resume. The progress then runs in the top bar (with Stop), as for any re-match.
+async function syncResumes(b) {
+  const msg = document.getElementById('scan-msg');
+  const say = (t, bad) => { if (msg) { msg.textContent = t; msg.title = t; msg.classList.toggle('bad', !!bad); } };
+  b.disabled = true; setLabel(b, 'Syncing…');
+  let j; try { j = await post('/api/sync-resumes'); } catch (e) { j = { ok: false, error: e.message }; }
+  setLabel(b, 'Sync Resumes'); b.disabled = false;
+  if (!j.ok) { say(j.error || 'Sync failed', true); return; }
+  if (!j.resumes) { say('No resumes found in the resume folder', true); return; }
+  if (j.total) { location.reload(); return; }
+  say(`${j.resumes} resumes · no drafts to re-match`); setTimeout(() => say(''), 6000);
 }
 // The Queue tab's count, from the server.
 async function refreshBadge() {
@@ -125,7 +138,7 @@ const typingIn = (el) => el instanceof Element && (el.isContentEditable || /^(IN
 
 // ── Paste anywhere ──────────────────────────────────────────────────────────
 // Paste a job description anywhere outside a text field (or press n in the Queue, or choose it in ⌘K): this screen
-// shows the JD beside what Runevoid read from it — recruiter, role, location — and any duplicate, before anything is
+// shows the JD beside what RuNvoids read from it — recruiter, role, location — and any duplicate, before anything is
 // saved. Fix a field if it's wrong, then Create Draft (⌘↩). Duplicates never block: every option stays open.
 const Paste = (() => {
   let dlg, jd, to, title, loc, dup, msg, create, timer = 0, ctl = null, lastDup = null;
@@ -173,7 +186,7 @@ const Paste = (() => {
   async function preview() {
     ctl?.abort(); ctl = new AbortController();
     let p;
-    try { p = await (await fetch('/api/manual/preview', { method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'application/json', 'X-Runevoid': '1' }, body: JSON.stringify(fields()) })).json(); }
+    try { p = await (await fetch('/api/manual/preview', { method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'application/json', 'X-RuNvoids': '1' }, body: JSON.stringify(fields()) })).json(); }
     catch (e) { if (e.name !== 'AbortError') say('Could not read the JD', true); return; }
     if (p.short) { say(jd.value.trim() ? 'This looks too short for a full job description.' : ''); showDup(null); return; }
     if (!edited.has(to)) to.value = p.to_email || '';
@@ -184,7 +197,8 @@ const Paste = (() => {
     showDup(p.duplicate);
   }
 
-  // A duplicate gets a loud warning and every way forward: create anyway, send now, resend the same resume, or replace.
+  // A duplicate gets a loud warning and two ways forward, both ending in a draft you review: add it anyway, or
+  // replace the earlier email when that one hasn't gone out. Nothing is queued from here.
   function showDup(j) {
     lastDup = j;
     dup.hidden = !j; create.hidden = Boolean(j);
@@ -194,30 +208,21 @@ const Paste = (() => {
     const btns = dup.querySelector('.dw-btns'); btns.replaceChildren();
     const mk = (label, cls, tip, fn) => { const x = document.createElement('button'); x.type = 'button'; x.className = cls; x.textContent = label; x.title = tip; x.onclick = fn; btns.append(x); };
     mk('Create Draft Anyway', 'primary', `Add it as a new follow-up draft (#${j.prior_id} is kept). You review it before it goes out.`, () => submit('force'));
-    mk('Send Anyway', '', 'Add it and queue the email now, without opening the draft', async () => {
-      if (await rvConfirm(`Email this recruiter again for #${j.prior_id} “${j.prior_title}”${j.sent_at ? ` (last sent ${j.sent_at})` : ''}? It is queued right away.`, { ok: 'Send' })) submit('send');
-    });
-    if (j.prior_resume) mk(`Send Same Resume (${j.prior_resume})`, '', 'Queue it now with exactly the resume they already got from you', async () => {
-      if (await rvConfirm(`Email this recruiter again with the same resume (${j.prior_resume}) they got${j.sent_at ? ` on ${j.sent_at}` : ''}? It is queued right away.`, { ok: 'Send' })) submit('send', j.prior_resume);
-    });
     if (j.replaceable) mk('Replace and Add', '', `Cancel #${j.prior_id} and add this JD instead, matched against your current resumes`, async () => {
       if (await rvConfirm(`Cancel #${j.prior_id} and use this JD instead? It becomes a new draft for you to approve.`, { ok: 'Replace' })) submit('replace');
     });
   }
 
-  async function submit(mode, folder) {
+  // Every way out of this screen ends in a draft you review on the Queue.
+  async function submit(mode) {
     const busy = [create, ...dup.querySelectorAll('button')];
     busy.forEach(x => x.disabled = true); say('Matching resumes…');
-    const body = { ...fields(), to_email: to.value, title: title.value, location: loc.value, replace: mode === 'replace', force: mode === 'force' || mode === 'send' };
+    const body = { ...fields(), to_email: to.value, title: title.value, location: loc.value, replace: mode === 'replace', force: mode === 'force' };
     let j; try { j = await post('/api/manual', body); } catch (e) { j = { ok: false, error: e.message }; }
     busy.forEach(x => x.disabled = false);
     if (j.ok && j.duplicate) { say(''); showDup(j); return; }   // a duplicate appeared since the preview
     if (!j.ok) { say(j.error || 'Failed', true); return; }
-    if (mode !== 'send') { location.href = `/?open=${j.app_id}`; return; }
-    say('Queuing…');
-    const a = await post(`/api/approve/${j.app_id}`, folder ? { resume_folder: folder } : {});
-    if (!a.ok) await rvAlert(`Draft #${j.id} was created but could not be queued: ${a.error || 'failed'}. Opening it so you can fix it.`);
-    location.href = a.ok ? '/sent' : `/?open=${j.app_id}`;
+    location.href = `/?open=${j.app_id}`;
   }
 
   document.addEventListener('paste', (e) => {
@@ -243,11 +248,12 @@ const Palette = (() => {
     ['Log', '', go('/logs')], ['Postings read from nvoids', '', go('/scraped')], ['Sent_History.md', '', go('/history')],
     ['Scan nvoids now', '', () => { dlg.close(); const b = document.querySelector('[data-scan]'); if (b) pollNow(b); }],
     [flag('sendPaused') ? 'Resume sending' : 'Pause sending', '', () => simple('/api/pause-sending', { on: !flag('sendPaused') })],
+    [flag('dryRun') ? 'Turn dry run off (really send)' : 'Turn dry run on (send nothing)', '', () => simple('/api/dry-run', { on: !flag('dryRun') })],
     [flag('watcherPaused') ? 'Resume the nvoids watcher' : 'Pause the nvoids watcher', '', () => simple('/api/pause-watcher', { on: !flag('watcherPaused') })],
     ['Rescue missed postings…', '', go('/settings#watcher')],
     ['Send a test email to yourself…', '', () => { dlg.close(); testSend(document.createElement('button')); }],
-    ['Re-match all drafts', '', () => simple('/api/rematch-all', {}, null, 'Re-score every draft against your current resumes? Unedited drafts switch to the best resume.')],
-    ['Switch light / dark theme', '', () => { document.querySelector('[data-theme-toggle]')?.click(); dlg.close(); }],
+    ['Sync resumes (re-read them and re-match every draft)', '', () => { dlg.close(); const b = document.querySelector('[data-sync]'); if (b) syncResumes(b); }],
+    ['Switch light / dark (until your Mac next switches)', '', () => { document.querySelector('[data-theme-toggle]')?.click(); dlg.close(); }],
     ['Export sent emails (CSV)', '', go('/export/applications.csv')], ['Export postings (CSV)', '', go('/export/jobs.csv')], ['Export log (CSV)', '', go('/export/events.csv')],
   ];
 
@@ -297,3 +303,77 @@ document.addEventListener('click', (e) => {
   if (!t) return;
   if (t.matches('[data-palette]')) Palette.open(); else Paste.open();
 });
+
+// Boards tab: a plain click asks the server to open the search in Firefox; ⌘/Ctrl/Shift/middle-click keep the
+// browser's own behaviour. If the server can't open Firefox, say why and open it here instead.
+function openBoard(e, i) {
+  if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return true;
+  const href = e.currentTarget.href;
+  post('/api/open-board', { i }).then(j => { if (!j.ok) { rvAlert(j.error || 'Could not open Firefox'); window.open(href, '_blank', 'noopener'); } })
+    .catch(() => window.open(href, '_blank', 'noopener'));
+  return false;
+}
+
+// Phones: Queue and Sent show the list or the open item, not both. Opening an item from the list pushes a history
+// step, so the Back button, the browser's Back and the iOS edge swipe all return to the list.
+const narrowScreen = matchMedia('(width < 760px)');
+function showDetail() {
+  const split = document.querySelector('.split');
+  if (!split || !narrowScreen.matches || split.classList.contains('detail')) return;
+  split.classList.add('detail');
+  history.pushState({ rvDetail: 1 }, '', location.href);
+  split.querySelector('.pane-body')?.scrollTo?.(0, 0);
+}
+addEventListener('popstate', () => document.querySelector('.split')?.classList.remove('detail'));
+document.addEventListener('click', (e) => {
+  if (!(e.target instanceof Element) || !e.target.closest('[data-back]')) return;
+  if (history.state?.rvDetail) history.back(); else document.querySelector('.split')?.classList.remove('detail');
+});
+narrowScreen.addEventListener('change', () => { if (!narrowScreen.matches) document.querySelector('.split')?.classList.remove('detail'); });
+
+// Resizable columns. Each .gutter[data-resize=key] sets the CSS variable --key on <html>, so a draft card loaded
+// later picks up the same width. List widths are kept in px; the draft split as a % of its own width (the pane
+// changes size when the list does). Saved in localStorage; double-click a gutter to reset it.
+(() => {
+  const STORE = 'rv-cols', root = document.documentElement;
+  const LIMITS = { 'queue-list': [240, 360], 'sent-list': [280, 360], 'draft-main': [320, 280] };   // [min, keep for the rest]
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(STORE)) || {}; } catch { /* nothing saved or storage blocked */ }
+  for (const [k, v] of Object.entries(saved)) if (LIMITS[k] && typeof v === 'string') root.style.setProperty(`--${k}`, v);
+  const save = () => { try { localStorage.setItem(STORE, JSON.stringify(saved)); } catch { /* storage blocked */ } };
+
+  function set(g, px) {
+    const key = g.dataset.resize, box = g.parentElement.getBoundingClientRect(), [min, rest] = LIMITS[key];
+    const w = Math.round(Math.max(min, Math.min(box.width - rest, px)));
+    const v = key === 'draft-main' ? `${(100 * w / box.width).toFixed(2)}%` : `${w}px`;
+    root.style.setProperty(`--${key}`, v); saved[key] = v;
+    g.setAttribute('aria-valuenow', String(w));
+  }
+  const edge = (g) => g.getBoundingClientRect().left + g.offsetWidth / 2 - g.parentElement.getBoundingClientRect().left;
+
+  document.addEventListener('pointerdown', (e) => {
+    const g = e.target instanceof Element ? e.target.closest('.gutter[data-resize]') : null;
+    if (!g || e.button !== 0) return;
+    e.preventDefault();
+    const grab = e.clientX - g.parentElement.getBoundingClientRect().left - edge(g);   // keep the grab offset: no jump
+    g.setPointerCapture(e.pointerId); g.classList.add('dragging'); root.classList.add('resizing');
+    let frame = 0, x = e.clientX;
+    const move = (ev) => { x = ev.clientX; if (!frame) frame = requestAnimationFrame(() => { frame = 0; set(g, x - g.parentElement.getBoundingClientRect().left - grab); }); };
+    const end = () => {
+      cancelAnimationFrame(frame); g.classList.remove('dragging'); root.classList.remove('resizing'); save();
+      g.removeEventListener('pointermove', move); g.removeEventListener('pointerup', end); g.removeEventListener('pointercancel', end);
+    };
+    g.addEventListener('pointermove', move); g.addEventListener('pointerup', end); g.addEventListener('pointercancel', end);
+  });
+  document.addEventListener('dblclick', (e) => {
+    const g = e.target instanceof Element ? e.target.closest('.gutter[data-resize]') : null;
+    if (!g) return;
+    root.style.removeProperty(`--${g.dataset.resize}`); delete saved[g.dataset.resize]; save();
+  });
+  document.addEventListener('keydown', (e) => {
+    const g = e.target instanceof Element ? e.target.closest('.gutter[data-resize]') : null;
+    if (!g || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
+    e.preventDefault(); e.stopPropagation();
+    set(g, edge(g) + (e.key === 'ArrowRight' ? 1 : -1) * (e.shiftKey ? 64 : 16)); save();
+  }, true);
+})();

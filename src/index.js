@@ -2,7 +2,7 @@
 //   node src/index.js          run everything
 //   node src/index.js --once   one poll, no dashboard, no sending (handy for testing)
 import { config, emailConfigured } from './config.js';
-import { db, logEvent, now } from './db.js';
+import { db, logEvent, now, isDryRun } from './db.js';
 import { pollOnce } from './pipeline.js';
 import { listResumeFiles } from './resumes.js';
 import { startServer } from './server.js';
@@ -21,7 +21,7 @@ refreshDrafts();
 clearStaleRematch();
 
 const resumes = listResumeFiles();
-logEvent('info', 'startup', null, `Starting. Resumes found: ${resumes.map(r => r.folder).join(', ') || 'NONE'} in ${config.resumesDir}. Gmail ${emailConfigured() ? 'configured' : 'NOT configured'}${config.dryRun ? '. DRY RUN: nothing will be sent' : ''}.`);
+logEvent('info', 'startup', null, `Starting. Resumes found: ${resumes.map(r => r.folder).join(', ') || 'NONE'} in ${config.resumesDir}. Gmail ${emailConfigured() ? 'configured' : 'NOT configured'}${isDryRun() ? '. DRY RUN: nothing will be sent' : ''}.`);
 
 if (once) {
   const r = await pollOnce();

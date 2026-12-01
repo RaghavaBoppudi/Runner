@@ -9,12 +9,12 @@
 // senders, mailing lists and bulk mail, calendar invites, other auto-replies (RFC 3834), and anyone you already
 // wrote to yourself after their email arrived. Every reply is marked Auto-Submitted: auto-replied so other
 // auto-responders don't answer it back. Mail is read with BODY.PEEK, so nothing is marked as read.
-// Only runs while Runevoid is running and the Mac is awake. DRY_RUN=true or AUTOREPLY_DRY_RUN=true logs what it would send.
+// Only runs while RuNvoids is running and the Mac is awake. Dry run (the dashboard switch) or AUTOREPLY_DRY_RUN=true logs what it would send.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ImapFlow } from 'imapflow';
 import { config, emailConfigured, ROOT } from './config.js';
-import { db, now, fmtLocal, getState, setState, logEvent } from './db.js';
+import { db, now, fmtLocal, getState, setState, logEvent, isDryRun } from './db.js';
 import { getTransport, getCcEmails, firstName } from './email.js';
 import { blockedAddress } from './filters.js';
 
@@ -193,7 +193,7 @@ async function checkInbox(at = new Date()) {
         if (reason) { skip(reason); continue; }
 
         const body = replyText(from.name, addr(from));
-        if (config.dryRun || config.autoreplyDryRun) {
+        if (isDryRun() || config.autoreplyDryRun) {
           record.run(...base, 'dry_run', 'DRY RUN: not sent', now(), null);
           logEvent('info', 'autoreply_dry_run', null, `DRY RUN: would send an after-hours reply to ${to} (“${subject}”)`);
           sent++;
@@ -258,6 +258,6 @@ export function startAutoReplier() {
     }
   };
   tick();
-  logEvent('info', 'autoreply', null, `After-hours replies ${autoReplyOn() ? 'on' : 'off'}: weekdays from ${config.autoreplyStartHour}:00 here until ${config.autoreplyEndHour}:00 ${config.autoreplyEndTz}${config.dryRun || config.autoreplyDryRun ? ' (DRY RUN)' : ''}`);
+  logEvent('info', 'autoreply', null, `After-hours replies ${autoReplyOn() ? 'on' : 'off'}: weekdays from ${config.autoreplyStartHour}:00 here until ${config.autoreplyEndHour}:00 ${config.autoreplyEndTz}${isDryRun() || config.autoreplyDryRun ? ' (DRY RUN)' : ''}`);
   return () => { stopped = true; clearTimeout(timer); };
 }
