@@ -72,6 +72,7 @@
     const below = Math.round(r.bottom) + gap;
     const top = below + h <= window.innerHeight - 8 ? below : Math.max(8, Math.round(r.top) - gap - h);
     menu.style.top = `${top}px`;
+    menu.style.setProperty('--menu-origin', top === below ? 'top center' : 'bottom center');   // it grows out of the select
     const overflowRight = menu.getBoundingClientRect().right - (window.innerWidth - 8);
     if (overflowRight > 0) menu.style.left = `${Math.max(8, Math.round(r.left - overflowRight))}px`;
   }

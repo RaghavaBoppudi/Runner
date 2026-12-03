@@ -2,11 +2,11 @@
 // processJob returns true when it made a draft.
 import { createHash } from 'node:crypto';
 import { config } from './config.js';
-import { fetchNewListings, fetchJobDetail, fetchListingPage } from './scraper.js';
+import { fetchNewListings, fetchJobDetail, fetchListingPage, extractPhone } from './scraper.js';
 import { classify, isAdvert, blacklistHit } from './filters.js';
 import { rankResumes } from './resumes.js';
 import { buildDraft } from './email.js';
-import { lockFor, lockLabel, sameJdAtVendor } from './rules.js';
+import { lockFor, lockLabel, sameJdAtVendor, openTwins, touched, repostedAs, repostOf } from './rules.js';
 import { db, now, logEvent, getState, setState, setJobStatus, getJob } from './db.js';
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
@@ -32,8 +32,8 @@ async function processJob(id) {
   if (isAdvert(job)) { setJobStatus(id, 'filtered_out', 'advert, not a requirement'); return false; }
 
   const d = await fetchJobDetail(job.url);
-  db.prepare(`UPDATE jobs SET recruiter_email = ?, recruiter_name = ?, company = ?, jd_text = ?, jd_hash = ?, location_jd = ?, updated_at = ? WHERE id = ?`)
-    .run(d.recruiter_email, d.recruiter_name, d.company, d.jd_text, jdHash(d.jd_text), d.location_jd, now(), id);
+  db.prepare(`UPDATE jobs SET recruiter_email = ?, recruiter_name = ?, company = ?, jd_text = ?, jd_hash = ?, location_jd = ?, recruiter_phone = ?, updated_at = ? WHERE id = ?`)
+    .run(d.recruiter_email, d.recruiter_name, d.company, d.jd_text, jdHash(d.jd_text), d.location_jd, extractPhone(d.jd_text, d.recruiter_email), now(), id);
   Object.assign(job, d);
 
   const verdict = classify(job);
@@ -41,7 +41,21 @@ async function processJob(id) {
 
   if (!job.recruiter_email) { setJobStatus(id, 'no_email', 'no recruiter email on the posting'); logEvent('warn', 'no_email', id, `${job.title}: kept, but the posting has no email`); return false; }
 
-  return Boolean(await makeDraft(job, verdict));
+  // A repost of a job already in your Queue: one draft, not two. The newer posting replaces an untouched draft
+  // (so the Queue shows the live posting and its age); a draft you pasted, edited or have on hold is kept.
+  const twins = openTwins(job), twin = twins.find(touched);
+  if (twin) {
+    setJobStatus(id, 'filtered_out', repostOf(twin.job_id));
+    logEvent('info', 'repost_open', id, `${job.title}: ${repostOf(twin.job_id)} (kept that one: ${twin.source === 'manual' ? 'pasted by you' : twin.status !== 'draft' ? twin.status : 'edited by you'})`);
+    return false;
+  }
+  const app = await makeDraft(job, verdict);
+  if (app) for (const old of twins) {
+    db.prepare(`UPDATE applications SET status = 'skipped', error = ?, updated_at = ? WHERE id = ? AND status = 'draft'`).run(repostedAs(id), now(), old.id);
+    setJobStatus(old.job_id, 'filtered_out', repostedAs(id));
+    logEvent('info', 'repost_replaced', old.job_id, `#${old.job_id} “${old.title}”: ${repostedAs(id)}`);
+  }
+  return Boolean(app);
 }
 
 // Match resumes and write the draft. Shared by nvoids postings and JDs you paste in (manual: true).
@@ -63,7 +77,7 @@ export async function makeDraft(job, verdict, { manual = false, matchResult, for
   } else if (prior && ranked.some(r => r.folder === prior.folder)) {
     // The vendor company already has a resume for this job: stay consistent.
     chosen = ranked.find(r => r.folder === prior.folder);
-    verdict.flags.push(`Same job already sent to ${prior.to_email} (same company, ${prior.how}) on ${prior.sent_at.slice(0, 10)} with folder ${prior.folder}: using that resume again`);
+    verdict.flags.push(`This job already went to ${prior.to_email} at the same company (${prior.how}) on ${prior.sent_at.slice(0, 10)} with the ${prior.folder} resume, so this email uses ${prior.folder} too`);
   } else if (!thin && (chosen.keyword ?? chosen.score) < config.minMatchScore) {
     if (!manual && !force) {
       const keywordScore = chosen.keyword ?? chosen.score;
@@ -75,8 +89,8 @@ export async function makeDraft(job, verdict, { manual = false, matchResult, for
       return null;
     }
     verdict.flags.push(force
-      ? `Applied anyway: your best resume (${chosen.folder}) covers ${chosen.keyword ?? chosen.score}% of this JD, below your ${config.minMatchScore}% minimum`
-      : `Low fit: your best resume (folder ${chosen.folder}) covers only ${chosen.keyword ?? chosen.score}% of this JD (the bot skips nvoids posts below ${config.minMatchScore}%)`);
+      ? `Added with Apply Anyway: your best resume (${chosen.folder}) matches ${chosen.keyword ?? chosen.score}% of this job, below your ${config.minMatchScore}% minimum`
+      : `Low match: your best resume (${chosen.folder}) matches only ${chosen.keyword ?? chosen.score}% of this job (Runner skips nvoids posts below ${config.minMatchScore}%)`);
   }
 
   const draft = buildDraft(job, chosen, { thin });
@@ -102,13 +116,13 @@ export async function applyAnyway(id) {
   const bl = blacklistHit(job);
   if (bl) throw new Error(`${job.recruiter_email} is on your Blocked list (“${bl}”)`);
   const existing = db.prepare(`SELECT id FROM applications WHERE job_id = ?`).get(job.id);
-  if (existing) throw new Error('This posting already has a draft or email');
+  if (existing) throw new Error('This posting is already in your Queue or Sent.');
   const verdict = classify(job);
   if (!verdict.keep) verdict.flags.unshift(`Today's filters would skip this posting: ${verdict.reason}`);
   const matchResult = await rankResumes(job.jd_text || job.title, job.title);
   if (!matchResult.ranked.length) throw new Error('No resumes found in your resume folder');   // nothing changed on the posting
   const app = await makeDraft(job, verdict, { force: true, matchResult });
-  if (!app) throw new Error('No draft could be made (see the Log)');
+  if (!app) throw new Error('No email could be made from it (see the Log).');
   logEvent('info', 'apply_anyway', job.id, `You chose Apply anyway: ${job.title} (${app.match_score}%)`);
   return { app_id: app.id, score: app.match_score };
 }
@@ -128,6 +142,20 @@ export async function rematchLowMatch(id) {
   }
   const app = await makeDraft(job, verdict, { matchResult });
   return { status: app ? 'pending_approval' : 'low_match', score: matchResult.ranked[0].score };
+}
+
+// Postings read before phones were stored: read each one's phone once, a few hundred at a time so the dashboard
+// stays responsive while it runs (about 3 s for 25,000 postings).
+export async function backfillPhones() {
+  const pick = db.prepare(`SELECT id, jd_text, recruiter_email FROM jobs WHERE recruiter_phone IS NULL AND jd_text IS NOT NULL LIMIT 400`);
+  const save = db.prepare(`UPDATE jobs SET recruiter_phone = ? WHERE id = ?`);
+  let n = 0;
+  for (let rows = pick.all(); rows.length; rows = pick.all()) {
+    for (const r of rows) save.run(extractPhone(r.jd_text, r.recruiter_email), r.id);
+    n += rows.length;
+    await new Promise(r => setImmediate(r));
+  }
+  if (n) logEvent('info', 'phones', null, `Read recruiter phone numbers from ${n} earlier posting(s)`);
 }
 
 let running = false;

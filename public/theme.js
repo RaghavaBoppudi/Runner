@@ -1,67 +1,82 @@
-// Light/dark theme for the dashboard: follows the time of day through macOS.
+// Appearance: Light or Dunes, picked with the switch in Settings (or ⌘K).
 //
-// By default the page follows the system appearance (prefers-color-scheme). With System Settings → Appearance set
-// to Auto, macOS turns light at sunrise and dark at sundown, so the dashboard does too, live, without a reload.
-// The toggle is a temporary override: it is stored in localStorage under "rv-theme" as {t, sys}, where sys is the
-// system appearance at the moment you flipped it, and it lapses as soon as the system next switches (the next
-// sunrise or sundown). Flipping back to what the system shows clears it. A one-line script in each page's <head>
-// applies the same rule before the first paint, so pages never flash the wrong theme. Pages are served with
-// <html data-theme="dark">; light removes the attribute. Buttons marked data-theme-toggle report the state through
-// aria-pressed (pressed = dark).
+// Light is a plain light-gray page with black text. Dunes is the desert-at-night wallpaper with white text on
+// frosted glass. Nothing follows the Mac's appearance or the time of day: the choice stays until you change it.
+// It's stored in localStorage under "rv-theme": "light" means Light; anything else (nothing, an older "dark" or
+// "system", or storage blocked) means Dunes, the default.
+//
+// A one-line script in each page's <head> applies the same rule before the first paint and sets
+// <html data-theme-mode="light|dunes">, so the switch's thumb is already in place on the first frame.
+// Pages are served with <html data-theme="dunes">; Light removes the attribute.
 (() => {
   'use strict';
 
   const STORE_KEY = 'rv-theme';
+  const MODES = ['light', 'dunes'];
   const root = document.documentElement;
-  const mq = matchMedia('(prefers-color-scheme: dark)');
-  const system = () => (mq.matches ? 'dark' : 'light');
 
-  function override() {
-    try {
-      const o = JSON.parse(localStorage.getItem(STORE_KEY));
-      return o && (o.t === 'dark' || o.t === 'light') && o.sys === system() ? o : null;
-    } catch { return null; }   // nothing stored, an old plain value, or storage blocked
+  function mode() {
+    try { return localStorage.getItem(STORE_KEY) === 'light' ? 'light' : 'dunes'; }
+    catch { return root.dataset.themeMode === 'light' ? 'light' : 'dunes'; }   // storage blocked: whatever this page was set to
   }
-  const wanted = () => override()?.t ?? system();
 
   function apply() {
-    const dark = wanted() === 'dark';
-    if (dark) root.dataset.theme = 'dark';
-    else delete root.dataset.theme;
-    for (const m of document.querySelectorAll('meta[name="theme-color"]')) { m.removeAttribute('media'); m.content = dark ? '#171a1b' : '#eeede6'; }
-    const manual = Boolean(override());
-    const next = dark ? 'light' : 'dark';
-    for (const b of document.querySelectorAll('[data-theme-toggle]')) {
-      b.setAttribute('aria-pressed', String(dark));
-      b.title = manual
-        ? `Switched by you until your Mac next changes appearance. Click for ${next}.`
-        : `Following your Mac: light by day, dark after sundown. Click for ${next} until it next changes.`;
+    const m = mode();
+    root.dataset.themeMode = m;
+    if (m === 'dunes') root.dataset.theme = 'dunes'; else delete root.dataset.theme;
+    for (const meta of document.querySelectorAll('meta[name="theme-color"]')) meta.content = m === 'dunes' ? '#05080f' : '#f5f5f7';
+    for (const b of document.querySelectorAll('[data-theme-set]')) {
+      const on = b.dataset.themeSet === m;
+      b.setAttribute('aria-checked', String(on));
+      b.tabIndex = on ? 0 : -1;   // one tab stop for the group; arrows move inside it
     }
   }
 
-  function flip() {
-    const t = wanted() === 'dark' ? 'light' : 'dark';
+  function set(m) {
+    if (!MODES.includes(m)) return;
     try {
-      if (t === system()) localStorage.removeItem(STORE_KEY);   // back in step with the Mac: no override
-      else localStorage.setItem(STORE_KEY, JSON.stringify({ t, sys: system() }));
-    } catch { /* storage blocked: applies to this page only */ }
-    if (t === 'dark') root.dataset.theme = 'dark'; else delete root.dataset.theme;
-    apply();
+      if (m === 'dunes') localStorage.removeItem(STORE_KEY);
+      else localStorage.setItem(STORE_KEY, m);
+    } catch { root.dataset.themeMode = m; }   // storage blocked: this page only
+    change();
+  }
+
+  // Light ↔ Dunes as one cross-fade of the whole page. html.rv-theming turns per-element transitions off, so the
+  // new colours land on a single frame, and the View Transitions API fades the old picture into the new one.
+  // Where it's missing the switch is simply instant: still one clean frame, never a stagger.
+  let pending = 0;
+  function change() {
+    if (mode() === (root.dataset.theme === 'dunes' ? 'dunes' : 'light') || document.hidden) { apply(); return; }
+    pending++;
+    root.classList.add('rv-theming');
+    const settle = () => requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (--pending === 0) root.classList.remove('rv-theming');
+    }));
+    if (typeof document.startViewTransition !== 'function') { apply(); settle(); return; }
+    try { document.startViewTransition(apply).finished.finally(settle); }
+    catch { apply(); settle(); }
   }
 
   document.addEventListener('click', (e) => {
-    const b = e.target instanceof Element ? e.target.closest('[data-theme-toggle]') : null;
-    if (b) flip();
+    const b = e.target instanceof Element ? e.target.closest('[data-theme-set]') : null;
+    if (b) set(b.dataset.themeSet);
+  });
+  // Arrow keys move along the switch, like any radio group.
+  document.addEventListener('keydown', (e) => {
+    const b = e.target instanceof Element ? e.target.closest('[data-theme-set]') : null;
+    if (!b) return;
+    const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+    if (!d && e.key !== 'Home' && e.key !== 'End') return;
+    e.preventDefault();
+    const last = MODES.length - 1;
+    const i = e.key === 'Home' ? 0 : e.key === 'End' ? last : Math.max(0, Math.min(last, MODES.indexOf(b.dataset.themeSet) + d));
+    set(MODES[i]);
+    b.parentElement.querySelector(`[data-theme-set="${MODES[i]}"]`)?.focus();
   });
 
-  // Sunrise or sundown (or a manual change in System Settings): any override lapses and the page follows.
-  mq.addEventListener('change', () => {
-    try { localStorage.removeItem(STORE_KEY); } catch { /* storage blocked */ }
-    apply();
-  });
+  addEventListener('storage', (e) => { if (e.key === STORE_KEY) change(); });   // another tab changed it
 
-  // Another tab flipped the theme: follow it.
-  addEventListener('storage', (e) => { if (e.key === STORE_KEY) apply(); });
-
-  apply();   // the toggle sits above this script in the page, so it exists already
+  window.rvFlipTheme = () => set(mode() === 'dunes' ? 'light' : 'dunes');   // ⌘K
+  window.rvSetTheme = set;
+  apply();   // the switch sits above this script in the page, so it exists already
 })();

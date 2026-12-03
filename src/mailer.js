@@ -36,7 +36,7 @@ function expireStale() {
   const stale = db.prepare(`SELECT id, job_id, to_email FROM applications
                             WHERE status = 'queued' AND send_after IS NULL AND queued_at < ?`).all(startOfToday);
   for (const a of stale) {
-    updateApp(a.id, { status: 'expired', error: 'Approved on an earlier day but not sent that day (daily cap or bot off); old posting, so not sent' });
+    updateApp(a.id, { status: 'expired', error: 'Approved on an earlier day but not sent that day (daily cap reached, or Runner was off), so it expired unsent: the posting is old now' });
     setJobStatus(a.job_id, 'expired', 'approved but not sent the same day');
   }
   if (stale.length) logEvent('info', 'expired', null, `${stale.length} queued email(s) from an earlier day expired unsent; today's queue only has fresh approvals`);
@@ -44,7 +44,7 @@ function expireStale() {
 
 export function queuedInOrder() {
   expireStale();
-  const rows = db.prepare(`SELECT a.*, j.posted_utc, j.source FROM applications a JOIN jobs j ON j.id = a.job_id
+  const rows = db.prepare(`SELECT a.*, j.posted_utc, j.source, j.title, j.company, j.recruiter_name, j.scraped_at FROM applications a JOIN jobs j ON j.id = a.job_id
                            WHERE a.status = 'queued' AND (a.send_after IS NULL OR a.send_after <= ?) ORDER BY a.queued_at, a.id`).all(now());
   const manual = r => Number(r.source === 'manual');   // JDs you checked yourself jump the whole queue
   return rows.map(r => ({ ...r, priority: isPriority(r) })).sort((a, b) => manual(b) - manual(a) || Number(b.priority) - Number(a.priority) || (b.priority ? String(b.posted_utc ?? '').localeCompare(String(a.posted_utc ?? '')) : 0));
@@ -118,7 +118,7 @@ async function sendNext() {
 
   const a = getApp(app.id);
   if (isDryRun()) {
-    updateApp(a.id, { status: 'held', hold_kind: 'dry_run', hold_reason: `DRY RUN: would have sent now to ${a.to_email} with resume folder ${a.resume_folder}. Turn Dry run off to send for real.` });
+    updateApp(a.id, { status: 'held', hold_kind: 'dry_run', hold_reason: `Dry run is on, so this was not sent (it would have gone to ${a.to_email} with the ${a.resume_folder} resume). Turn Dry run off in the top bar, then click Queue Again.` });
     setJobStatus(a.job_id, 'held', 'dry run');
     logEvent('info', 'dry_run', a.job_id, `DRY RUN: would send to ${a.to_email} with resume folder ${a.resume_folder}`);
     return;

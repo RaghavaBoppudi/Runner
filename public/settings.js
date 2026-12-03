@@ -18,38 +18,18 @@ async function verify(b) {
   const m = document.getElementById('vmsg'); m.textContent = j.ok ? 'Login OK' : j.error; m.className = j.ok ? 'ok' : 'bad';
 }
 async function blockAddr(addr, b) {
-  if (!(await rvConfirm(`Block ${addr}? RuNvoids will never send them anything, and their unsent emails are skipped.`, { ok: 'Block' }))) return;
+  if (!(await rvConfirm(`Block ${addr}? Runner will never send them anything, and their unsent emails are skipped.`, { ok: 'Block' }))) return;
   b.disabled = true; const j = await post('/api/blacklist', { term: addr }); if (j.ok) location.reload(); else { b.disabled = false; rvAlert(j.error); }
 }
 async function bladd(b) {
   const t = document.getElementById('bl-term').value; if (!t.trim()) return;
   b.disabled = true; const j = await post('/api/blacklist', { term: t });
-  if (j.ok) { if (j.skipped) await rvAlert(`${j.skipped} open draft(s) from them were skipped.`); location.reload(); } else { rvAlert(j.error); b.disabled = false; }
+  if (j.ok) { if (j.skipped) await rvAlert(`${j.skipped} email${j.skipped === 1 ? '' : 's'} to them in your Queue ${j.skipped === 1 ? 'was' : 'were'} skipped.`); location.reload(); } else { rvAlert(j.error); b.disabled = false; }
 }
 async function blrm(id) { if (!(await rvConfirm('Unblock this recruiter?', { ok: 'Unblock' }))) return; const j = await post(`/api/blacklist/${id}/delete`); if (j.ok) location.reload(); else rvAlert(j.error); }
 function lockFields() { const o = {}; document.querySelectorAll('#lockform [name]').forEach(e => { o[e.name] = e.value; }); return o; }
 function lockPrefill(d) { const f = document.getElementById('lock-fold'); if (f) f.open = true; const i = document.querySelector('#lockform [name=domain]'); i.value = d; i.focus(); }
 
-// Recruiter rows build their editor when first opened (a thousand hidden copies were most of the page's weight).
-const vt = document.getElementById('vt'), vtBody = document.getElementById('vt-body');
-if (vt) {
-  vt.addEventListener('toggle', (e) => {
-    const d = e.target;
-    if (!d.open || d.querySelector('.vbody')) return;
-    const body = vtBody.content.firstElementChild.cloneNode(true);
-    const [sel, date, note] = body.querySelectorAll('select, input');
-    sel.value = d.dataset.status; date.value = d.dataset.date; note.value = d.dataset.note;
-    if ('locked' in d.dataset) body.querySelector('[data-unlocked]').remove();
-    d.append(body);
-  }, true);   // toggle doesn't bubble; capture sees it on the way down
-  vt.addEventListener('click', (e) => {
-    const b = e.target.closest('[data-act]'); if (!b) return;
-    const d = b.closest('details');
-    if (b.dataset.act === 'save') vsave(b);
-    else if (b.dataset.act === 'lock') lockPrefill(d.dataset.domain);
-    else if (b.dataset.act === 'block') blockAddr(d.dataset.addr, b);
-  });
-}
 async function vsave(b) {
   const box = b.closest('details'); const [sel, date, note] = box.querySelectorAll('.vbody select, .vbody input');
   const d = date.value.trim(), t = new Date(`${d}T00:00:00Z`);
@@ -57,4 +37,25 @@ async function vsave(b) {
   if (d && !valid) { await rvAlert('Enter the date as YYYY-MM-DD, for example 2026-11-21. Leave it empty for today.'); date.focus(); return; }
   b.disabled = true; const j = await post('/api/vendor-status', { address: box.dataset.addr, status: sel.value || 'clear', on_date: d, note: note.value });
   if (j.ok) location.reload(); else { rvAlert(j.error); b.disabled = false; }
+}
+
+// ── A recruiter's page (/recruiter/<address>) ──
+const raddr = () => document.querySelector('.recruiter')?.dataset.addr;
+async function rtold(b) {
+  b.disabled = true;
+  const j = await post('/api/told-location', { address: raddr(), place: document.getElementById('r-told').value });
+  if (j.ok) location.reload(); else { rvAlert(j.error); b.disabled = false; }
+}
+async function rsave(b) {
+  const sel = document.getElementById('r-status'), date = document.getElementById('r-date'), note = document.getElementById('r-note');
+  const d = date.value.trim(), t = new Date(`${d}T00:00:00Z`);
+  const valid = /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(t.getTime()) && t.toISOString().slice(0, 10) === d;
+  if (d && !valid) { await rvAlert('Enter the date as YYYY-MM-DD, for example 2026-11-21. Leave it empty for today.'); date.focus(); return; }
+  b.disabled = true; const j = await post('/api/vendor-status', { address: raddr(), status: sel.value || 'clear', on_date: d, note: note.value });
+  if (j.ok) location.reload(); else { rvAlert(j.error); b.disabled = false; }
+}
+async function rlock(b) {
+  const box = document.getElementById('r-lock'), f = (n) => box.querySelector(`[name=${n}]`).value;
+  const data = { domain: box.dataset.domain, local: f('scope') === 'local' ? box.dataset.local : '', resume_folder: f('resume_folder'), reason: f('reason') };
+  simple('/api/locks', data, b);
 }

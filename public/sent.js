@@ -1,26 +1,48 @@
-// Sent: the list on the left, the email you pick on the right, exactly as it went out. Typing in the search box
-// refreshes the list in place (the query stays in the address, so a reload or Back keeps it). j/k move.
+// Sent: every email lives in one card that stays folded until you open it. Click an email to open it in place,
+// exactly as it went out; click it again (or Esc) to fold it. Typing in the search box opens the card and refreshes
+// the list in place (the query stays in the address, so a reload or Back keeps it). j/k move, / searches.
 'use strict';
 (() => {
-  const box = document.getElementById('st-q'), list = document.getElementById('st'), count = document.getElementById('st-count'), pane = document.getElementById('spane');
-  let timer = 0, ctl = null, current = null;
+  const box = document.getElementById('st-q'), list = document.getElementById('st'), count = document.getElementById('st-count');
+  const card = document.getElementById('st-card'), label = card.querySelector('.ft');
+  let timer = 0, ctl = null, current = null, detail = null;
   const url = (q, id) => `/sent?${new URLSearchParams({ ...(q ? { q } : {}), ...(id ? { open: id } : {}) })}`.replace(/\?$/, '');
 
-  async function open(row) {
-    if (!row) return;
-    current?.classList.remove('active'); row.classList.add('active'); current = row;
-    row.scrollIntoView({ block: 'nearest' });
-    history.replaceState(history.state, '', url(box.value.trim(), row.dataset.id));
-    pane.innerHTML = '<div class="empty">Loading…</div>';
-    try { const j = await (await fetch(`/api/card/${row.dataset.id}?view=sent`)).json(); if (current === row) pane.innerHTML = j.html; }
-    catch { pane.innerHTML = '<div class="empty">Could not load this email.</div>'; }
+  // animate: fold the open email away (clicking it again, Esc). Moving to another email (j/k, another row) swaps
+  // at once, so the list never shifts while you're reading down it.
+  function close(animate) {
+    const d = detail;
+    current?.classList.remove('active');
+    if (d) { if (animate) Motion.collapse(d, () => d.remove()); else d.remove(); }
+    current = null; detail = null;
+    history.replaceState(history.state, '', url(box.value.trim()));
   }
-  list.addEventListener('click', (e) => { const r = e.target.closest('.srow'); if (r && !e.metaKey && !e.ctrlKey) { e.preventDefault(); open(r); showDetail(); } });
+  async function open(row, scroll) {
+    if (!row) return;
+    if (row === current) { close(true); return; }
+    close();
+    card.open = true;
+    row.classList.add('active'); current = row;
+    const mine = detail = document.createElement('div');
+    mine.className = 'sdetail'; mine.innerHTML = '<div class="empty small">Loading…</div>';
+    row.after(mine);
+    history.replaceState(history.state, '', url(box.value.trim(), row.dataset.id));
+    if (scroll) row.scrollIntoView({ block: scroll });
+    try {
+      const j = await (await fetch(`/api/card/${row.dataset.id}?view=sent`)).json();
+      if (detail === mine) { const h0 = mine.getBoundingClientRect().height; mine.innerHTML = j.html; Motion.grow(mine, h0); }
+    }
+    catch { if (detail === mine) mine.innerHTML = '<div class="empty small">Could not load this email.</div>'; }
+  }
+  list.addEventListener('click', (e) => { const r = e.target.closest('.srow'); if (r && !e.metaKey && !e.ctrlKey) { e.preventDefault(); open(r); } });
+  card.addEventListener('toggle', () => { if (!card.open) close(); });
   document.addEventListener('keydown', (e) => {
-    if (typingIn(e.target) || e.metaKey || e.ctrlKey || e.altKey || document.querySelector('dialog[open]')) return;
+    if (document.querySelector('dialog[open]')) return;
+    if (e.key === 'Escape') { if (typingIn(e.target)) e.target.blur(); else if (current) close(true); return; }
+    if (typingIn(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
     const rows = [...list.querySelectorAll('.srow')], i = rows.indexOf(current);
-    if (e.key === 'j' || e.key === 'ArrowDown') { e.preventDefault(); open(rows[Math.min(rows.length - 1, i + 1)]); }
-    else if (e.key === 'k' || e.key === 'ArrowUp') { e.preventDefault(); open(rows[Math.max(0, i - 1)]); }
+    if (e.key === 'j' || e.key === 'ArrowDown') { e.preventDefault(); open(rows[Math.min(rows.length - 1, i + 1)], 'nearest'); }
+    else if (e.key === 'k' || e.key === 'ArrowUp') { e.preventDefault(); open(rows[Math.max(0, i - 1)], 'nearest'); }
     else if (e.key === '/') { e.preventDefault(); box.focus(); }
   });
   box.addEventListener('input', () => {
@@ -30,11 +52,17 @@
       ctl?.abort(); ctl = new AbortController();
       try {
         const j = await (await fetch(`/sent/rows?q=${encodeURIComponent(q)}`, { signal: ctl.signal })).json();
-        list.innerHTML = j.list; count.textContent = j.count; current = null;
+        current = null; detail = null;
+        list.innerHTML = j.list; count.textContent = j.count; label.textContent = q ? 'Results' : 'All sent emails';
+        if (q) card.open = true;
         history.replaceState(history.state, '', url(q));
       } catch (e) { if (e.name !== 'AbortError') count.textContent = 'Search failed'; }
     }, 180);
   });
+  // A link to one email (?open=id, e.g. from a warning on a draft) opens the card at that email.
+  // A link to one email (?open=id) arrives with it already open (drawn by the server): adopt it, don't redraw it.
   const want = new URLSearchParams(location.search).get('open');
-  open((want && list.querySelector(`.srow[data-id="${want}"]`)) || list.querySelector('.srow'));
+  const drawn = want && list.querySelector(`.sdetail[data-for="${want}"]`);
+  if (drawn) { current = drawn.previousElementSibling; detail = drawn; drawn.style.animation = 'none'; current.scrollIntoView({ block: 'start' }); }
+  else if (want) open(list.querySelector(`.srow[data-id="${want}"]`), 'start');
 })();

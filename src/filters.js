@@ -21,6 +21,9 @@ const EXCLUDE_TITLE = [
   /^\W*(?:updated\s+)?(?:resume|profile|cv)s?\s+(?:of|for)\b/i, // "Resume of …" = a consultant being marketed
   /\b(?:looking\s+for|open\s+to|seeking)\s+(?:a\s+)?(?:new\s+)?(?:project(?!\s+(?:manag|coordinat|lead|engineer|analyst|admin|director|owner|control|plan|office|portfolio|scheduler))s?|opportunit(?:y|ies)|assignment)s?\b/i,
   /\bin\s+response\s+(?:of|to)\s+your\b/i,
+  // A consultant's profile as a title: "Saima _ Sr Data Scientist _ 7+ Years _ Green Card", "… | 14+ Years | Green".
+  // Jobs ask for years ("10+ years"), but never follow them with the person's own work status.
+  /\b\d{1,2}\s*\+?\s*(?:years?|yrs)\b\s*(?:of\s+exp\w*\s*)?[_|/,\-–]+\s*(?:green\s*card|green|gc(?:\s*-?\s*ead)?|usc|us\s*citizen|citizen|h-?1b|h4\s*-?\s*ead|l2\s*-?\s*ead|ead|stem\s*opt|opt|cpt|tn|e-?3)\b/i,
   /^\W*application\s*:/i,
   /\bbench\b/i, /consultants? available/i, /candidates? available/i, /available (?:consultants?|candidates?)/i,
   // not engineering roles, even when the JD name-drops an AI stack
@@ -54,7 +57,13 @@ const EXCLUDE = [
   /\bmy\s+(?:consultant|candidate)'?s?\s+(?:resume|profile)\b/i,
   /\bdetails\s+of\s+my\s+(?:consultants?|candidates?)\b/i, /\bconsultant\s+submission\s+details\b/i,
   /\bavailable\s+for\s+(?:c2c|w2|contract|new)\s+opportunit/i,
+  // "I would like to represent my candidate", "introduce my consultant", "representing my consultant resumes"
+  /\b(?:represent|introduc|present|market)\w*\s+(?:my|our)\s+(?:candidates?|consultants?)\b/i,
 ];
+// A candidate's resume sent as the post: "Please find attached Profile with this email.", "Please find the attached
+// resume for your kind review", "Please find the profile attached". Checked against all 26,907 postings on
+// 2026-12-02: every match was a consultant being marketed, none a job (one had slipped through and been emailed).
+const CANDIDATE_ATTACHED = /\bplease\s+find\s+(?:the\s+|my\s+|our\s+)?(?:attached|enclosed)\s+(?:candidate'?s?\s+|consultant'?s?\s+|updated\s+)?(?:profiles?|resumes?|cvs?)\b|\bplease\s+find\s+(?:the\s+)?(?:candidate'?s?\s+|consultant'?s?\s+)?(?:profiles?|resumes?|cvs?)\s+(?:is\s+)?(?:attached|enclosed)\b/i;
 // A candidate sheet: a "Name:" line followed later by Relocation / Visa / PP number / DOB lines.
 const CANDIDATE_SHEET = /^\W*name\s*[:\-][\s\S]{0,1500}?^\W*(?:relocation|visa(?:\s*status)?|pp\s*(?:number|no)|dob)\s*[:\-]/im;
 
@@ -161,24 +170,26 @@ export function classify(job) {
   const both = `${title}\n${jd}`;
 
   const bl = blacklistHit(job);
-  if (bl) return { keep: false, reason: `blacklisted vendor: ${bl}`, flags: [] };
+  if (bl) return { keep: false, reason: `the recruiter is on your Blocked list (“${bl}”)`, flags: [] };
   // Bench sales: consultants (job seekers) advertising themselves, not requirements. They say "NOT FOR BENCH SALES"
   // somewhere in the post (any case/spacing), or are titled "Hotlist".
   const bench = /\bnot\s+(?:meant\s+)?for\s+bench[\s-]*sales?\b/i.exec(both) ?? /\bhot[\s-]?list\b/i.exec(title);
-  if (bench) return { keep: false, reason: `bench-sales post, not a requirement ("${bench[0].trim()}")`, flags: [] };
+  if (bench) return { keep: false, reason: `a staffing firm advertising its consultants, not a job ("${bench[0].trim()}")`, flags: [] };
   const t = first(EXCLUDE_TITLE, title);
-  if (t) return { keep: false, reason: `title skip: "${title.match(t)[0].trim()}"`, flags: [] };
+  if (t) return { keep: false, reason: `the title says "${title.match(t)[0].trim()}", which isn't one of your roles`, flags: [] };
   const e = first(EXCLUDE, both);
-  if (e) return { keep: false, reason: `skip: "${both.match(e)[0].trim()}"`, flags: [] };
+  if (e) return { keep: false, reason: `the post says "${both.match(e)[0].trim()}"`, flags: [] };
   const f2f = first(F2F, both);
-  if (f2f) return { keep: false, reason: `skip: face-to-face interview ("${both.match(f2f)[0].trim()}")`, flags: [] };
-  if (CANDIDATE_SHEET.test(jd.slice(0, 4000))) return { keep: false, reason: 'skip: consultant profile sheet, not a job', flags: [] };
+  if (f2f) return { keep: false, reason: `it needs a face-to-face interview ("${both.match(f2f)[0].trim()}")`, flags: [] };
+  if (CANDIDATE_SHEET.test(jd.slice(0, 4000))) return { keep: false, reason: 'it is a consultant’s profile, not a job', flags: [] };
+  const attached = CANDIDATE_ATTACHED.exec(both);
+  if (attached) return { keep: false, reason: `it is a candidate’s profile, not a job ("${attached[0].trim()}")`, flags: [] };
 
   // An AI/ML term in the title is sufficient ("Gen AI Engineer", "ML Engineer II", "AI/ML Lead").
   // A generic technical title must show several distinct AI/ML technologies in the JD, so
   // incidental mentions ("exposure to AI tools") do not pull in unrelated jobs.
   const off = first(OFF_LANE_TITLE, title);
-  if (off) return { keep: false, reason: `off-lane title: "${title.match(off)[0].trim()}"`, flags: [] };
+  if (off) return { keep: false, reason: `"${title.match(off)[0].trim()}" roles are outside AI/ML`, flags: [] };
 
   const jdHits = AI_JD_TERMS.filter(re => re.test(jd)).length;
   const aiTitle = title.replace(INCIDENTAL_AI, ' ');
@@ -186,7 +197,7 @@ export function classify(job) {
   let reason;
   if (titleHit) reason = `AI/ML title ("${aiTitle.match(titleHit)[0].trim()}")`;
   else if (config.aiJdOnly && TECH_ROLE_TITLE.test(title) && jdHits >= config.minAiJdTerms) reason = `AI/ML JD (${jdHits} AI terms)`;
-  else return { keep: false, reason: `not an AI/ML role (${jdHits} AI terms in JD)`, flags: [] };
+  else return { keep: false, reason: `not an AI/ML role (only ${jdHits} AI terms in the description)`, flags: [] };
 
   const flags = FLAGS.filter(f => {
     const text = f.where === 'title' ? title : f.where === 'body' ? jd : both;

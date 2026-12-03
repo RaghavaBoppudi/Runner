@@ -13,12 +13,13 @@ import { existsSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { config } from './config.js';
 
-export const DB_PATH = join(config.dataDir, 'runvoids.db');
+export const DB_PATH = join(config.dataDir, 'runner.db');
 // One-time move from the pre-rename filename. Runs before the database is opened, and only when the new file
 // doesn't exist yet, so the WAL and shared-memory files travel with it.
-const LEGACY_DB_PATH = join(config.dataDir, 'runevoid.db');
-if (!existsSync(DB_PATH) && existsSync(LEGACY_DB_PATH)) {
-  for (const suffix of ['', '-wal', '-shm']) if (existsSync(LEGACY_DB_PATH + suffix)) renameSync(LEGACY_DB_PATH + suffix, DB_PATH + suffix);
+// Older names, newest first: RuNvoids, then Runevoid.
+for (const legacy of ['runvoids.db', 'runevoid.db'].map(f => join(config.dataDir, f))) {
+  if (existsSync(DB_PATH) || !existsSync(legacy)) continue;
+  for (const suffix of ['', '-wal', '-shm']) if (existsSync(legacy + suffix)) renameSync(legacy + suffix, DB_PATH + suffix);
 }
 export const db = new DatabaseSync(DB_PATH);
 
@@ -157,6 +158,12 @@ CREATE INDEX IF NOT EXISTS idx_events_ts ON events(ts);
 
 CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT);
 `);
+
+// Columns added after a database was first made (CREATE TABLE IF NOT EXISTS leaves an existing table as it was).
+const hasColumn = (table, col) => db.prepare(`PRAGMA table_info(${table})`).all().some(r => r.name === col);
+// recruiter_phone: from the posting's signature. NULL = not read yet (filled at startup), '' = the posting has none.
+if (!hasColumn('jobs', 'recruiter_phone')) db.exec(`ALTER TABLE jobs ADD COLUMN recruiter_phone TEXT`);
+db.exec(`CREATE INDEX IF NOT EXISTS idx_jobs_phone ON jobs(recruiter_phone, recruiter_email, id) WHERE recruiter_phone != ''`);
 
 const p = (n) => String(n).padStart(2, '0');
 // Local wall-clock time, sortable: "2026-10-21 14:05:09"

@@ -4,14 +4,14 @@ import { db, now, logEvent, audit, setJobStatus, getApp, getJob, updateApp, getS
 import { listResumeFiles, rankResumes } from './resumes.js';
 import { config } from './config.js';
 import { buildDraft, assertNoSourceMention, assertNoJobDetails, normalizeCcEmails, ccFor } from './email.js';
-import { lockFor, lockLabel, parseVendor, tomorrow, nextMonday } from './rules.js';
+import { lockFor, lockLabel, parseVendor, tomorrow, nextMonday, whereIs } from './rules.js';
 import { blacklistHit, blockedAddress, classify } from './filters.js';
 
 const jobOf = (app) => getJob(app.job_id);
 
 function mustGet(id) {
   const app = getApp(Number(id));
-  if (!app) throw new Error('Draft not found');
+  if (!app) throw new Error('This email no longer exists.');
   return app;
 }
 
@@ -29,7 +29,7 @@ function ccToStore(raw, to) {
 
 function switchResume(app, folder) {
   const file = listResumeFiles().find(f => f.folder === String(folder));
-  if (!file) throw new Error(`Resume folder ${folder} not found`);
+  if (!file) throw new Error(`The ${folder} resume isn't in your resume folder any more.`);
   if (file.folder === app.resume_folder) return app;
   const ranked = JSON.parse(app.ranking_json || '[]');
   const entry = ranked.find(r => r.folder === file.folder) ?? { folder: file.folder, matched: [] };
@@ -42,20 +42,32 @@ function switchResume(app, folder) {
   return getApp(app.id);
 }
 
+// Picking a resume in the Queue saves it at once, so a reload or another device shows the same choice. Same rules as
+// approving with it: only Ready / Needs attention / failed emails, and never against a resume lock. Unedited text is
+// rewritten for the new resume (switchResume), matching what the page already shows.
+export function setResume(id, folder) {
+  const app = mustGet(id);
+  if (!['draft', 'failed', 'held'].includes(app.status)) throw new Error(`Can't change the resume: this email is ${whereIs(app.status)}.`);
+  const lock = lockFor(app.to_email);
+  if (lock && String(folder) !== lock.resume_folder) throw new Error(`${lockLabel(lock)} is locked to the ${lock.resume_folder} resume (Settings → Resume locks).`);
+  const before = app.resume_folder, after = switchResume(app, folder);
+  if (after.resume_folder !== before) logEvent('info', 'resume_picked', app.job_id, `Resume folder ${before} → ${after.resume_folder} (picked in the Queue)`);
+}
+
 // edits: { subject, to_email, resume_folder, body } — the dashboard sends `body` only when you edited it,
 // so switching resumes on an unedited draft gets text rewritten for the new resume.
 export function approve(id, edits = {}) {
   let app = mustGet(id);
-  if (!['draft', 'failed', 'held'].includes(app.status)) throw new Error(`Can't approve: it is ${app.status}`);
+  if (!['draft', 'failed', 'held'].includes(app.status)) throw new Error(`Can't approve: this email is ${whereIs(app.status)}.`);
   const to = String(edits.to_email ?? app.to_email).trim();
-  if (!parseVendor(to)) throw new Error(`Bad recipient address: ${to}`);
+  if (!parseVendor(to)) throw new Error(`“${to}” isn't a valid email address.`);
   const bl = blacklistHit({ ...jobOf(app), recruiter_email: to });
   if (bl) throw new Error(`${to} is on your Blocked list (“${bl}”). It can't be approved; skip it instead.`);
 
   const lock = lockFor(to);
   const wanted = String(edits.resume_folder ?? app.resume_folder);
   if (lock && wanted !== lock.resume_folder) {
-    throw new Error(`${lockLabel(lock)} is locked to resume folder ${lock.resume_folder}. Change the lock on the Vendors tab first.`);
+    throw new Error(`${lockLabel(lock)} is locked to the ${lock.resume_folder} resume. Pick it in the Resume menu, or change the lock in Settings → Resume locks.`);
   }
   if (wanted !== app.resume_folder) app = switchResume(app, wanted);
 
@@ -75,9 +87,9 @@ export function approve(id, edits = {}) {
 // The same checks as approval apply (no nvoids, no job ID or location, valid recipient, vendor lock).
 export function editQueued(id, edits = {}) {
   const app = mustGet(id);
-  if (app.status !== 'queued') throw new Error(`It is ${app.status}, not queued — it may have just been sent`);
+  if (app.status !== 'queued') throw new Error(`This email is ${whereIs(app.status)}, so it can't be edited here. It may have just been sent.`);
   const to = String(edits.to_email ?? app.to_email).trim();
-  if (!parseVendor(to)) throw new Error(`Bad recipient address: ${to}`);
+  if (!parseVendor(to)) throw new Error(`“${to}” isn't a valid email address.`);
   if (blockedAddress(to)) throw new Error(`${to} is on your Blocked list.`);
   const fields = { to_email: to };
   if (edits.subject !== undefined) fields.subject = String(edits.subject);
@@ -86,7 +98,7 @@ export function editQueued(id, edits = {}) {
   assertNoSourceMention(fields.subject ?? app.subject, fields.body ?? app.body);
   assertNoJobDetails(jobOf(app), fields.subject ?? app.subject, fields.body ?? app.body);
   const lock = lockFor(to);
-  if (lock && lock.resume_folder !== app.resume_folder) throw new Error(`${lockLabel(lock)} is locked to resume folder ${lock.resume_folder}; pull this email back to change its resume.`);
+  if (lock && lock.resume_folder !== app.resume_folder) throw new Error(`${lockLabel(lock)} is locked to the ${lock.resume_folder} resume. To change the resume, click Pull Back to Ready first.`);
   updateApp(app.id, fields);
   logEvent('info', 'edited_queued', app.job_id, `Edited a queued email (still in line) → ${to}`);
 }
@@ -140,28 +152,43 @@ export function removeBlacklist(id) {
 
 export function cancelQueued(id) {
   const app = mustGet(id);
-  if (app.status !== 'queued') throw new Error(`It is ${app.status}, not queued`);
+  if (app.status !== 'queued') throw new Error(`This email is ${whereIs(app.status)}, so it can't be pulled back.`);
   updateApp(app.id, { status: 'draft', queued_at: null, send_after: null });
   setJobStatus(app.job_id, 'pending_approval', 'pulled back from the queue');
   logEvent('info', 'unqueued', app.job_id, 'You pulled this email back from the queue');
 }
 
+// Only an open email (draft, held, failed) can be skipped. An approved one waiting in the queue is pulled back
+// first, so a stale card, another tab or a leftover bulk selection can never quietly drop an email you approved.
 export function skip(id) {
   const app = mustGet(id);
-  if (['sent', 'sending'].includes(app.status)) throw new Error(`Can't skip: it is ${app.status}`);
+  if (app.status === 'skipped') return;
+  if (app.status === 'queued') throw new Error('This email is approved and in Queued, waiting to send. Click Pull Back to Ready first if you want to skip it.');
+  if (!['draft', 'held', 'failed'].includes(app.status)) throw new Error(`Can't skip: this email is ${whereIs(app.status)}.`);
   updateApp(app.id, { status: 'skipped' });
   setJobStatus(app.job_id, 'skipped', 'skipped by you');
   logEvent('info', 'skipped', app.job_id, 'You skipped this draft');
+}
+
+// Undo a skip you just made: the email goes back to Ready (a held one is checked again when you approve it).
+// Only your own skips: one retired by a filter, the Blocked list or a repost stays skipped.
+export function unskip(id) {
+  const app = mustGet(id);
+  if (app.status !== 'skipped') throw new Error(`Nothing to undo: this email is ${whereIs(app.status)}.`);
+  if (jobOf(app)?.status_reason !== 'skipped by you') throw new Error('This email was skipped by Runner, not by you, so it stays skipped.');
+  updateApp(app.id, { status: 'draft' });
+  setJobStatus(app.job_id, 'pending_approval', 'skip undone');
+  logEvent('info', 'unskipped', app.job_id, 'You undid a skip: back in Ready');
 }
 
 // Decisions on a HELD email.
 // folder: the resume you picked in the held email's Resume menu (applied first, so the decision uses it).
 export function resolveHold(id, decision, folder) {
   let app = mustGet(id);
-  if (app.status !== 'held') throw new Error(`It is ${app.status}, not held`);
+  if (app.status !== 'held') throw new Error(`This email is ${whereIs(app.status)}, not in Needs attention.`);
   if (folder && folder !== app.resume_folder && !['use_today', 'use_lock', 'send_same_resume'].includes(decision)) {
     const lock = lockFor(app.to_email);
-    if (lock && lock.resume_folder !== folder) throw new Error(`This vendor is locked to ${lock.resume_folder}`);
+    if (lock && lock.resume_folder !== folder) throw new Error(`This recruiter is locked to the ${lock.resume_folder} resume (Settings → Resume locks).`);
     app = switchResume(app, folder);
     logEvent('info', 'resume_switched', app.job_id, `Held email: resume changed to ${folder}`);
   }
@@ -173,13 +200,13 @@ export function resolveHold(id, decision, folder) {
   };
   switch (decision) {
     case 'use_today': {
-      if (!app.todays_folder) throw new Error('No resume was sent to this vendor today');
+      if (!app.todays_folder) throw new Error('No resume was sent to this recruiter today.');
       switchResume(app, app.todays_folder);
       return requeue({}, `use today's resume (folder ${app.todays_folder})`);
     }
     case 'use_lock': {
       const lock = lockFor(app.to_email);
-      if (!lock) throw new Error('This vendor is not locked any more');
+      if (!lock) throw new Error('This recruiter is not locked any more.');
       const a = getApp(app.id);
       updateApp(a.id, { body: a.auto_body });      // drop your edits: they were written for the other resume
       switchResume(getApp(a.id), lock.resume_folder);
@@ -188,9 +215,9 @@ export function resolveHold(id, decision, folder) {
     case 'tomorrow':     return requeue({ send_after: tomorrow() }, `send tomorrow (${tomorrow()})`);
     case 'next_week':    return requeue({ send_after: nextMonday() }, `send next week (${nextMonday()})`);
     case 'send_same_resume': {   // repost hold: resend exactly the resume this recruiter already has
-      if (!app.todays_folder) throw new Error('No earlier resume is recorded for this recruiter');
+      if (!app.todays_folder) throw new Error('No earlier resume is recorded for this recruiter.');
       const lock = lockFor(app.to_email);
-      if (lock && lock.resume_folder !== app.todays_folder) throw new Error(`This vendor is locked to ${lock.resume_folder}`);
+      if (lock && lock.resume_folder !== app.todays_folder) throw new Error(`This recruiter is locked to the ${lock.resume_folder} resume (Settings → Resume locks).`);
       const prev = app.todays_folder;
       switchResume(app, prev);
       return requeue({ override_repost: 1 }, `send anyway with the same resume they already got (folder ${prev})`);
@@ -214,14 +241,21 @@ export function resolveHold(id, decision, folder) {
 // your resume, only refresh the scores in the dropdown. A vendor lock still decides the resume.
 export async function rematch(id) {
   const app = mustGet(id);
-  if (!['draft', 'failed'].includes(app.status)) throw new Error(`Can't re-match: it is ${app.status}`);
+  if (!['draft', 'failed'].includes(app.status)) throw new Error(`Can't re-match: this email is ${whereIs(app.status)}.`);
   const job = jobOf(app);
   const { ranked, method, jdSkills } = await rankResumes(job.jd_text || job.title, job.title);
-  if (!ranked.length) throw new Error('No resumes found in the resumes folder');
+  if (!ranked.length) throw new Error('No resumes found in your resume folder.');
   const lock = lockFor(app.to_email);
   const best = (lock && ranked.find(r => r.folder === lock.resume_folder)) || ranked[0];
   if (lock && best !== ranked[0]) best.why = `vendor locked to folder ${lock.resume_folder}`;
   const ordered = [best, ...ranked.filter(r => r !== best)];
+  // Scoring takes a moment (longer with the embedding model). If you approved, skipped or edited the draft meanwhile,
+  // its new state wins: an approved email must go out with the resume you approved, not one a background re-match
+  // (Sync Resumes, bulk Re-match) picked a second later.
+  const now_ = getApp(app.id);
+  if (!now_ || now_.status !== app.status || now_.updated_at !== app.updated_at || now_.resume_folder !== app.resume_folder || now_.body !== app.body) {
+    return { changed: false, folder: now_?.resume_folder ?? app.resume_folder, edited: false, superseded: true };
+  }
   const edited = app.body !== app.auto_body;
   const fields = { ranking_json: JSON.stringify(ordered), match_method: method, thin: jdSkills.length < config.minJdSkills ? 1 : 0 };
   if (!edited) {
@@ -342,7 +376,7 @@ export function setLock({ domain, local = '', resume_folder, reason = '' }) {
   const d = String(domain ?? '').trim().toLowerCase().replace(/^\*?@/, '');
   const l = String(local ?? '').trim().toLowerCase().replace(/@.*$/, '');
   if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(d)) throw new Error(`"${domain}" is not a domain like cdf.com`);
-  if (!listResumeFiles().some(f => f.folder === String(resume_folder))) throw new Error(`Resume folder ${resume_folder} not found`);
+  if (!listResumeFiles().some(f => f.folder === String(resume_folder))) throw new Error(`The ${resume_folder} resume isn't in your resume folder.`);
   const before = db.prepare(`SELECT * FROM vendor_locks WHERE domain = ? AND local = ?`).get(d, l);
   db.prepare(`INSERT INTO vendor_locks (domain, local, resume_folder, reason, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)
               ON CONFLICT(domain, local) DO UPDATE SET resume_folder = excluded.resume_folder, reason = excluded.reason, updated_at = excluded.updated_at`)

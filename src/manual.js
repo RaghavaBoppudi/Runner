@@ -4,10 +4,10 @@
 import { config } from './config.js';
 import { db, now, logEvent, setJobStatus, getJob } from './db.js';
 import { classify, blacklistHit } from './filters.js';
-import { extractLocation, signatureName } from './scraper.js';
+import { extractLocation, signatureName, extractPhone } from './scraper.js';
 import { makeDraft, jdHash } from './pipeline.js';
 import { roleTitle, isGreeting, stripHiring, FIELD_LABEL } from './email.js';
-import { parseVendor, similarity } from './rules.js';
+import { parseVendor, similarity, whereIs } from './rules.js';
 
 const MANUAL_START = 1001;
 
@@ -36,10 +36,9 @@ function findRefId(text) {
   return /\b(?:job|req(?:uisition)?|position)\s*(?:id|#|no\.?|number|code)\s*[:#\-]?\s*([A-Z0-9][A-Z0-9\-_]{2,19})\b/i.exec(text)?.[1] ?? '';
 }
 
-// "Replace and Add": cancel the earlier, unsent email for the same job so this pasted JD goes out instead,
+// "Replace and Add": skip the earlier, unsent email for the same job so this pasted JD goes out instead,
 // re-matched against your current resumes. An email that already went out is never replaced (that would
 // email the same recruiter twice for one job).
-const APP_STATE = { draft: 'a draft in Review', held: 'held', failed: 'a failed send', queued: 'approved and queued to send', expired: 'expired unsent', skipped: 'skipped' };
 function priorApp(jobId) {
   return db.prepare(`SELECT id, status, sent_at, resume_folder, resume_path FROM applications WHERE job_id = ? ORDER BY id DESC LIMIT 1`).get(jobId);
 }
@@ -52,24 +51,23 @@ function duplicate(kind, job, to) {
   const days = sentAt ? Math.round((midnight(Date.now()) - midnight(sentAt.slice(0, 10) + 'T00:00')) / 86_400_000) : null;
   const ago = days == null ? '' : days <= 0 ? 'today' : days === 1 ? '1 day ago' : `${days} days ago`;
   const file = a?.resume_path ? ` (${String(a.resume_path).split(/[\\/]/).pop()})` : '';
-  // No email exists for it: say why (e.g. the scraper skipped it as a low match), so it's clear nothing was sent.
-  const jrow = a ? null : db.prepare(`SELECT status, status_reason FROM jobs WHERE id = ?`).get(job.id);
-  const JOB_STATE = { low_match: 'skipped as a low match', filtered_out: 'filtered out', skipped: 'skipped by you', no_resume: 'skipped (no resume found)', new: 'not processed yet' };
-  const state = a ? (wasSent ? `sent ${sentAt} with resume folder ${a.resume_folder}${file}` : APP_STATE[a.status] ?? a.status)
-                  : `never drafted or sent: ${JOB_STATE[jrow?.status] ?? jrow?.status ?? 'no email made'}${jrow?.status_reason ? ` (${jrow.status_reason})` : ''}`;
-  const what = kind === 'same' ? `You already have this JD: #${job.id} “${job.title}”` : `${to} already has a near-identical JD on file: #${job.id} “${job.title}”`;
   to = to || db.prepare(`SELECT recruiter_email FROM jobs WHERE id = ?`).get(job.id)?.recruiter_email || '';
-  const headline = wasSent ? `ALREADY EMAILED${to ? ` ${to}` : ''} — ${ago.toUpperCase()}` : a ? `DUPLICATE JD — #${job.id} IS ${String(state).toUpperCase()}, NOT SENT` : `DUPLICATE JD — #${job.id} WAS NEVER SENT (${String(JOB_STATE[jrow?.status] ?? jrow?.status ?? 'no email made').toUpperCase()})`;
+  const state = wasSent ? `sent ${sentAt} with the ${a.resume_folder} resume${file}` : whereIs(a?.status);
+  const what = kind === 'same' ? `You already have this job description: #${job.id} “${job.title}”` : `${to} sent you a near-identical job description before: #${job.id} “${job.title}”`;
+  const SECTION = { draft: 'IN READY', held: 'IN NEEDS ATTENTION', failed: 'IN NEEDS ATTENTION', queued: 'APPROVED, IN QUEUED', skipped: 'SKIPPED EARLIER', expired: 'EXPIRED UNSENT EARLIER' };
+  const headline = wasSent ? `ALREADY EMAILED${to ? ` ${to}` : ''} — ${ago.toUpperCase()}` : `SAME JOB ALREADY ${SECTION[a?.status] ?? String(a?.status).toUpperCase()} (#${job.id}) — NOT SENT`;
   return { duplicate: true, forceable: true, replaceable: !wasSent, prior_id: job.id, prior_title: job.title, prior_state: state,
            sent_at: sentAt || null, days_ago: days, headline, prior_resume: wasSent ? a.resume_folder : null,
-           error: `${what} (${state}). Nothing has been added yet: you decide.` };
+           error: `${what}, ${state}. Nothing has been added yet: you decide.` };
 }
 // Of several matches, the one you actually emailed is the one worth warning about.
 const pickDup = (list) => list.find(j => ['sent', 'sending'].includes(priorApp(j.id)?.status)) ?? list[0];
+// The warning on an email you added anyway, saying plainly what became of the earlier copy.
 function followUpFlag(job) {
   const a = priorApp(job.id);
-  const when = a && (a.status === 'sent' || a.status === 'sending') ? `already emailed on ${String(a.sent_at ?? '').slice(0, 16)} with resume folder ${a.resume_folder}` : `already on file (${APP_STATE[a?.status] ?? a?.status ?? 'not drafted'})`;
-  return `FOLLOW-UP: this JD matches #${job.id} “${job.title}”, ${when}. You chose to send it again.`;
+  if (a && (a.status === 'sent' || a.status === 'sending'))
+    return `FOLLOW-UP: you already emailed this job (#${job.id} “${job.title}”) on ${String(a.sent_at ?? '').slice(0, 16)} with the ${a.resume_folder} resume. You chose to send it again.`;
+  return `SAME JOB TWICE: this job (#${job.id} “${job.title}”) is also ${whereIs(a?.status)}.`;
 }
 function retire(jobId, newId) {
   const a = priorApp(jobId);
@@ -78,7 +76,7 @@ function retire(jobId, newId) {
     db.prepare(`UPDATE applications SET status = 'skipped', error = ?, updated_at = ? WHERE id = ?`).run(`Replaced by manual #${newId}`, now(), a.id);
   }
   setJobStatus(jobId, 'filtered_out', `replaced by manual #${newId} (pasted by you)`);
-  logEvent('info', 'replaced', jobId, `#${jobId}${a ? ` (${APP_STATE[a.status] ?? a.status})` : ''} replaced by your pasted JD #${newId}`);
+  logEvent('info', 'replaced', jobId, `#${jobId}${a ? ` (${whereIs(a.status)})` : ''} replaced by your pasted JD #${newId}`);
 }
 
 function nextManualId() {
@@ -91,9 +89,12 @@ const cleanText = (raw) => String(raw ?? '').replace(/\r/g, '').replace(/\u00a0/
 const firstLine = (jd) => jd.split('\n').map(l => stripHiring(l.trim())).find(l => l.length >= 3 && l.length <= 90 && !isGreeting(l) && !FIELD_LABEL.test(l)) ?? '';
 const readTitle = (fields, jd) => String(fields.title ?? '').trim() || roleTitle({ title: firstLine(jd), jd_text: jd });
 const readLocation = (fields, jd) => String(fields.location ?? '').trim() || extractLocation(jd);
-const sameJd = (hash) => db.prepare(`SELECT id, title FROM jobs WHERE jd_hash = ? AND status != 'filtered_out' ORDER BY id DESC`).all(hash);
+// Only a posting that got an email (sent, in your Queue, or one you skipped) counts as a duplicate. One that Runner
+// read on nvoids and dropped itself (filtered out, low match) never reached you, so pasting it is not a repeat.
+const HAD_EMAIL = `EXISTS (SELECT 1 FROM applications a WHERE a.job_id = jobs.id)`;
+const sameJd = (hash) => db.prepare(`SELECT id, title FROM jobs WHERE jd_hash = ? AND status != 'filtered_out' AND ${HAD_EMAIL} ORDER BY id DESC`).all(hash);
 // Same recruiter, near-identical JD already on file → probably the same requirement.
-const twinJds = (to, jd, same) => db.prepare(`SELECT id, title, jd_text FROM jobs WHERE lower(recruiter_email) = ? ORDER BY id DESC LIMIT 50`).all(to)
+const twinJds = (to, jd, same) => db.prepare(`SELECT id, title, jd_text FROM jobs WHERE lower(recruiter_email) = ? AND ${HAD_EMAIL} ORDER BY id DESC LIMIT 50`).all(to)
   .filter(p => !same.some(x => x.id === p.id) && similarity(p.jd_text, jd) >= config.repostSimilarity);
 
 // What a pasted JD would become, without saving anything: the paste screen shows it (and any duplicate) before you
@@ -123,7 +124,7 @@ export async function addManualJob(fields) {
   if (same.length && !replace && !force) return duplicate('same', pickDup(same));
 
   const to = String(fields.to_email ?? '').trim().toLowerCase() || findRecruiterEmail(jd);
-  if (!parseVendor(to)) throw new Error(to ? `“${to}” is not a valid email address.` : 'No recruiter email found in the JD. Type it in the “Recruiter email” box.');
+  if (!parseVendor(to)) throw new Error(to ? `“${to}” is not a valid email address.` : 'No recruiter email found in the job description. Type it in the Recruiter box.');
   const bl = blacklistHit({ recruiter_email: to, title: fields.title ?? '', jd_text: jd });
   if (bl) throw new Error(`${to} is on your Blocked list (“${bl}”). Nothing was added.`);
 
@@ -138,18 +139,18 @@ export async function addManualJob(fields) {
   const location = readLocation(fields, jd);
   const t = now();
   db.prepare(`INSERT INTO jobs (id, uid, url, title, location_listed, location_jd, posted_raw, posted_at, posted_utc, recruiter_email, recruiter_name,
-                                company, jd_text, jd_hash, status, status_reason, source, ref_id, scraped_at, updated_at)
-              VALUES (?, 'manual', ?, ?, ?, ?, ?, ?, NULL, ?, ?, '', ?, ?, 'new', 'pasted by you', 'manual', ?, ?, ?)`)
-    .run(id, `manual:${id}`, title, location, location, `added ${t}`, t.slice(0, 16), to, signatureName(jd), jd, hash, findRefId(jd), t, t);
+                                company, jd_text, jd_hash, recruiter_phone, status, status_reason, source, ref_id, scraped_at, updated_at)
+              VALUES (?, 'manual', ?, ?, ?, ?, ?, ?, NULL, ?, ?, '', ?, ?, ?, 'new', 'pasted by you', 'manual', ?, ?, ?)`)
+    .run(id, `manual:${id}`, title, location, location, `added ${t}`, t.slice(0, 16), to, signatureName(jd), jd, hash, extractPhone(jd, to), findRefId(jd), t, t);
   logEvent('info', 'manual_added', id, `MANUAL #${id}: “${title}” → ${to} (pasted by you)`);
   for (const j of replaced) retire(j.id, id);
 
   const job = getJob(id);
   const verdict = classify(job);
-  if (!verdict.keep) verdict.flags.unshift(`Would have been skipped if it came from nvoids: ${verdict.reason}`);
+  if (!verdict.keep) verdict.flags.unshift(`Runner would have skipped this if it came from nvoids: ${verdict.reason}. You added it yourself, so it's here.`);
   if (dupOf) verdict.flags.unshift(followUpFlag(dupOf));
   const app = await makeDraft(job, verdict, { manual: true });
-  if (!app) throw new Error(`#${id} was saved but no draft could be made (see the Log tab).`);
+  if (!app) throw new Error(`#${id} was saved, but no email could be made from it (see the Log).`);
   if (dupOf) {   // you already saw the warning and chose to send again, so the send-time repost hold is skipped
     db.prepare(`UPDATE applications SET override_repost = 1, updated_at = ? WHERE id = ?`).run(now(), app.id);
     logEvent('info', 'follow_up', id, `MANUAL #${id} added as a follow-up to #${dupOf.id} (you chose to email ${to} again)`);

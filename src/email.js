@@ -226,7 +226,7 @@ function clientName(jd) {
 // Order: the JD's own location line → the posting title → the JD text → nvoids' location column (that one is
 // often wrong — "Trenton, Utah" — so it is used only when the JD or title also names that city and state).
 // Several locations → the first. A remote-first location → "Remote". Nothing found → '' (subject drops the part).
-const US_STATES = { alabama:'AL', alaska:'AK', arizona:'AZ', arkansas:'AR', california:'CA', colorado:'CO', connecticut:'CT', delaware:'DE',
+export const US_STATES = { alabama:'AL', alaska:'AK', arizona:'AZ', arkansas:'AR', california:'CA', colorado:'CO', connecticut:'CT', delaware:'DE',
   'district of columbia':'DC', florida:'FL', georgia:'GA', hawaii:'HI', idaho:'ID', illinois:'IL', indiana:'IN', iowa:'IA', kansas:'KS',
   kentucky:'KY', louisiana:'LA', maine:'ME', maryland:'MD', massachusetts:'MA', michigan:'MI', minnesota:'MN', mississippi:'MS', missouri:'MO',
   montana:'MT', nebraska:'NE', nevada:'NV', 'new hampshire':'NH', 'new jersey':'NJ', 'new mexico':'NM', 'new york':'NY', 'north carolina':'NC',
@@ -254,7 +254,7 @@ function cityBefore(text, loose) {
   return city.length >= 3 ? city : '';
 }
 // First "City, ST" / "City, State" in a piece of text (loose = a location field, where "louisville KY" counts).
-function findCityState(text, loose = false) {
+export function findCityState(text, loose = false) {
   const t = String(text ?? '').replace(/\s+/g, ' ');
   const re = new RegExp(String.raw`,\s*(${US_STATE_NAMES})\b|,\s*([A-Z]{2})\b(?![a-z])` + (loose ? String.raw`|\s([A-Z]{2})\b(?![a-z])` : ''), 'gi');
   for (const m of t.matchAll(re)) {
@@ -518,7 +518,7 @@ export async function sendTestToSelf(resumePath) {
 
 // Human-readable log, appended right after each real send. Never read back by the program.
 export function appendHistory(app, job) {
-  const header = existsSync(HISTORY_PATH) ? '' : '# Sent History\n\nEvery email RuNvoids actually sent, oldest first.\n\n---\n\n';
+  const header = existsSync(HISTORY_PATH) ? '' : '# Sent History\n\nEvery email Runner actually sent, oldest first.\n\n---\n\n';
   const jd = (job.jd_text ?? '').replace(/```/g, "'''");
   const entry = `${header}## ${app.sent_at ?? now()} — ${job.title}
 

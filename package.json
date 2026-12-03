@@ -1,5 +1,5 @@
 {
-  "name": "runvoids",
+  "name": "runner",
   "version": "0.1.0",
   "private": true,
   "description": "Polls nvoids.com for AI/ML requirements, picks the best-matching resume, and emails the recruiter only after you approve it in a local dashboard.",

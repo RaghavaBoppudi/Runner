@@ -57,6 +57,66 @@ export function similarity(a, b) {
   let inter = 0; for (const w of A) if (B.has(w)) inter++;
   return inter / (A.size + B.size - inter);
 }
+// How much of the shorter posting is inside the longer one (0–1). Catches the same job forwarded with a thread,
+// a disclaimer or a candidate form wrapped around it, where similarity() drops because of the extra text.
+export function containment(a, b) {
+  const A = coreWords(a), B = coreWords(b);
+  if (!A.size || !B.size) return 0;
+  const [small, big] = A.size <= B.size ? [A, B] : [B, A];
+  let inter = 0; for (const w of small) if (big.has(w)) inter++;
+  return inter / small.size;
+}
+
+// nvoids reposts a job under a new id, and each copy's text carries its own nvoids link and timestamp, so the exact
+// JD hash differs and both would be drafted. An open email (draft, held, failed) to the same recruiter with a
+// ≥ REPOST_SIMILARITY identical JD is the same requirement: only one of them belongs in the Queue.
+const OPEN_ROW = `SELECT a.id, a.status, a.body, a.auto_body, a.to_email, j.id job_id, j.title, j.jd_text, j.source
+                  FROM applications a JOIN jobs j ON j.id = a.job_id WHERE a.status IN ('draft','held','failed')`;
+export function openTwins(job) {
+  const v = parseVendor(job.recruiter_email); if (!v) return [];
+  return db.prepare(`${OPEN_ROW} AND lower(a.to_email) = ? AND j.id != ? ORDER BY j.id DESC LIMIT 50`).all(v.address, job.id)
+    .filter(r => similarity(r.jd_text, job.jd_text) >= config.repostSimilarity);
+}
+// Something you did to it (pasted it, edited the text, a hold you still have to decide): never replaced by a repost.
+// Where an email is, in the words on screen: the Queue's sections (New, Needs attention, Ready, Queued) and Sent.
+export const WHERE = {
+  draft: 'in Ready, waiting for you to approve', held: 'in Needs attention (held, not sent)', failed: 'in Needs attention (its send failed)',
+  queued: 'approved and in Queued, waiting to send', sending: 'being sent right now', sent: 'already sent',
+  skipped: 'skipped', expired: 'expired: approved but never sent',
+};
+export const whereIs = (status) => WHERE[status] ?? status;
+export const touched = (r) => r.source === 'manual' || r.status !== 'draft' || r.body !== r.auto_body;
+export const repostedAs = (jobId) => `Reposted on nvoids as #${jobId}; the newer posting replaced this draft`;
+export const repostOf = (jobId) => `repost of #${jobId}, already in your Queue`;
+
+// Once, at startup: collapse reposts already sitting in the Queue. Per recruiter, newest first, one email per
+// requirement survives: the one you touched, else the newest posting. Two you both touched are left alone.
+export function collapseOpenReposts() {
+  const byTo = new Map();
+  for (const r of db.prepare(`${OPEN_ROW} ORDER BY j.id DESC`).all()) {
+    const k = String(r.to_email).toLowerCase();
+    if (!byTo.has(k)) byTo.set(k, []);
+    byTo.get(k).push(r);
+  }
+  const drop = [];   // [row, why]
+  for (const rows of byTo.values()) {
+    if (rows.length < 2) continue;
+    const keep = [];
+    for (const r of rows) {
+      const i = keep.findIndex(k => similarity(k.jd_text, r.jd_text) >= config.repostSimilarity);
+      if (i < 0) { keep.push(r); continue; }
+      const k = keep[i];
+      if (!touched(r)) drop.push([r, k.job_id > r.job_id ? repostedAs(k.job_id) : repostOf(k.job_id)]);
+      else if (!touched(k)) { drop.push([k, repostOf(r.job_id)]); keep[i] = r; }
+    }
+  }
+  const t = fmtLocal(new Date());
+  for (const [r, why] of drop) {
+    db.prepare(`UPDATE applications SET status = 'skipped', error = ?, updated_at = ? WHERE id = ?`).run(why, t, r.id);
+    db.prepare(`UPDATE jobs SET status = 'filtered_out', status_reason = ?, updated_at = ? WHERE id = ?`).run(why, t, r.job_id);
+  }
+  return drop.map(([r, why]) => ({ id: r.id, job_id: r.job_id, title: r.title, why }));
+}
 
 // Title as a repost key: drop location/visa/contract noise so "AI Engineer - Dallas, TX" == "AI Engineer".
 function normTitle(t) {
@@ -66,6 +126,18 @@ function normTitle(t) {
     .replace(/\s*(?:[|:–-]|\bat\b|\bin\b)\s*(?:remote|hybrid|onsite|on-site|location|local|w2|c2c|contract|[a-z .]+,\s*[a-z]{2}\b).*$/g, '')
     .replace(/[^a-z0-9]+/g, ' ').trim();
 }
+
+// Same title AND the same posting underneath. A recruiter often has two different roles under one title ("AWS AI
+// Engineer" for two clients), so the title alone never decides it. Returns '' (not the same job), 'text' (title and
+// JD match) or 'title' (title matches and a JD is too short to compare, so the title is all there is to go on).
+const MIN_WORDS = 30;
+function sameJob(titleA, jdA, titleB, jdB) {
+  const nt = normTitle(titleA);
+  if (!nt || normTitle(titleB) !== nt) return '';
+  if (Math.min(coreWords(jdA).size, coreWords(jdB).size) < MIN_WORDS) return 'title';
+  return containment(jdA, jdB) >= config.sameJobContainment ? 'text' : '';
+}
+const sameJobWhy = (kind) => kind === 'title' ? 'same job title (the job description is too short to compare)' : 'same job title and job description';
 
 // ── History lookups ──────────────────────────────────────────────────────────
 
@@ -90,16 +162,17 @@ const fileOf = (s) => s.resume_path ? ` (${String(s.resume_path).split(/[\\/]/).
 // Returns { reason, folder } — folder is the resume that recruiter already got, so you can resend the same one.
 function findRepost(app, job, { anyTime = false } = {}) {
   const v = parseVendor(app.to_email); if (!v) return null;
-  const nt = normTitle(job.title);
   for (const s of sentTo(v.address)) {
     if (s.job_id === job.id) continue;
-    if (nt && normTitle(s.title) === nt && s.sent_at >= daysAgo(config.duplicateWindowDays)) {
-      return { id: s.id, folder: s.resume_folder, why: `Same job title within ${config.duplicateWindowDays} days`, reason: `${v.address} already got “${s.title}” on ${s.sent_at} with resume folder ${s.resume_folder}${fileOf(s)} (same job title within ${config.duplicateWindowDays} days)` };
+    const kind = s.sent_at >= daysAgo(config.duplicateWindowDays) ? sameJob(job.title, job.jd_text, s.title, s.jd_text) : '';
+    if (kind) {
+      const why = sameJobWhy(kind);
+      return { id: s.id, folder: s.resume_folder, why: `${why[0].toUpperCase()}${why.slice(1)} within ${config.duplicateWindowDays} days`, reason: `${v.address} already got “${s.title}” on ${s.sent_at} with the ${s.resume_folder} resume${fileOf(s)} (${why} within ${config.duplicateWindowDays} days)` };
     }
     if (anyTime || s.sent_at >= hoursAgo(config.repostCooldownHours)) {
       const sim = similarity(job.jd_text, s.jd_text);
       if (sim >= config.repostSimilarity) {
-        return { id: s.id, folder: s.resume_folder, why: `${Math.round(sim * 100)}% identical job description: likely the same job reposted`, reason: `${v.address} got a ${Math.round(sim * 100)}% identical job description on ${s.sent_at} (“${s.title}”) with resume folder ${s.resume_folder}${fileOf(s)} — likely the same job reposted` };
+        return { id: s.id, folder: s.resume_folder, why: `${Math.round(sim * 100)}% identical job description: likely the same job reposted`, reason: `${v.address} got a ${Math.round(sim * 100)}% identical job description on ${s.sent_at} (“${s.title}”) with the ${s.resume_folder} resume${fileOf(s)}: likely the same job posted again` };
       }
     }
   }
@@ -115,16 +188,15 @@ const FREE_MAIL = new Set(['gmail.com', 'googlemail.com', 'yahoo.com', 'yahoo.co
 // identical text, within DUPLICATE_WINDOW_DAYS. The same recruiter is handled by findRepost (held).
 export function sameJdAtVendor(address, job) {
   const v = parseVendor(address); if (!v || FREE_MAIL.has(v.domain)) return null;
-  const nt = normTitle(job.title);
   const rows = db.prepare(`SELECT a.id, a.to_email, a.resume_folder, a.sent_at, j.id job_id, j.title, j.jd_text FROM applications a JOIN jobs j ON j.id = a.job_id
                            WHERE a.status = 'sent' AND lower(a.to_email) LIKE ? AND lower(a.to_email) != ? AND a.sent_at >= ? ORDER BY a.sent_at DESC LIMIT 200`)
     .all(`%@${v.domain}`, v.address, daysAgo(config.duplicateWindowDays));
   for (const s of rows) {
     if (s.job_id === job.id) continue;
-    const sameTitle = nt && normTitle(s.title) === nt;
-    const sim = sameTitle ? 1 : similarity(job.jd_text, s.jd_text);
-    if (sameTitle || sim >= config.repostSimilarity)
-      return { id: s.id, folder: s.resume_folder, to_email: s.to_email, sent_at: s.sent_at, title: s.title, how: sameTitle ? 'same job title' : `${Math.round(sim * 100)}% identical JD` };
+    const kind = sameJob(job.title, job.jd_text, s.title, s.jd_text);
+    const sim = kind ? 1 : similarity(job.jd_text, s.jd_text);
+    if (kind || sim >= config.repostSimilarity)
+      return { id: s.id, folder: s.resume_folder, to_email: s.to_email, sent_at: s.sent_at, title: s.title, how: kind ? sameJobWhy(kind) : `${Math.round(sim * 100)}% identical JD` };
   }
   return null;
 }
@@ -133,7 +205,6 @@ export function sameJdAtVendor(address, job) {
 // the same vendor company, or ≥ REPOST_SIMILARITY identical text from anyone, within DUPLICATE_WINDOW_DAYS.
 function manualMatch(job) {
   const v = parseVendor(job.recruiter_email);
-  const nt = normTitle(job.title);
   const rows = db.prepare(`SELECT a.id, a.status, a.to_email, a.resume_folder, a.sent_at, a.queued_at, j.id job_id, j.title, j.jd_text FROM applications a JOIN jobs j ON j.id = a.job_id
                            WHERE j.source = 'manual' AND a.status IN ('sent','queued','sending') AND coalesce(a.sent_at, a.queued_at) >= ?
                            ORDER BY coalesce(a.sent_at, a.queued_at) DESC LIMIT 300`).all(daysAgo(config.duplicateWindowDays));
@@ -141,8 +212,9 @@ function manualMatch(job) {
     const mv = parseVendor(m.to_email);
     const sameVendor = v && mv && (mv.address === v.address || (mv.domain === v.domain && !FREE_MAIL.has(v.domain)));
     const sim = similarity(job.jd_text, m.jd_text);
-    if ((sameVendor && nt && normTitle(m.title) === nt) || sim >= config.repostSimilarity)
-      return { ...m, how: sim >= config.repostSimilarity ? `${Math.round(sim * 100)}% identical JD` : 'same title, same vendor', when: (m.sent_at ?? m.queued_at).slice(0, 10) };
+    const kind = sameVendor ? sameJob(job.title, job.jd_text, m.title, m.jd_text) : '';
+    if (kind || sim >= config.repostSimilarity)
+      return { ...m, how: sim >= config.repostSimilarity ? `${Math.round(sim * 100)}% identical JD` : `${sameJobWhy(kind)}, same vendor`, when: (m.sent_at ?? m.queued_at).slice(0, 10) };
   }
   return null;
 }
@@ -243,29 +315,42 @@ export function dailyCapSentTodayCount() {
 // Each notice is one box on the draft card: { key, tone, title, status, notes[], rows[], meter?, held }.
 // rows are earlier emails (id, day, place, role, folder, to, tag). An email is listed in one box only: the first
 // box that claims it, in the order below, so nothing shows twice. `held` marks the box that explains a hold.
-const REUSED_FLAG = /^Same job already sent to /;   // pipeline note, now drawn from live data as the company box
+const REUSED_FLAG = /^(?:Same job already sent to |This job already went to )/;   // pipeline note, now drawn from live data as the company box
 
-export function draftNotices(app, job) {
+// Everything the warning boxes need that doesn't depend on which resume the email uses, looked up once per email.
+// The Queue builds the boxes for every resume from one set of facts (draftNotices(…, facts) per resume), so the
+// Resume menu can swap them instantly; the slow parts (JD similarity) run once, not once per resume.
+export function noticeFacts(app, job) {
+  const held = app.status === 'held' ? app.hold_kind : null;
+  // A draft already held as a repost keeps pointing at that email after the cooldown has passed.
+  const rp = findRepost(app, job) ?? (held === 'repost' ? findRepost(app, job, { anyTime: true }) : null);
+  const dups = job.jd_hash
+    ? db.prepare(`SELECT a.id FROM applications a JOIN jobs j ON j.id = a.job_id
+                  WHERE j.jd_hash = ? AND a.status = 'sent' AND a.job_id != ? AND lower(a.to_email) != lower(?) ORDER BY a.sent_at DESC LIMIT 5`)
+      .all(job.jd_hash, job.id, app.to_email).map(r => r.id)
+    : [];
+  return { week: weeklySends(app.to_email), rp, tf: todaysFolder(app.to_email), mm: job.source !== 'manual' && manualMatch(job),
+    prior: sameJdAtVendor(app.to_email, job), dups, lock: lockFor(app.to_email) };
+}
+
+export function draftNotices(app, job, facts = noticeFacts(app, job)) {
   const out = [], used = new Set();
   const held = app.status === 'held' ? app.hold_kind : null;
   const claim = (rows) => rows.filter(r => !used.has(r.id) && used.add(r.id));
   const draftFolder = app.resume_folder;
   const sameTag = (r) => r.folder && r.folder === draftFolder ? 'same resume' : '';
+  const { week, rp, tf, mm, prior, dups, lock } = facts;
 
   // 1. This address, this week (also carries the same-day and in-week repost checks).
   const limit = config.maxPerRecipientPerWeek;
-  const week = weeklySends(app.to_email);
-  // A draft already held as a repost keeps pointing at that email after the cooldown has passed.
-  const rp = findRepost(app, job) ?? (held === 'repost' ? findRepost(app, job, { anyTime: true }) : null);
   const rpInWeek = Boolean(rp && week.some(w => w.id === rp.id));
-  const tf = todaysFolder(app.to_email);
   const sameDay = Boolean(tf && tf !== draftFolder && !app.override_same_day);
-  const repostNote = (r) => `${r.why}.${r.folder && r.folder !== draftFolder ? ` This draft uses ${draftFolder}; pick ${r.folder} in the Resume menu to resend the same one.` : ''}${held === 'repost' ? '' : ' It will be held at send time.'}`;
+  const repostNote = (r) => `${r.why}.${r.folder && r.folder !== draftFolder ? ` This email uses ${draftFolder}; pick ${r.folder} in the Resume menu to resend the same one.` : ''}${held === 'repost' ? '' : app.override_repost ? ' You chose to send it again, so approving sends it.' : ' If you approve it, it goes to Needs attention instead of sending.'}`;
   if (week.length) {
     const notes = [];
-    if (sameDay) notes.push(`Got your ${tf} resume today and this draft uses ${draftFolder}. ${held === 'same_day' ? 'Choose' : 'It will be held so you can choose'}: Send Anyway, use the same resume, or send tomorrow.`);
+    if (sameDay) notes.push(`Got your ${tf} resume today, and this email uses ${draftFolder}. ${held === 'same_day' ? 'Choose' : 'If you approve it, it goes to Needs attention so you can choose'}: Send Anyway, Use Same Resume, or Send Tomorrow.`);
     if (rpInWeek) notes.push(`Marked “same job”: ${repostNote(rp)}`);
-    if (week.length >= limit) notes.push('Weekly limit reached: this one waits for next week.');
+    if (week.length >= limit) notes.push(`Weekly limit reached. ${held === 'weekly_cap' ? 'Choose Send Next Week to send it on Monday.' : 'If you approve it, it goes to Needs attention, where Send Next Week sends it on Monday.'}`);
     out.push({ key: 'week', tone: notes.length ? 'bad' : 'info', title: 'Sent to this address this week', meter: { n: week.length, limit },
       status: `${week.length} of ${limit}${week.length >= limit ? ' · full' : ''}`, notes,
       rows: claim(week).map(r => ({ ...r, tag: rpInWeek && r.id === rp.id ? 'same job' : sameTag(r) })),
@@ -277,35 +362,36 @@ export function draftNotices(app, job) {
       rows: claim(sendsById([rp.id])).map(r => ({ ...r, tag: 'same job' })), held: held === 'repost' });
   }
   // 3. Applied to through Manual.
-  const mm = job.source !== 'manual' && manualMatch(job);
   if (mm) {
-    out.push({ key: 'manual', tone: 'bad', title: 'Already applied through Manual', status: mm.how,
-      rows: claim(sendsById([mm.id])).map(r => ({ ...r, tag: r.status === 'sent' ? 'manual' : 'queued' })), showTo: true });
+    // Red only when it went to this same recruiter (address, or the same company domain). A different recruiter
+    // is ochre: often the same requirement passed through two vendors, which risks a double submission, but not
+    // always a mistake — ask who the end client is before approving.
+    const dv = parseVendor(app.to_email), mv = parseVendor(mm.to_email);
+    const sameRecruiter = Boolean(dv && mv && (dv.address === mv.address || (dv.domain === mv.domain && !FREE_MAIL.has(dv.domain))));
+    out.push({ key: 'manual', tone: sameRecruiter ? 'bad' : 'warn',
+      title: sameRecruiter ? 'Already sent this job to this recruiter (pasted JD)' : 'Same role pasted earlier, different recruiter',
+      notes: sameRecruiter ? [] : ['Two vendors submitting you to the same end client can cause a double submission. Ask this recruiter who the client is before approving.'],
+      status: mm.how, rows: claim(sendsById([mm.id])).map(r => ({ ...r, tag: r.status === 'sent' ? 'manual' : 'queued' })), showTo: true });
   }
   // 4. Others at the same company: the same job (resume reused) and a different resume recently.
-  const prior = sameJdAtVendor(app.to_email, job);
   const cc = companyConflict(app.to_email, draftFolder);
   const coRows = claim(sendsById([prior?.id, cc?.id])).map(r => ({ ...r, tag: prior && r.id === prior.id ? 'same job' : 'other resume' }));
   if (coRows.length) {
     const notes = [];
-    if (prior && coRows.some(r => r.id === prior.id)) notes.push(`Same job (${prior.how}) went out with ${prior.folder}${prior.folder === draftFolder ? ', and this draft uses it too' : `; this draft uses ${draftFolder}`}.`);
-    if (cc && coRows.some(r => r.id === cc.id)) notes.push(`A colleague got ${cc.resume_folder}, a different resume from this draft's ${draftFolder}.`);
+    if (prior && coRows.some(r => r.id === prior.id)) notes.push(`Same job (${prior.how}) went out with ${prior.folder}${prior.folder === draftFolder ? ', and this email uses it too' : `; this email uses ${draftFolder}`}.`);
+    if (cc && coRows.some(r => r.id === cc.id)) notes.push(`A colleague got ${cc.resume_folder}, a different resume from this email's ${draftFolder}.`);
     out.push({ key: 'company', tone: 'warn', title: 'Sent to someone else at this company', notes, rows: coRows, showTo: true, held: held === 'same_jd_edited' });
   }
   // 5. The same JD through another vendor.
-  if (job.jd_hash) {
-    const dups = db.prepare(`SELECT a.id FROM applications a JOIN jobs j ON j.id = a.job_id
-                             WHERE j.jd_hash = ? AND a.status = 'sent' AND a.job_id != ? AND lower(a.to_email) != lower(?) ORDER BY a.sent_at DESC LIMIT 5`)
-      .all(job.jd_hash, job.id, app.to_email).map(r => r.id);
+  if (dups.length) {
     const rows = claim(sendsById(dups)).map(r => ({ ...r, tag: 'same JD' }));
-    if (rows.length) out.push({ key: 'jd', tone: 'bad', title: 'Same job description sent through another vendor', notes: ['A second vendor submitting you to the same job can cause a double submission.'], rows, showTo: true });
+    if (rows.length) out.push({ key: 'jd', tone: 'warn', title: 'Same job description sent through another recruiter', notes: ['Two recruiting firms submitting you to the same job can cause a double submission. Ask this recruiter who the client is before approving.'], rows, showTo: true });
   }
   // 6. Lock.
-  const lock = lockFor(app.to_email);
-  if (lock) out.push({ key: 'lock', tone: 'warn', title: `Locked to ${lock.resume_folder}`, status: lockLabel(lock), notes: lock.reason ? [lock.reason] : [], held: ['lock_missing', 'lock_edited', 'lock_low_fit'].includes(held) });
+  if (lock) out.push({ key: 'lock', tone: 'warn', title: `Locked to ${lock.resume_folder} (Settings → Resume locks)`, status: lockLabel(lock), notes: lock.reason ? [lock.reason] : [], held: ['lock_missing', 'lock_edited', 'lock_low_fit'].includes(held) });
   // 7. About the posting itself.
   const notes = JSON.parse(app.flags_json || '[]').filter(f => !REUSED_FLAG.test(f));
-  if (app.thin) notes.push(`Thin posting: the JD names fewer than ${config.minJdSkills} known skills, so the resume pick is a guess`);
+  if (app.thin) notes.push(`Thin posting: the job description names fewer than ${config.minJdSkills} known skills, so the resume picked is a guess. Check the Resume menu.`);
   if (notes.length) out.push({ key: 'post', tone: 'warn', title: 'Check the posting', status: `${notes.length} ${notes.length === 1 ? 'note' : 'notes'}`, notes });
   return out.sort((a, b) => Number(b.held) - Number(a.held));   // the box that explains a hold comes first
 }
@@ -318,16 +404,16 @@ export function resolveForSend(app, job) {
   let rebuild = false;
 
   const bl = blacklistHit({ ...job, recruiter_email: app.to_email });
-  if (bl) return { action: 'hold', kind: 'blacklist', reason: `${app.to_email} matches your blacklist (“${bl}”). Not sent.` };
+  if (bl) return { action: 'hold', kind: 'blacklist', reason: `${app.to_email} is on your Blocked list (“${bl}”), so it was not sent. Skip it, or unblock them in Settings → Blocked and click Retry.` };
 
   const lock = lockFor(app.to_email);
   if (lock) {
     const file = listResumeFiles().find(f => f.folder === lock.resume_folder);
-    if (!file) return { action: 'hold', kind: 'lock_missing', reason: `Vendor is LOCKED to resume folder ${lock.resume_folder} (${lockLabel(lock)}), but that folder/file is missing. Fix the lock or restore the file. No other resume will be sent.` };
+    if (!file) return { action: 'hold', kind: 'lock_missing', reason: `This recruiter is locked to the ${lock.resume_folder} resume (${lockLabel(lock)}, Settings → Resume locks), but that resume file is missing. Put the file back or change the lock, then click Retry. No other resume will be sent.` };
     if (file.folder !== folder) {
-      if (app.body !== app.auto_body) return { action: 'hold', kind: 'lock_edited', reason: `Vendor is LOCKED to resume folder ${lock.resume_folder}, but this draft uses folder ${folder} and you edited its text. Switch to the locked resume and re-check the text.` };
+      if (app.body !== app.auto_body) return { action: 'hold', kind: 'lock_edited', reason: `This recruiter is locked to the ${lock.resume_folder} resume (Settings → Resume locks), but this email uses ${folder} and you edited its text. Click Switch to Locked Resume, then check the text.` };
       const fit = JSON.parse(app.ranking_json || '[]').find(r => r.folder === file.folder);
-      if (fit && (fit.keyword ?? fit.score) < config.minMatchScore) return { action: 'hold', kind: 'lock_low_fit', reason: `Vendor is LOCKED to resume folder ${lock.resume_folder}, which covers this job only ${fit.keyword ?? fit.score}% (minimum ${config.minMatchScore}). Not sent; no other resume is substituted.` };
+      if (fit && (fit.keyword ?? fit.score) < config.minMatchScore) return { action: 'hold', kind: 'lock_low_fit', reason: `This recruiter is locked to the ${lock.resume_folder} resume (Settings → Resume locks), which matches this job only ${fit.keyword ?? fit.score}% (your minimum is ${config.minMatchScore}%). It was not sent, and no other resume is used. Change the lock and click Retry, or skip it.` };
       folder = file.folder; path = file.path; rebuild = true;
     }
   }
@@ -342,7 +428,7 @@ export function resolveForSend(app, job) {
   if (prior && prior.folder !== folder) {
     const file = listResumeFiles().find(f => f.folder === prior.folder);
     if (file) {
-      if (app.body !== app.auto_body) return { action: 'hold', kind: 'same_jd_edited', reason: `${prior.to_email} (same company) got this job (${prior.how}) on ${prior.sent_at} with resume folder ${prior.folder}, but this draft uses folder ${folder} and you edited its text. Switch to folder ${prior.folder} and re-check the text.` };
+      if (app.body !== app.auto_body) return { action: 'hold', kind: 'same_jd_edited', reason: `${prior.to_email} at the same company got this job (${prior.how}) on ${prior.sent_at} with the ${prior.folder} resume, but this email uses ${folder} and you edited its text. Click Back to Ready, pick ${prior.folder} in the Resume menu, and check the text.` };
       folder = file.folder; path = file.path; rebuild = true;
     }
   }
@@ -350,12 +436,12 @@ export function resolveForSend(app, job) {
   const tf = todaysFolder(app.to_email);
   if (tf && tf !== folder && !app.override_same_day) {
     return { action: 'hold', kind: 'same_day', todays_folder: tf,
-      reason: `${app.to_email} already got your ${tf} resume today. Send this one anyway with ${folder} (a different requirement), use the same resume, or send it tomorrow.` };
+      reason: `${app.to_email} already got your ${tf} resume today. Send Anyway sends this one with ${folder} (for a different job), Use Same Resume sends ${tf} again, or Send Tomorrow.` };
   }
 
   const wk = weeklyCount(app.to_email);
   if (wk >= config.maxPerRecipientPerWeek) {
-    return { action: 'hold', kind: 'weekly_cap', reason: `${app.to_email} already got ${wk} emails from you this week (the limit is ${config.maxPerRecipientPerWeek})${weeklyLine(app.to_email)}` };
+    return { action: 'hold', kind: 'weekly_cap', reason: `${app.to_email} already got ${wk} emails from you this week (your limit is ${config.maxPerRecipientPerWeek}). Send Next Week sends it on Monday${weeklyLine(app.to_email)}` };
   }
 
   return { action: 'send', folder, path, rebuild };

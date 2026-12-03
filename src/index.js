@@ -3,12 +3,14 @@
 //   node src/index.js --once   one poll, no dashboard, no sending (handy for testing)
 import { config, emailConfigured } from './config.js';
 import { db, logEvent, now, isDryRun } from './db.js';
-import { pollOnce } from './pipeline.js';
+import { pollOnce, backfillPhones } from './pipeline.js';
 import { listResumeFiles } from './resumes.js';
 import { startServer } from './server.js';
 import { startMailer } from './mailer.js';
 import { startAutoReplier } from './autoreply.js';
+import { startToldScanner } from './told.js';
 import { refreshDrafts, clearStaleRematch, purgeOffTargetDrafts } from './actions.js';
+import { collapseOpenReposts } from './rules.js';
 
 const once = process.argv.includes('--once');
 
@@ -17,6 +19,8 @@ const stuck = db.prepare(`UPDATE applications SET status = 'failed', error = 'In
 if (stuck.changes) logEvent('warn', 'recovered', null, `${stuck.changes} send(s) were interrupted; marked failed for you to check`);
 
 purgeOffTargetDrafts();
+const collapsed = collapseOpenReposts();
+if (collapsed.length) logEvent('info', 'reposts_collapsed', null, `Removed ${collapsed.length} repeated listing(s) from the Queue (nvoids reposts of a job already there)`, collapsed);
 refreshDrafts();
 clearStaleRematch();
 
@@ -30,8 +34,10 @@ if (once) {
 }
 
 await startServer();
+backfillPhones().catch(e => logEvent('error', 'phones', null, `Could not read phone numbers: ${e.message}`));
 const stopMailer = startMailer();
 const stopAutoReplier = startAutoReplier();
+const stopToldScanner = startToldScanner();
 
 let timer;
 const loop = async () => {
@@ -41,6 +47,6 @@ const loop = async () => {
 };
 loop();
 
-const stop = () => { clearTimeout(timer); stopMailer(); stopAutoReplier(); logEvent('info', 'shutdown', null, 'Stopped'); db.close(); process.exit(0); };
+const stop = () => { clearTimeout(timer); stopMailer(); stopAutoReplier(); stopToldScanner(); logEvent('info', 'shutdown', null, 'Stopped'); db.close(); process.exit(0); };
 process.on('SIGINT', stop);
 process.on('SIGTERM', stop);

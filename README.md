@@ -1,4 +1,4 @@
-# RuNvoids
+# Runner
 
 Watches [nvoids.com](https://nvoids.com) every minute for new AI/ML requirements. For each one it
 picks the best resume from the Word files in your resume folder and drafts an email to the recruiter
@@ -31,7 +31,7 @@ every 60s ─► nvoids listing ─► new job ids only ─► open each posting
 ## Setup (one time)
 
 1. **Gmail App Password.** In your Google Account, turn on 2-Step Verification, then open
-   *Security → App passwords*, create one called "RuNvoids", and copy the 16-character code.
+   *Security → App passwords*, create one called "Runner", and copy the 16-character code.
 2. Copy `.env.example` to `.env`. Fill in `GMAIL_USER`, `GMAIL_APP_PASSWORD` and `SENDER_NAME`.
    For your first day, set `DRY_RUN=true` so the bot does everything except send. After that,
    the **Dry run** switch in the top bar (or Settings, or ⌘K) turns it on and off without a restart;
@@ -46,7 +46,7 @@ every 60s ─► nvoids listing ─► new job ids only ─► open each posting
 4. Run it:
 
    ```bash
-   cd ~/Documents/RuNvoids
+   cd ~/Documents/Runner
    npm install
    npm start
    ```
@@ -68,7 +68,7 @@ Three tabs, full width, so the screen is used for content:
 | **Settings** | Sending and watcher switches, Gmail, dry run, daily cap, test email, CC list, rescue, after-hours replies, today's numbers, your data (resumes, Log, Postings, `Sent_History.md`, CSV exports), recruiters and their statuses, resume locks and the blocked list. |
 
 **New draft from a JD:** paste a job description anywhere outside a text field (or press `n`, or **New**). The
-screen shows the JD beside what RuNvoids read from it (recruiter, role, location) and any duplicate before anything
+screen shows the JD beside what Runner read from it (recruiter, role, location) and any duplicate before anything
 is saved; fix a field if needed and press **⌘↩**. A duplicate never blocks: you can create it anyway, send it now,
 resend the same resume, or replace the earlier one.
 
@@ -79,7 +79,7 @@ The top bar shows what needs you (Gmail not connected, a failed check, failed se
 sending are on, the countdown to the next send and today's count.
 
 Look: Archivo (bundled in `public/fonts` under the SIL Open Font License), cream and ink with one orange accent,
-1px rules and no boxes (`public/runvoids.css`); light by default, the sun/moon button switches to dark. Page code is
+1px rules and no boxes (`public/runner.css`); light by default, the sun/moon button switches to dark. Page code is
 in `public/app.js` (shared: actions, ⌘K, paste screen), `queue.js`, `sent.js` and `settings.js`; messages,
 confirmations and drop-down menus are drawn by `public/dialogs.js` and `public/menus.js`.
 
@@ -87,7 +87,7 @@ The CC list can also be set in `.env` as `CC_EMAILS`. Once you save a list in Se
 
 ## After-hours replies
 
-On weekday evenings RuNvoids answers new email so recruiters know you got it. From **7 PM on your Mac's clock**
+On weekday evenings Runner answers new email so recruiters know you got it. From **7 PM on your Mac's clock**
 until the next **9 AM New York time** (EST or EDT, whichever applies), every new email in Gmail's **Primary** inbox gets
 one reply in its thread, from `templates/autoreply.txt`:
 
@@ -103,7 +103,7 @@ auto-replies and bounces; or anyone you already wrote to yourself after their em
 `Auto-Submitted: auto-replied`, so other auto-responders don't answer it. At most 100 replies go out per evening.
 
 Turn it on or off in **Status → After-hours replies**, which also lists the latest decisions and why each email was
-or wasn't answered. It only works while RuNvoids runs and the Mac is awake: a closed lid means no replies.
+or wasn't answered. It only works while Runner runs and the Mac is awake: a closed lid means no replies.
 Set `AUTOREPLY_DRY_RUN=true` in `.env` to log what it would send without sending (`DRY_RUN` does this too).
 
 | `.env` | Default | |
@@ -162,7 +162,7 @@ similarity. Each draft shows *why* its resume was picked.
 
 ## Files
 
-All in `data/` (gitignored): `runvoids.db` (SQLite: jobs, applications, locks, audit, log),
+All in `data/` (gitignored): `runner.db` (SQLite: jobs, applications, locks, audit, log),
 `Sent_History.md` (human-readable record of every email sent), `models/` (the local AI
 model, about 90 MB), and `resume-cache/` (local extracted resume text and matching vectors,
 reused until a resume file changes). The resume cache stays on your computer. CSV downloads:
@@ -177,3 +177,13 @@ reused until a resume file changes). The resume cache stays on your computer. CS
 - Keep `POLL_SECONDS` at 60 or more, and keep `DAILY_SEND_CAP` modest on a new Gmail account.
 - To change what counts as AI/ML, what gets skipped, or what gets flagged, edit the lists at the
   top of `src/filters.js`.
+
+## "You told them you're in…"
+
+Runner reads your own sent Gmail for lines like "I'm based in Dallas, TX" (quoted replies cut off): all of your past
+mail on the first run, then twice a day at 8 AM and 7 PM (`TOLD_SWEEP_HOURS=8,19` in `.env`), plus every 30 min for
+recruiters with an email waiting on you. Settings → "Where you told recruiters you live" shows the last run and has
+Check Now. When a new draft for that recruiter
+is for a job in a different city, the draft shows a warning with **Add "I'm currently based in Dallas, TX."** and
+**Open That Email** (opens the exact email in Gmail). Said it on a call instead? Type the city in **You told them**
+on the draft; that beats Gmail until you clear it. Remote jobs and jobs with no city never warn. Code: `src/told.js`.

@@ -2,7 +2,7 @@
 // the JSON API the pages call.
 //
 // Security (this page can send email): listens on 127.0.0.1 only; rejects any Host header that isn't
-// localhost (DNS rebinding); every POST must carry the X-RuNvoids header (a custom header other websites
+// localhost (DNS rebinding); every POST must carry the X-Runner header (a custom header other websites
 // cannot send without a CORS preflight, which we never answer) and, if present, a same-origin Origin.
 // Job text comes from the internet and is always HTML-escaped.
 import express from 'express';
@@ -17,16 +17,17 @@ import { listResumeFiles } from './resumes.js';
 import { pollOnce, rescue, rematchLowMatch, applyAnyway } from './pipeline.js';
 import { queueStatus, setSendingPaused } from './mailer.js';
 import { setAutoReply } from './autoreply.js';
-import { approve, cancelQueued, skip, resolveHold, setLock, removeLock, rematch, rematchAll, rematchSome, rematchStatus, stopRematch, editQueued, setVendorStatus, addBlacklist, removeBlacklist } from './actions.js';
+import { approve, setResume, cancelQueued, skip, unskip, resolveHold, setLock, removeLock, rematch, rematchAll, rematchSome, rematchStatus, stopRematch, editQueued, setVendorStatus, addBlacklist, removeBlacklist } from './actions.js';
 import { addManualJob, previewManualJob } from './manual.js';
+import { setToldManually, sweepNow } from './told.js';
 import {
   esc, layout, counts, pendingCount, invalidateCounts, notFound, queuePage, draftView, queuedView, emailView, attachmentOf, resumePreview,
-  sentPage, settingsPage, boardsPage, boardLink, logsPage, historyPage, scrapedPage, searchPage, freshItems, APP_JS, SCRIPTS,
+  sentPage, settingsPage, boardsPage, boardLink, backBar, recruiterPage, recruiterHref, logsPage, historyPage, scrapedPage, searchPage, freshItems, APP_JS, SCRIPTS,
 } from './ui.js';
 
-function toCsv(rows) {
-  if (!rows.length) return '';
-  const cols = Object.keys(rows[0]);
+// cols: the query's column names, so an empty export still has its header row.
+function toCsv(rows, cols = rows.length ? Object.keys(rows[0]) : []) {
+  if (!cols.length) return '';
   const cell = (v) => { const s = String(v ?? ''); return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
   return [cols.join(','), ...rows.map(r => cols.map(c => cell(r[c])).join(','))].join('\r\n');
 }
@@ -37,7 +38,7 @@ const LOCAL_HOSTS = new Set([`127.0.0.1:${config.port}`, `localhost:${config.por
 function guard(req, res, next) {
   if (!LOCAL_HOSTS.has(String(req.headers.host ?? '').toLowerCase())) return res.status(403).send('Forbidden host');
   if (req.method === 'POST') {
-    if (req.headers['x-runvoids'] !== '1') return res.status(403).json({ ok: false, error: 'Missing dashboard header' });
+    if (req.headers['x-runner'] !== '1') return res.status(403).json({ ok: false, error: 'Missing dashboard header' });
     const origin = req.headers.origin;
     if (origin && !LOCAL_HOSTS.has(origin.replace(/^https?:\/\//, '').toLowerCase())) return res.status(403).json({ ok: false, error: 'Cross-site request refused' });
     invalidateCounts(); res.on('finish', invalidateCounts);
@@ -65,16 +66,22 @@ export function startServer() {
 
   // Pages
   const OPEN = ['draft', 'held', 'failed', 'queued'];   // these live in the Queue; the rest in Sent
-  app.get('/', (_req, res) => res.send(layout('queue', queuePage(), { full: true, script: SCRIPTS.queue })));
-  app.get('/sent', (req, res) => res.send(layout('sent', sentPage({ q: String(req.query.q ?? '') }), { full: true, script: SCRIPTS.sent })));
+  app.get('/', (req, res) => res.send(layout('queue', queuePage({ open: Number(req.query.open) || 0 }), { full: true, script: SCRIPTS.queue })));
+  app.get('/sent', (req, res) => res.send(layout('sent', sentPage({ q: String(req.query.q ?? ''), open: Number(req.query.open) || 0 }), { full: true, script: SCRIPTS.sent })));
   app.get('/sent/rows', (req, res) => res.type('application/json').send(sentPage({ q: String(req.query.q ?? ''), rowsOnly: true })));
   app.get('/boards', (_req, res) => res.send(layout('boards', boardsPage())));
   app.get('/dice', (_req, res) => res.redirect('/boards'));
   app.get('/settings', (_req, res) => res.send(layout('settings', settingsPage(), { script: SCRIPTS.settings })));
-  app.get('/scraped', (req, res) => res.send(layout('scraped', scrapedPage({ show: String(req.query.show ?? ''), day: String(req.query.day ?? 'today'), q: String(req.query.q ?? '').slice(0, 200) }))));
-  app.get('/logs', (_req, res) => res.send(layout('logs', logsPage())));
-  app.get('/history', (_req, res) => res.send(layout('history', historyPage())));
-  app.get('/search', (req, res) => res.send(layout('search', searchPage(req.query.q), { searchText: String(req.query.q ?? '') })));
+  // Pages below a tab carry a Back button (backBar in ui.js): to the page you came from, else the natural parent.
+  const back = (req, parent) => backBar(req.get('referer'), req.originalUrl, parent);
+  app.get('/recruiter/:addr', (req, res) => {
+    const addr = String(req.params.addr ?? '').toLowerCase();
+    res.send(layout('settings', back(req, ['/settings', 'Settings']) + recruiterPage(addr), { script: SCRIPTS.settings }));
+  });
+  app.get('/scraped', (req, res) => res.send(layout('scraped', back(req, ['/settings', 'Settings']) + scrapedPage({ show: String(req.query.show ?? ''), day: String(req.query.day ?? 'today'), q: String(req.query.q ?? '').slice(0, 200) }))));
+  app.get('/logs', (req, res) => res.send(layout('logs', back(req, ['/settings', 'Settings']) + logsPage())));
+  app.get('/history', (req, res) => res.send(layout('history', back(req, ['/settings', 'Settings']) + historyPage())));
+  app.get('/search', (req, res) => res.send(layout('search', back(req, ['/', 'Queue']) + searchPage(req.query.q), { searchText: String(req.query.q ?? '') })));
   // Earlier addresses: Review and Manual are the Queue now (Manual opens the paste screen); Vendors and Status are Settings.
   app.get(['/review', '/manual'], (req, res) => res.redirect(req.query.open ? `/?open=${Number(req.query.open)}` : req.path === '/manual' ? '/?paste' : '/'));
   app.get(['/vendors', '/health'], (_req, res) => res.redirect('/settings'));
@@ -82,7 +89,8 @@ export function startServer() {
     const a = getApp(req.params.id);
     if (!a) return res.status(404).send(layout('', notFound(`There is no email #${esc(req.params.id)}.`)));
     if (OPEN.includes(a.status)) return res.redirect(`/?open=${a.id}`);
-    res.send(layout('sent', emailView(a, getJob(a.job_id), { q: String(req.query.q ?? '').slice(0, 200), standalone: true })));
+    const q = String(req.query.q ?? '').slice(0, 200);
+    res.send(layout('sent', back(req, [`/sent${q ? `?q=${encodeURIComponent(q)}` : ''}`, q ? 'Results' : 'Sent']) + emailView(a, getJob(a.job_id), { q, standalone: true })));
   });
   // The resume an email carried: the saved copy when there is one (see attachmentOf in ui.js).
   const attachment = (req, res) => {
@@ -100,7 +108,7 @@ export function startServer() {
     let html;
     try { html = (await mammoth.convertToHtml({ path: att.path })).value; }
     catch (e) { return res.send(layout('sent', notFound(`Could not read ${esc(basename(att.path))}: ${esc(e.message)}`))); }
-    res.send(layout('sent', resumePreview(a, att, html)));
+    res.send(layout('sent', back(req, [`/app/${a.id}`, 'Email']) + resumePreview(a, att, html)));
   });
 
   // An email loaded beside a list: a draft or queued email in the Queue, a sent one in Sent (view=sent).
@@ -110,6 +118,13 @@ export function startServer() {
     const j = getJob(a.job_id);
     const html = ['draft', 'held', 'failed'].includes(a.status) ? draftView(a, j) : a.status === 'queued' && req.query.view !== 'sent' ? queuedView(a, j) : emailView(a, j);
     res.json({ ok: true, html });
+  });
+  // Where an email stands now: the Queue checks an email you just approved, so a hold or failure is shown, not missed.
+  app.get('/api/status/:id', (req, res) => {
+    const a = getApp(req.params.id);
+    if (!a) return res.json({ ok: false, error: 'Not found' });
+    const j = getJob(a.job_id);
+    res.json({ ok: true, id: a.id, status: a.status, hold_kind: a.hold_kind, hold_reason: a.hold_reason, error: a.error, title: j?.title ?? '', to_email: a.to_email });
   });
   app.get('/api/resumes', (_req, res) => res.json({ resumes: listResumeFiles().map(r => ({ folder: r.folder, name: r.name })) }));
 
@@ -126,8 +141,10 @@ export function startServer() {
     const sql = exportsSql[req.params.name];
     if (!sql) return res.status(404).send('Not found');
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader('Content-Disposition', `attachment; filename="runvoids-${req.params.name}"`);
-    res.send('﻿' + toCsv(db.prepare(sql).all()));
+    res.setHeader('Content-Disposition', `attachment; filename="runner-${req.params.name}"`);
+    const stmt = db.prepare(sql);
+    const rows = stmt.all();
+    res.send('﻿' + toCsv(rows, rows.length ? Object.keys(rows[0]) : typeof stmt.columns === 'function' ? stmt.columns().map(c => c.name) : []));
   });
 
   app.get('/api/fresh', (req, res) => res.json({ ok: true, items: freshItems(Number(req.query.after) || 0) }));
@@ -150,7 +167,9 @@ export function startServer() {
   app.post('/api/manual/preview', ok(req => previewManualJob(req.body ?? {})));
   app.post('/api/approve/:id', ok(req => { approve(req.params.id, req.body ?? {}); }));
   app.post('/api/skip/:id', ok(req => { skip(req.params.id); }));
+  app.post('/api/unskip/:id', ok(req => { unskip(req.params.id); }));
   app.post('/api/rematch/:id', ok(req => rematch(req.params.id)));
+  app.post('/api/resume/:id', ok(req => { setResume(req.params.id, String(req.body?.resume_folder ?? '')); }));
   app.post('/api/rematch-all', ok(req => rematchAll(String(req.body?.source ?? ''))));
   // The top bar's Sync Resumes: what's in the resume folder now, then re-match every draft against it.
   app.post('/api/sync-resumes', ok(() => { const n = listResumeFiles().length; return n ? { resumes: n, ...rematchAll() } : { resumes: 0 }; }));
@@ -174,6 +193,8 @@ export function startServer() {
   app.post('/api/locks', ok(req => { setLock(req.body ?? {}); }));
   app.post('/api/locks/:id/delete', ok(req => { removeLock(req.params.id); }));
   app.post('/api/vendor-status', ok(req => { setVendorStatus(req.body ?? {}); }));
+  app.post('/api/told-location', ok(req => { setToldManually(req.body?.address, req.body?.place); }));
+  app.post('/api/told-sweep', ok(() => { sweepNow(); }));
   app.post('/api/blacklist', ok(req => addBlacklist(req.body ?? {})));
   app.post('/api/blacklist/:id/delete', ok(req => { removeBlacklist(req.params.id); }));
   app.post('/api/dry-run', ok(req => { setDryRun(Boolean(req.body?.on)); }));

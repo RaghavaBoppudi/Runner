@@ -66,6 +66,9 @@ export const config = {
   duplicateWindowDays:    num(process.env.DUPLICATE_WINDOW_DAYS, 30),
   repostCooldownHours:    num(process.env.REPOST_COOLDOWN_HOURS, 3),
   repostSimilarity:       num(process.env.REPOST_SIMILARITY, 0.70),
+  // Same title is only the same job when this much of the shorter JD is also in the other one. On your sends, same-title
+  // pairs that were really one job scored 0.85–1.00; different jobs under one title scored 0.41 or less.
+  sameJobContainment:     num(process.env.SAME_JOB_CONTAINMENT, 0.60),
   companyConflictDays:    num(process.env.COMPANY_CONFLICT_DAYS, 30),
   recruiterCooldownDays:  num(process.env.RECRUITER_COOLDOWN_DAYS, 3),
 
@@ -84,7 +87,7 @@ export const config = {
 
   dataDir: process.env.DATA_DIR || join(ROOT, 'data'),
   baseUrl: 'https://nvoids.com',
-  userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) RuNvoids/0.2 (single user, 1 req/min)',
+  userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Runner/0.2 (single user, 1 req/min)',
 };
 
 mkdirSync(config.dataDir, { recursive: true });

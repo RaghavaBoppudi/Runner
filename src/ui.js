@@ -1,22 +1,24 @@
-// RuNvoids dashboard: everything that draws a page. server.js only routes requests here.
+// Runner dashboard: everything that draws a page. server.js only routes requests here.
 //
-// Three places, all full width so the screen is used for content:
-//   Queue     the drafts (left) | the open email | its job description and match details. Opens on the top draft.
-//   Sent      every email that went out (left) | the one you pick, exactly as sent.
+// Calm by design: one thing in focus at a time, quiet type, no live counters, and lists folded away until asked for.
+//   Queue     one email at a time in the middle of the screen; the full list sits in a drawer (All drafts, or l).
+//   Sent      today and this week against the cap; every email in one card that opens when you want it.
 //   Settings  switches, connections, after-hours replies, recruiters, locks, the blocked list and your data.
 // Log, Postings and search are reached from Settings and the ⌘K command bar. Pasting a job description anywhere
 // opens the new-draft screen (public/app.js).
 import { config, emailConfigured, dailyCap, ROOT } from './config.js';
-import { db, getState, DB_PATH, isDryRun, now } from './db.js';
-import { ccFor, getCcEmails, HISTORY_PATH, sentBodyHtml } from './email.js';
+import { db, getState, DB_PATH, isDryRun, now, getApp, getJob } from './db.js';
+import { buildDraft, ccFor, getCcEmails, HISTORY_PATH, sentBodyHtml, cityState } from './email.js';
 import { listResumeFiles } from './resumes.js';
-import { draftNotices, lockFor, lockLabel, parseVendor } from './rules.js';
+import { draftNotices, noticeFacts, lockFor, lockLabel, parseVendor, repostedAs } from './rules.js';
 import { isPriority, queueStatus, queuedInOrder } from './mailer.js';
 import { breakerState } from './pipeline.js';
 import { autoReplyStatus, afterHoursEnd } from './autoreply.js';
 import { extractPhone } from './scraper.js';
 import { VENDOR_STATUSES, rematchStatus } from './actions.js';
 import { icon } from './icons.js';
+import { toldCheck, toldLine, sweepStatus, toldHistory, toldPlaces, toldFor, gmailLink } from './told.js';
+import { blockedAddress } from './filters.js';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
@@ -30,7 +32,7 @@ const assetUrl = (name) => {
   try { return `/static/${name}?v=${hashOf(readFileSync(join(ROOT, 'public', name)))}`; }
   catch { return `/static/${name}`; }   // missing: let the static handler 404
 };
-const ASSETS = { css: assetUrl('runvoids.css'), favicon: assetUrl('favicon.svg'), favicon32: assetUrl('favicon-32.png'), touchIcon: assetUrl('apple-touch-icon.png') };
+const ASSETS = { css: assetUrl('runner.css'), favicon: assetUrl('favicon.svg'), favicon32: assetUrl('favicon-32.png'), favicon32dark: assetUrl('favicon-32-dark.png'), touchIcon: assetUrl('apple-touch-icon.png') };
 // Page scripts loaded only where they are used.
 export const SCRIPTS = { queue: assetUrl('queue.js'), sent: assetUrl('sent.js'), settings: assetUrl('settings.js') };
 // Every page's shared browser code as one file, built at startup (dialogs and menus before app.js, which uses them).
@@ -47,7 +49,7 @@ const mondayYmd = () => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDat
 const twoLabel = (text, alt) => `<span class="bl" data-alt="${esc(alt)}"><span>${esc(text)}</span></span>`;
 const toggle = (on, url, data, label) => `<label class="switch"><input type="checkbox" ${on ? 'checked' : ''} onchange="flip(this,'${url}',${data})" aria-label="${esc(label)}"><span></span></label>`;
 const manualTag = (job) => job.source === 'manual' ? `<span class="tag">Manual #${job.id ?? job.job_id}</span>` : '';
-const postingLink = (job) => job.source === 'manual' ? esc(job.title) : `<a href="${esc(job.url)}" target="_blank" rel="noopener">${esc(job.title)}</a>`;
+const postingLink = (job, clean = false) => { const t = clean ? cleanTitle(job.title) : job.title; return job.source === 'manual' ? esc(t) : `<a href="${esc(job.url)}" target="_blank" rel="noopener" title="${esc(job.title)}">${esc(t)}</a>`; };
 export const notFound = (text) => `<div class="empty"><h3>Not found</h3><p>${text}</p><p><a href="/">Go to the Queue</a></p></div>`;
 
 function jobLine(job) {
@@ -89,66 +91,91 @@ export function counts() {
 export const pendingCount = (c = counts()) => c.newPostings + c.waiting + c.fix + c.manual;
 
 // ── Layout ──────────────────────────────────────────────────────────────────
+// A quiet frame: a translucent bar with four places, search and New. Nothing in it moves or counts. Anything that
+// needs you (Gmail down, sending paused, a failed send) shows once, in a soft banner under the bar.
 const TABS = [['/', 'queue', 'Queue'], ['/sent', 'sent', 'Sent'], ['/boards', 'boards', 'Boards'], ['/settings', 'settings', 'Settings']];
 const TAB_ICONS = { queue: 'inbox', sent: 'send', boards: 'boards', settings: 'settings' };
 const TITLES = { queue: 'Queue', sent: 'Sent', boards: 'Boards', settings: 'Settings', logs: 'Log', scraped: 'Postings', search: 'Search', history: 'Sent history' };
 
-// Top-bar state: only things that need attention, in red, each linking to where it is fixed. Silent when all is well.
+// Only things that need attention, each linking to where it is fixed. Silent when all is well.
 function statusLine(c, watcherPaused, pollOk) {
   const q = c.q, bits = [];
-  if (!emailConfigured()) bits.push('<a class="bad" href="/settings">Gmail not connected</a>');
-  if (!pollOk) bits.push('<a class="bad" href="/logs">Last nvoids check failed</a>');
-  if (c.failed) bits.push(`<a class="bad" href="/">${c.failed} failed</a>`);
-  if (watcherPaused) bits.push('<a class="bad" href="/settings">Watcher paused</a>');
-  if (q.paused) bits.push('<a class="bad" href="/settings">Sending paused</a>');
+  if (!emailConfigured()) bits.push('<a class="bad" href="/settings">Gmail is not connected</a>');
+  if (!pollOk) bits.push('<a class="bad" href="/logs">The last nvoids check failed</a>');
+  if (c.failed) bits.push(`<a class="bad" href="/">${c.failed} email${c.failed === 1 ? '' : 's'} failed to send</a>`);
+  if (watcherPaused) bits.push('<a href="/settings">The nvoids watcher is paused</a>');
+  if (q.paused) bits.push('<a href="/settings">Sending is paused</a>');
   const rm = rematchStatus();
   if (rm.running) bits.push(`<span><span data-rm-text>${rm.stopping ? 'Stopping…' : 'Re-matching…'} ${rm.done}/${rm.total}</span> <button type="button" class="small ghost" data-rm-stop onclick="stopRematch(this)">Stop</button></span>`);
   return bits.join('');
 }
 
-// full: the body fills the area under the top bar (split views); otherwise it scrolls as a page.
+// full: the page draws its own frame (Queue); otherwise the body sits in a centred page.
 export function layout(active, body, { searchText = '', script = '', full = false } = {}) {
   const c = counts();
   const watcherPaused = getState('watcher_paused', '0') === '1';
   const pollOk = getState('last_poll_ok', '1') === '1';
-  const pending = pendingCount(c);
-  const tabs = TABS.map(([href, k, label]) =>
-    `<a href="${href}"${active === k ? ' class="on" aria-current="page"' : ''}>${label}${k === 'queue' && pending ? `<b>${pending}</b>` : ''}</a>`).join('');
+  const status = statusLine(c, watcherPaused, pollOk);
+  const tabs = TABS.map(([href, k, label]) => `<a href="${href}"${active === k ? ' class="on" aria-current="page"' : ''}>${label}</a>`).join('');
   return `<!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="dunes">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <meta name="color-scheme" content="dark light">
-<meta name="theme-color" media="(prefers-color-scheme: light)" content="#eeede6">
-<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#171a1b">
-<script>(() => { let t = 'dark'; try { const sys = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'; let o = null; try { o = JSON.parse(localStorage.getItem('rv-theme')); } catch { /* old or no value */ } t = o && o.sys === sys ? o.t : sys; } catch { /* no matchMedia: dark */ } if (t === 'light') delete document.documentElement.dataset.theme; })();</script>
-<title>${TITLES[active] ? `${TITLES[active]} · ` : ''}RuNvoids</title>
-<link rel="preload" href="/static/fonts/archivo-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<meta name="theme-color" content="#05080f">
+<script>(() => { const r = document.documentElement; let m = 'dunes'; try { if (localStorage.getItem('rv-theme') === 'light') m = 'light'; } catch { /* storage blocked: Dunes */ } r.dataset.themeMode = m; if (m === 'light') { delete r.dataset.theme; document.querySelector('meta[name="theme-color"]').content = '#f5f5f7'; } })();</script>
+<title>${TITLES[active] ? `${TITLES[active]} · ` : ''}Runner</title>
 <link rel="stylesheet" href="${ASSETS.css}">
 <link rel="icon" type="image/svg+xml" href="${ASSETS.favicon}">
-<link rel="icon" type="image/png" sizes="32x32" href="${ASSETS.favicon32}">
+<link rel="icon" type="image/png" sizes="32x32" href="${ASSETS.favicon32}" media="(prefers-color-scheme: light)">
+<link rel="icon" type="image/png" sizes="32x32" href="${ASSETS.favicon32dark}" media="(prefers-color-scheme: dark)">
 <link rel="apple-touch-icon" href="${ASSETS.touchIcon}">
-<script type="speculationrules">{"prefetch":[{"where":{"selector_matches":".tabs a"},"eagerness":"moderate"}]}</script>
+<script>addEventListener('pagereveal', (e) => { const vt = e.viewTransition; if (!vt) return; const r = document.documentElement; let t = ''; try { t = navigation.activation.navigationType; } catch { /* no Navigation API: treat as a tab click */ } if (t === 'traverse' || t === 'reload') { vt.skipTransition(); return; } r.classList.add('rv-nav'); vt.finished.finally(() => r.classList.remove('rv-nav')); });</script>
 </head>
-<body data-next-at="${c.q.paused ? 0 : (c.q.nextAt ?? 0)}" data-send-paused="${c.q.paused ? 1 : 0}" data-dry-run="${c.q.dryRun ? 1 : 0}" data-watcher-paused="${watcherPaused ? 1 : 0}">
-<header class="top">
- <a class="brand" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><rect class="mk-tile" width="32" height="32" rx="7"/><path class="mk-r" d="M11 24V8h6.5a5 5 0 0 1 0 10H11M17 18l5.5 6" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>RuNvoids</a>
- <nav class="tabs" aria-label="Main">${tabs}</nav>
- <div class="status">${statusLine(c, watcherPaused, pollOk)}</div>
- <span class="sp"></span>
- <div class="tools">
-  <span id="scan-msg" class="scan-msg" role="status"></span>
-  <label class="dry${c.q.dryRun ? ' on' : ''}" title="${c.q.dryRun ? 'On: nothing is really sent' : 'Off: emails really go out'}"><span class="dry-l">Dry run</span> <span class="switch"><input type="checkbox"${c.q.dryRun ? ' checked' : ''} onchange="flip(this,'/api/dry-run',{on:this.checked})"><span></span></span></label>
-  <button type="button" class="sync" data-sync onclick="syncResumes(this)" aria-label="Sync Resumes" title="Re-read your resume folder and re-match every draft (edited drafts keep their text)">${icon('sync')}${twoLabel('Sync Resumes', 'Syncing…')}</button>
-  <button type="button" data-scan onclick="pollNow(this)" aria-label="Scan nvoids now" title="Check nvoids for new postings now">${icon('refresh')}${twoLabel('Scan', 'Scanning…')}</button>
-  <button type="button" data-paste aria-label="New draft" title="New draft from a job description (n, or paste anywhere)">${icon('manual')}<span class="lt">New</span></button>
-  <button type="button" class="kbar" data-palette aria-label="Search and commands">${icon('search')}<span class="lt">${searchText ? esc(searchText) : 'Search or command'}</span> <kbd>⌘K</kbd></button>
-  <button type="button" class="ghost" data-theme-toggle aria-pressed="true" aria-label="Dark theme" title="Switch to light theme"><span class="on">${icon('moon')}</span><span class="off">${icon('sun')}</span></button>
+<body data-page="${esc(active)}" data-next-at="${c.q.paused ? 0 : (c.q.nextAt ?? 0)}" data-send-paused="${c.q.paused ? 1 : 0}" data-dry-run="${c.q.dryRun ? 1 : 0}" data-watcher-paused="${watcherPaused ? 1 : 0}">
+<header class="nav"><div class="nav-in">
+ <a class="brand" href="/"><svg viewBox="10 8 13.8 16" aria-hidden="true"><g class="mk-r"><rect x="10.0" y="8.0" width="3.4" height="16"/><path fill-rule="evenodd" d="M10.0 8.0H18.0A5.0 5.0 0 0 1 18.0 18.0H10.0Z M13.4 10.9H18.0A2.1 2.1 0 0 1 18.0 15.1H13.4Z"/><path d="M13.18 15.1H16.98L23.80 24H20.00Z"/></g></svg><span>Runner</span></a>
+ <nav class="tabs" aria-label="Main">${tabs}</nav><script>(() => {
+  // The selected-tab pill. Placed here, as soon as the tabs exist, so the first frame already shows it in the right
+  // spot (from app.js it would paint late and jump). Clicking a tab starts the slide at once on this page and notes
+  // when it started; the next page picks it up at the same point, so it reads as one motion across the load.
+  const tabs = document.currentScript.previousElementSibling, on = tabs.querySelector('a.on');
+  if (!on) return;
+  const pill = document.createElement('span'); pill.className = 'tab-pill'; pill.setAttribute('aria-hidden', 'true');
+  tabs.prepend(pill); tabs.classList.add('has-pill');
+  const box = (a) => ({ x: a.offsetLeft, w: a.offsetWidth });
+  const frames = (f, t) => ({ transform: [\`translateX(\${f.x}px)\`, \`translateX(\${t.x}px)\`], width: [\`\${f.w}px\`, \`\${t.w}px\`] });
+  const put = () => { const b = box(on); pill.style.width = \`\${b.w}px\`; pill.style.transform = \`translateX(\${b.x}px)\`; };
+  put();
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const cs = getComputedStyle(document.documentElement);
+  const easing = cs.getPropertyValue('--spring-snappy').trim() || 'ease-out', duration = (parseFloat(cs.getPropertyValue('--snappy-d')) || 0.6) * 1000;
+  let m = null; try { m = JSON.parse(sessionStorage.getItem('rv-tab-slide')); sessionStorage.removeItem('rv-tab-slide'); } catch { /* storage blocked */ }
+  const here = box(on), ago = m ? Date.now() - m.at : Infinity;
+  if (!still && m && m.to.x === here.x && ago < duration) pill.animate(frames(m.from, here), { easing, duration }).currentTime = Math.max(0, ago);
+  let slide = null;
+  tabs.addEventListener('click', (e) => {
+    const a = e.target instanceof Element ? e.target.closest('a') : null;
+    if (!a || a === on || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0 || still) return;
+    const from = box(on), to = box(a);
+    slide?.cancel();
+    slide = pill.animate(frames(from, to), { easing, duration, fill: 'forwards' });   // holds at the new tab while the page loads
+    try { sessionStorage.setItem('rv-tab-slide', JSON.stringify({ from, to, at: Date.now() })); } catch { /* storage blocked */ }
+  });
+  // Back to this page from the browser's cache: the pill belongs on this page's tab again.
+  addEventListener('pageshow', (e) => { if (e.persisted) { slide?.cancel(); slide = null; put(); } });
+  addEventListener('resize', put);
+  document.fonts?.ready.then(put);
+})();</script>
+ <div class="nav-r">
+  ${c.q.dryRun ? '<a class="pill-dry" href="/settings" title="Dry run is on: approved emails go through every step, but nothing is really sent. Turn it off in Settings.">Dry run</a>' : ''}
+  <button type="button" class="icon" data-palette aria-label="Search and commands" title="Search and commands  ⌘K">${icon('search')}</button>
+  <button type="button" class="icon" data-paste aria-label="New email from a job description" title="New email from a job description  (n, or paste anywhere)">${icon('manual')}</button>
  </div>
-</header>
-<main>${full ? body : `<div class="page">${body}</div>`}</main>
-<nav class="tabbar" aria-label="Main">${TABS.map(([href, k, label]) => `<a href="${href}"${active === k ? ' class="on" aria-current="page"' : ''}>${icon(TAB_ICONS[k])}<span>${label}</span>${k === 'queue' && pending ? `<b>${pending}</b>` : ''}</a>`).join('')}</nav>
+</div></header>
+<main${full ? ' class="full"' : ''}>${status ? `<div class="banner" role="status">${status}</div>` : ''}${full ? body : `<div class="page">${body}</div>`}</main>
+<nav class="tabbar" aria-label="Main">${TABS.map(([href, k, label]) => `<a href="${href}"${active === k ? ' class="on" aria-current="page"' : ''}>${icon(TAB_ICONS[k])}<span>${label}</span></a>`).join('')}</nav>
 <script src="${APP_JS_URL}"></script>
 ${script ? `<script src="${script}"></script>` : ''}
 </body>
@@ -157,16 +184,38 @@ ${script ? `<script src="${script}"></script>` : ''}
 
 // ── Queue ───────────────────────────────────────────────────────────────────
 const byMatch = (a, b) => (b.best_match_score ?? b.match_score ?? -1) - (a.best_match_score ?? a.match_score ?? -1) || b.job_id - a.job_id;
+// When the listing appeared: nvoids' posting time, or when you pasted it (manual JDs have no posting time).
+// scraped_at is local wall-clock time, so it is parsed as local.
+const listedAt = (r) => (r.posted_utc && Date.parse(r.posted_utc)) || Date.parse(String(r.scraped_at ?? '').replace(' ', 'T')) || 0;
+const byNewest = (a, b) => listedAt(b) - listedAt(a) || b.id - a.id;
 const isHot = (r) => r.status === 'draft' && r.source !== 'manual' && isPriority(r);
 
 function queueRows() {
   return db.prepare(`SELECT a.id, a.job_id, a.status, a.resume_folder, a.match_score, a.ranking_json, a.to_email, a.created_at, a.hold_kind,
-                            j.title, j.company, j.recruiter_name, j.posted_utc, j.source
+                            j.title, j.company, j.recruiter_name, j.posted_utc, j.scraped_at, j.source
                      FROM applications a JOIN jobs j ON j.id = a.job_id
                      WHERE a.status IN ('draft','held','failed') ORDER BY a.job_id DESC`).all().map(row => {
     const best = JSON.parse(row.ranking_json || '[]').reduce((cur, c) => Number.isFinite(c.score) && (!cur || c.score > cur.score) ? c : cur, null);
     return { ...row, best_match_score: best?.score ?? row.match_score, best_resume_folder: best?.folder ?? row.resume_folder };
   });
+}
+
+// Display titles. nvoids titles carry separators and shouting ("|| Hot Requirement || ASAP"); the list and the
+// card show a quieter version. Search, the subject line, links and the job description keep the original.
+const TITLE_NOISE = /\b(?:high\s+priority|hot\s+requirement|urgent\s+(?:requirement|need|opening)|immediate\s+(?:need|requirement|joiners?)|urgent|asap|share\s+(?:suitable\s+)?profiles?|we\s+are\s+hiring|hiring\s+for|hiring|requirement\s+for)\b/gi;
+export function cleanTitle(t) {
+  const raw = String(t ?? '').replace(/\s+/g, ' ').trim();
+  const s = raw.replace(/\s*(?:\|\||\||::|•|\s_\s|\s[-–—]\s|\s:\s)\s*/g, ' · ')
+    .replace(/(^|·)\s*location\s*[-:–]\s*/gi, '$1 ')        // "· Location- Wilmington" → "· Wilmington"
+    .replace(/\(([^)]{36,})\)/g, '')                 // long parentheticals are requirements, not the role
+    .replace(/\bvisa\s*:\s*\/?\s*(?=·|$)/gi, '')
+    .replace(TITLE_NOISE, '')
+    .replace(/!+/g, '')
+    .replace(/\s*:\s*(?=·|$)/g, '')
+    .replace(/(?:\s*·\s*){2,}/g, ' · ')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/^[\s·:,\-–]+|[\s·:,\-–]+$/g, '');
+  return s.length >= 3 ? s : raw;
 }
 
 function itemHtml(r, kind) {
@@ -176,39 +225,59 @@ function itemHtml(r, kind) {
   const match = kind === 'queued' ? null : r.best_match_score ?? r.match_score;
   const tip = kind === 'queued' ? `To ${r.to_email} with ${r.resume_folder}`
     : r.best_resume_folder && r.best_resume_folder !== r.resume_folder ? `Best: ${r.best_resume_folder} · selected: ${r.resume_folder} (${r.match_score ?? '?'}%)` : `Resume: ${r.resume_folder}`;
-  return `<div class="item ${kind}" data-id="${r.id}" data-posted="${r.posted_utc ? Date.parse(r.posted_utc) || 0 : 0}" data-match="${match ?? ''}" data-s="${esc(s)}" tabindex="0" title="${esc(tip)}">
-<input type="checkbox" aria-label="Select"><div class="t">${esc(r.title)}</div><div class="n">${kind === 'queued' ? `#${r.pos}` : `${match ?? '–'}%`}</div><div class="s">${tag}${esc(who)} · ${age(r)}</div></div>`;
+  return `<div class="item ${kind}" data-id="${r.id}" data-posted="${r.posted_utc ? Date.parse(r.posted_utc) || 0 : 0}" data-ts="${listedAt(r)}" data-match="${match ?? ''}" data-s="${esc(s)}" tabindex="0" title="${esc(`${r.title}\n${tip}`)}">
+${kind === 'queued' ? '' : '<input type="checkbox" aria-label="Select">'}<div class="t">${esc(cleanTitle(r.title))}</div><div class="n">${kind === 'queued' ? `#${r.pos}` : `${match ?? '–'}%`}</div><div class="s">${tag}${esc(who)} · ${age(r)}</div></div>`;
 }
 
 export function freshItems(after) {
+  const replaced = db.prepare(`SELECT id FROM applications WHERE status = 'skipped' AND error = ?`);
   return queueRows().filter(r => r.id > after && r.status === 'draft').reverse().slice(-50)
-    .map(r => { const kind = isHot(r) ? 'hot' : 'std'; return { id: r.id, kind, html: itemHtml(r, kind) }; });
+    .map(r => { const kind = isHot(r) ? 'hot' : 'std'; return { id: r.id, kind, html: itemHtml(r, kind), replaces: replaced.all(repostedAs(r.job_id)).map(x => x.id) }; });
 }
 
+// The Queue is one email at a time, in the middle of the screen. The full list lives in a drawer (All drafts, or
+// press l) so it isn't always in view; ‹ › and j / k step through it without opening it.
 const LIST_LIMIT = 250;   // drafts rendered per group; the rest are counted and found by filtering
-export function queuePage() {
+export function queuePage({ open = 0 } = {}) {
   const rows = queueRows();
   const queued = queuedInOrder().map((r, i) => ({ ...r, pos: i + 1 }));
   const groups = [
     ['hot', `New · last ${config.priorityWindowMinutes} min`, rows.filter(isHot).sort(byMatch)],
     ['fix', 'Needs attention', rows.filter(r => r.status !== 'draft').sort(byMatch)],
-    ['std', 'Ready', rows.filter(r => r.status === 'draft' && !isHot(r)).sort(byMatch)],
+    ['std', 'Ready', rows.filter(r => r.status === 'draft' && !isHot(r)).sort(byNewest)],
     ['queued', 'Queued · in sending order', queued],
   ];
+  // The email that opens first (?open=id, else the top of the list) is drawn into the page here, with its place in
+  // the list, so the first paint is already complete: nothing is fetched and dropped in afterwards.
+  const order = groups.flatMap(([, , list]) => list.slice(0, LIST_LIMIT));
+  const firstId = open || order[0]?.id;
+  const firstApp = firstId ? getApp(firstId) : null;
+  const firstCard = !firstApp ? '' : ['draft', 'held', 'failed'].includes(firstApp.status) ? draftView(firstApp, getJob(firstApp.job_id))
+    : firstApp.status === 'queued' ? queuedView(firstApp, getJob(firstApp.job_id)) : '';
+  const at = order.findIndex(r => r.id === firstApp?.id);
+  const pos = !order.length ? '' : at >= 0 ? `${at + 1} of ${order.length}` : `${order.length} waiting`;
+  const empty = !order.length && !firstCard ? '<div class="empty"><h3>All caught up</h3><p>Nothing waiting. Paste a job description anywhere to add one.</p></div>' : '';
   const group = ([kind, label, list]) => (list.length || kind === 'hot' || kind === 'std')
     ? `<div class="group" data-kind="${kind}"${list.length || kind !== 'hot' ? '' : ' hidden'}>${label} <b>${list.length}</b></div>${list.slice(0, LIST_LIMIT).map(r => itemHtml(r, kind)).join('')}${list.length > LIST_LIMIT ? `<div class="foot">Newest ${LIST_LIMIT} of ${list.length}. Filter to find older ones.</div>` : ''}` : '';
-  return `<div class="split">
-<aside class="side listtools">
- <div class="bar"><input id="filter" type="search" placeholder="Filter  /" aria-label="Filter drafts (press /)">
-  <button type="button" class="small" onclick="toggleSelect(this)">${twoLabel('Select', 'Cancel')}</button>
+  return `<div class="queue">
+<div class="q-bar">
+ <button type="button" class="pill" data-drawer aria-expanded="false" aria-controls="drawer" title="All drafts  (l)">${icon('list')}<span>All drafts</span></button>
+ <span class="sp"></span>
+ <span class="q-pos" id="q-pos">${pos}</span>
+ <button type="button" class="icon" data-move="-1" aria-label="Previous draft" title="Previous  (k)"${at <= 0 ? ' disabled' : ''}>${icon('left')}</button>
+ <button type="button" class="icon" data-move="1" aria-label="Next draft" title="Next  (j)"${at < 0 || at >= order.length - 1 ? ' disabled' : ''}>${icon('right')}</button>
 </div>
+<div class="q-stage" id="pane" aria-live="polite">${firstCard || empty}</div>
+</div>
+<div class="scrim" data-drawer-close></div>
+<aside class="drawer listtools" id="drawer" aria-label="All drafts" inert>
+ <div class="dr-head"><h2>All drafts</h2><span class="sp"></span><button type="button" class="icon" data-drawer-close aria-label="Close the list" title="Close  (esc)">${icon('close')}</button></div>
+ <div class="bar"><input id="filter" type="search" placeholder="Filter" aria-label="Filter the drafts (press /)">
+  <button type="button" class="small" onclick="toggleSelect(this)">${twoLabel('Select', 'Cancel')}</button></div>
  <div class="bar bulk" id="bulk"><b id="bulk-n">0</b> selected<span class="sp"></span><button type="button" class="small" onclick="selectAllShown(true)">All</button><button type="button" class="small" onclick="bulk('rematch',this)">${twoLabel('Re-match', 'Re-matching…')}</button><button type="button" class="small danger" onclick="bulk('skip',this)">${twoLabel('Skip', 'Skipping…')}</button></div>
- <div class="scroll list" id="list" data-prio-ms="${config.priorityWindowMinutes * 60_000}">${groups.map(group).join('')}</div>
- <div class="foot keys"><kbd>j</kbd> <kbd>k</kbd> move · <kbd>a</kbd> approve · <kbd>s</kbd> skip · <kbd>r</kbd> re-match · <kbd>n</kbd> new</div>
-</aside>
-<div class="gutter" data-resize="queue-list" role="separator" aria-orientation="vertical" aria-label="Resize the drafts list" tabindex="0" title="Drag to resize · double-click to reset"></div>
-<section class="pane"><div class="mback"><button type="button" class="ghost" data-back>${icon('back')}Drafts</button></div><div class="pane-body" id="pane" aria-live="polite"></div></section>
-</div>`;
+ <div class="list" id="list" data-prio-ms="${config.priorityWindowMinutes * 60_000}">${groups.map(group).join('')}</div>
+ <div class="dr-foot"><button type="button" class="small" data-scan onclick="pollNow(this)" title="Check nvoids for new postings now">${icon('refresh')}${twoLabel('Scan', 'Scanning…')}</button><button type="button" class="small" data-sync onclick="syncResumes(this)" title="Re-read your resume folder and re-match everything in Ready (emails you edited keep their text)">${icon('sync')}${twoLabel('Sync Resumes', 'Syncing…')}</button><span id="scan-msg" class="scan-msg" role="status"></span></div>
+</aside>`;
 }
 
 // "Base 72 × multi-stack ×0.95 (genai + mlops) × wrong-lane ×0.25 (R 75%) = 17"
@@ -225,18 +294,47 @@ function formulaLine(r) {
 }
 
 // The recruiter's phone from the posting's signature: call or copy.
+// Where you told this recruiter you live (from your Gmail, or typed here). Typing a city overrides Gmail; clearing it
+// lets Gmail say again. No name attribute, so Approve never sends it along with the email.
+function toldField(app) {
+  const t = toldCheck(app, {})?.told ?? null;
+  const manual = t?.source === 'manual';
+  const ph = t && !manual ? `${t.place} (from your Gmail)` : 'City you told this recruiter, if any';
+  return `<div class="f"><label for="told-${app.id}">You told them</label><input id="told-${app.id}" type="text" data-told="${esc(app.to_email)}" value="${esc(manual ? t.place : '')}" placeholder="${esc(ph)}" autocomplete="off" onchange="saveTold(this)"></div>`;
+}
+// The warning: you told them one city, this job is in another. Offers the sentence and a link to the email you said it in.
+function toldNotice(app, job) {
+  const c = toldCheck(app, job);
+  if (!c || !c.differs || c.already) return null;
+  const t = c.told, line = toldLine(t.place);
+  const when = shortWhen(t.said_at);
+  const notes = [t.source === 'gmail' ? `${when ? `${when}, ` : ''}you wrote: “${t.quote}”` : `You set this yourself${when ? ` on ${when}` : ''}.`,
+    `This job is in ${c.jobPlace}. Tell them ${t.place} again so what you've said stays the same.`];
+  const actions = `<div class="wk-acts"><button type="button" class="small" data-line="${esc(line)}" onclick="addToldLine(this)">${twoLabel(`Add “${line}”`, 'Added')}</button>${c.link ? `<a class="btn small ghost" href="${esc(c.link)}" target="_blank" rel="noopener" title="Opens the email in Gmail">Open That Email</a>` : ''}</div>`;
+  return { key: 'told', tone: 'warn', title: `You told them you're in ${t.place}`, status: t.source === 'gmail' ? 'from Gmail' : 'set by you', notes, actions };
+}
+
 function phoneField(job) {
   const p = extractPhone(job.jd_text, job.recruiter_email);
   if (!p) return '';
   const [num, ext] = p.split(' ext. ');
-  return `<label>Phone</label><div class="withbtn"><a href="tel:+1${num.replace(/\D/g, '')}${ext ? `,${ext}` : ''}">${esc(p)}</a>
-   <button type="button" class="small ghost" onclick="navigator.clipboard.writeText('${esc(p)}');setLabel(this,'Copied');setTimeout(()=>setLabel(this,'Copy'),1200)">${twoLabel('Copy', 'Copied')}</button></div>`;
+  return `<div class="f"><label>Phone</label><div class="withbtn"><a href="tel:+1${num.replace(/\D/g, '')}${ext ? `,${ext}` : ''}">${esc(p)}</a>
+   <button type="button" class="small ghost" onclick="navigator.clipboard.writeText('${esc(p)}');setLabel(this,'Copied');setTimeout(()=>setLabel(this,'Copy'),1200)">${twoLabel('Copy', 'Copied')}</button></div></div>`;
 }
 
-const jdBlock = (job, open = true) => `<details${open ? ' open' : ''}><summary>Job description</summary><pre>${esc(job.jd_text)}</pre></details>`;
-const head = (job, kicker, callouts = '') => `<div class="d-head"><div class="kicker">${kicker}</div><h2>${postingLink(job)}</h2><div class="meta">${jobLine(job)}</div>${callouts}</div>`;
+const chev = () => icon('down', 'chev');
+const jdBlock = (job, open = false) => `<details class="card fold"${open ? ' open' : ''}><summary><span class="ft">Job description</span><span class="fsub">The posting as it was read</span>${chev()}</summary><pre class="jd">${esc(job.jd_text)}</pre></details>`;
+// One quiet line under the title: who, where, when.
+function eyebrow(job) {
+  const loc = job.location_jd || job.location_listed;
+  const who = job.company || job.recruiter_name;
+  const when = job.source === 'manual' ? 'pasted by you' : job.posted_raw ? `posted ${String(job.posted_raw).replace(/\s+/g, ' ').trim()}` : '';
+  return [who, loc || 'Location not given', when, `#${job.id}`].filter(Boolean).map(esc).join(' · ');
+}
+const head = (job, kicker, callouts = null) => `<header class="d-head">${kicker ? `<div class="kicker">${kicker}</div>` : ''}<h1>${postingLink(job, true)}</h1><p class="meta">${eyebrow(job)}</p>${callouts === null ? '' : `<div class="notices"${callouts ? '' : ' hidden'}>${callouts}</div>`}</header>`;
 
-// A draft (or a held / failed email) in the Queue: the email to approve beside the JD and why this resume.
+// A draft (or a held / failed email) in the Queue. Top to bottom: what the job is, anything to check, where it goes,
+// then the message, the match and the posting folded away, and the buttons pinned at the bottom.
 export function draftView(app, job) {
   const priority = app.status === 'draft' && job.source !== 'manual' && isPriority({ posted_utc: job.posted_utc });
   const ranked = JSON.parse(app.ranking_json || '[]');
@@ -244,63 +342,80 @@ export function draftView(app, job) {
   const lock = lockFor(app.to_email);
   const held = app.status === 'held';
   const opts = ranked.map(r => `<option value="${esc(r.folder)}" ${r.folder === app.resume_folder ? 'selected' : ''} ${lock && r.folder !== lock.resume_folder ? 'disabled' : ''}>${esc(r.name ?? r.folder)} (${r.score}%${r === ranked[0] ? ', best' : ''}${lock && r.folder === lock.resume_folder ? ', locked' : ''})</option>`).join('');
-  const holdButtons = {
+  const holdButtons = (folder) => ({
     same_day: [['tomorrow', 'Send Tomorrow'], ['use_today', 'Use Same Resume'], ['send_anyway_today', 'Send Anyway']],
     lock_edited: [['use_lock', 'Switch to Locked Resume']], lock_missing: [['retry', 'Retry']], job_details: [['to_draft', 'Edit the Email']],
     lock_low_fit: [['retry', 'Retry']], weekly_cap: [['next_week', 'Send Next Week']],
-    repost: app.todays_folder ? [['send_same_resume', `Send Same Resume (${app.todays_folder})`], ['send_anyway', `Send Anyway (${app.resume_folder})`]] : [['send_anyway', 'Send Anyway']],
-    dry_run: [['retry', 'Queue Again']], blacklist: [], same_jd_edited: [['to_draft', 'Back to Draft']],
-  }[app.hold_kind] ?? [['retry', 'Retry']];
+    repost: app.todays_folder ? [['send_same_resume', `Send Same Resume (${app.todays_folder})`], ['send_anyway', `Send Anyway (${folder})`]] : [['send_anyway', 'Send Anyway']],
+    dry_run: [['retry', 'Queue Again']], blacklist: [['retry', 'Retry']], same_jd_edited: [['to_draft', 'Back to Ready']],
+  }[app.hold_kind] ?? [['retry', 'Retry']]);
   const dis = held ? 'disabled' : '';
-  const notices = draftNotices(app, job);
   const cc = app.cc_emails ?? ccFor(app.to_email).join(', ');
   const edited = app.body !== app.auto_body;
-  // Match details for every resume, so switching the Resume menu updates them at once (no request).
+  // Everything on the card that depends on the resume — warning boxes, buttons, message, match details — is built
+  // for every resume up front, so the Resume menu swaps them instantly (public/queue.js) and the page always shows
+  // what Approve would send. The slow lookups behind the warnings run once (noticeFacts), not once per resume.
+  const facts = noticeFacts(app, job);
+  const told = toldNotice(app, job);
+  const noticesFor = (folder) => {
+    const notices = draftNotices({ ...app, resume_folder: folder }, job, facts);
+    if (told) notices.unshift(told);
+    // A hold is explained by the box it belongs to (marked Held); a hold with no box gets its own.
+    if (held && !notices.some(n => n.held)) notices.unshift({ key: 'held', tone: 'bad', title: 'Not sent: needs your decision', notes: [app.hold_reason ?? ''], held: true, plain: true });
+    if (app.status === 'failed') notices.unshift({ key: 'failed', tone: 'bad', title: 'Last send failed', notes: [app.error ?? 'Unknown error'] });
+    return notices.map(n => noticeBox(n)).join('');
+  };
   const kwHtml = (r) => `${r.why ? `<i>${esc(r.why)}</i><br>` : ''}${formulaLine(r)}In this resume: ${(r.matched ?? []).map(k => `<span class="m">${esc(k)}</span>`).join('') || '–'}${r.related?.length ? `<br>Partial credit: ${r.related.map(esc).join(', ')}` : ''}<br>
    Not found: ${(r.missing ?? []).map(k => `<span>${esc(k)}</span>`).join('') || '–'}`;
-  const kwData = Object.fromEntries(ranked.map(r => [r.folder, { html: kwHtml(r), found: (r.matched ?? []).length, missing: (r.missing ?? []).length, score: r.score }]));
-  const skip = `<button type="button" data-act="skip" onclick="cardAction('/api/skip/${app.id}',${app.id},this,'Skipped','Skip this job?')" title="Skip (s)">Skip</button>`;
-  const actions = held
-    ? [skip, '<span class="msg"></span><span class="sp"></span>', ...holdButtons.map(([d, label], i, all) => `<button type="button" class="${i === all.length - 1 ? 'primary' : ''}" onclick="holdAction(${app.id},'${d}',this)">${esc(label)}</button>`)]
-    : [skip, `<button type="button" data-act="rematch" onclick="cardAction('/api/rematch/${app.id}',${app.id},this,'')" title="Re-match (r)">Re-match</button>`,
-       '<span class="msg"></span><span class="sp"></span>', `<button type="button" class="primary" data-act="approve" onclick="approveCard(${app.id},this)" title="Approve and queue (a)">Approve <kbd>a</kbd></button>`];
-  // A hold is explained by the box it belongs to (marked Held); a hold with no box gets its own.
-  if (held && !notices.some(n => n.held)) notices.unshift({ key: 'held', tone: 'bad', title: 'Held', notes: [app.hold_reason ?? ''], held: true, plain: true });
-  if (app.status === 'failed') notices.unshift({ key: 'failed', tone: 'bad', title: 'Last send failed', notes: [app.error ?? 'Unknown error'] });
-  const callouts = notices.map(n => noticeBox(n)).join('');
-  return `<div class="draft" id="app-${app.id}">
-<div class="d-main"><div class="d-body">
- ${head(job, `${priority ? '<span class="tag accent">New</span>' : ''}${manualTag(job)}<span class="kw-score">${app.match_score ?? chosen.score ?? '–'}% match</span>${edited ? '<span>· edited by you</span>' : ''}`, callouts)}
- <div class="fields">
-  <label>Resume</label><span class="popup"><select name="resume_folder" aria-label="Resume">${opts}</select></span>
-  <label for="to-${app.id}">To</label><input id="to-${app.id}" name="to_email" type="email" value="${esc(app.to_email)}" ${dis}>
-  <label for="cc-${app.id}">Cc</label><input id="cc-${app.id}" name="cc_emails" type="email" multiple value="${esc(cc)}" placeholder="None" ${dis}>
-  <label for="su-${app.id}">Subject</label><input id="su-${app.id}" type="text" name="subject" value="${esc(app.subject)}" ${dis}>
+  const skip = `<button type="button" data-act="skip" onclick="cardAction('/api/skip/${app.id}',${app.id},this,'Skipped')" title="Skip  (s) · you can undo it">Skip</button>`;
+  const actionsFor = (folder) => (held
+    ? [skip, '<span class="msg"></span><span class="sp"></span>', ...holdButtons(folder).map(([d, label], i, all) => `<button type="button" class="${i === all.length - 1 ? 'primary' : ''}" onclick="holdAction(${app.id},'${d}',this)">${esc(label)}</button>`)]
+    : [skip, `<button type="button" class="ghost" data-act="rematch" onclick="cardAction('/api/rematch/${app.id}',${app.id},this,'')" title="Re-match  (r)">Re-match</button>`,
+       '<span class="msg"></span><span class="sp"></span>', `<button type="button" class="primary" data-act="approve" onclick="approveCard(${app.id},this)" title="Approve and queue  (a)">Approve <kbd>a</kbd></button>`]).join('');
+  // The message each resume would send. An edited message is yours and stays whatever you pick (body: null).
+  const bodyFor = (r) => edited ? null : r.folder === app.resume_folder ? app.body : buildDraft(job, r, { thin: Boolean(app.thin) }).body;
+  const best = ranked[0]?.folder;
+  const tipFor = (r) => best && best !== r.folder ? `Best: ${best} · selected: ${r.folder} (${r.score ?? '?'}%)` : `Resume: ${r.folder}`;
+  const variants = Object.fromEntries(ranked.map(r => [r.folder, {
+    kw: kwHtml(r), found: (r.matched ?? []).length, missing: (r.missing ?? []).length, score: r.score,
+    notices: r.folder === app.resume_folder ? null : noticesFor(r.folder), actions: r.folder === app.resume_folder ? null : actionsFor(r.folder),
+    body: bodyFor(r), tip: tipFor(r),
+  }]));
+  const current = { notices: noticesFor(app.resume_folder), actions: actionsFor(app.resume_folder) };
+  if (variants[app.resume_folder]) Object.assign(variants[app.resume_folder], current);
+  const kicker = [priority ? '<span class="tag accent">New</span>' : '', manualTag(job), `<span class="kw-score">${app.match_score ?? chosen.score ?? '–'}% match</span>`].filter(Boolean).join('');
+  return `<article class="draft" id="app-${app.id}">
+ ${head(job, kicker, current.notices)}
+ <section class="card form">
+  <div class="f"><label>Resume</label><span class="popup"><select name="resume_folder" aria-label="Resume">${opts}</select></span></div>
+  <div class="f"><label for="to-${app.id}">To</label><input id="to-${app.id}" name="to_email" type="email" value="${esc(app.to_email)}" ${dis}></div>
+  <div class="f"><label for="cc-${app.id}">Cc</label><input id="cc-${app.id}" name="cc_emails" type="email" multiple value="${esc(cc)}" placeholder="None" ${dis}></div>
+  <div class="f"><label for="su-${app.id}">Subject</label><input id="su-${app.id}" type="text" name="subject" value="${esc(app.subject)}" ${dis}></div>
   ${phoneField(job)}
- </div>
- <textarea name="body" aria-label="Message" ${dis}>${esc(app.body)}</textarea>
-</div><div class="d-actions">${actions.join('')}</div></div>
-<div class="gutter" data-resize="draft-main" role="separator" aria-orientation="vertical" aria-label="Resize the email and job description columns" tabindex="0" title="Drag to resize · double-click to reset"></div><div class="d-side">
- <details open><summary>Match details<span class="val kw-count">${(chosen.matched ?? []).length} found, ${(chosen.missing ?? []).length} missing</span></summary><div class="kw">${kwHtml(chosen)}</div></details>
- <script type="application/json" class="kw-data">${JSON.stringify(kwData).replace(/</g, '\\u003c')}</script>
+  ${toldField(app)}
+ </section>
+ <details class="card fold"${edited ? ' open' : ''}><summary><span class="ft">Message</span><span class="fsub">${edited ? 'Edited by you' : 'Your standard message for this role'}</span>${chev()}</summary><textarea name="body" aria-label="Message" ${dis}>${esc(app.body)}</textarea></details>
+ <details class="card fold"><summary><span class="ft">Why this resume</span><span class="fsub kw-count">${(chosen.matched ?? []).length} found, ${(chosen.missing ?? []).length} missing</span>${chev()}</summary><div class="kw">${kwHtml(chosen)}</div></details>
+ <script type="application/json" class="kw-data">${JSON.stringify(variants).replace(/</g, '\\u003c')}</script>
  ${jdBlock(job)}
-</div></div>`;
+ <div class="d-actions">${current.actions}</div>
+</article>`;
 }
 
 // A queued email: still editable (it keeps its place in line) until it goes out.
 export function queuedView(app, job) {
   const pos = queuedInOrder().findIndex(r => r.id === app.id) + 1;
-  return `<div class="draft" id="app-${app.id}">
-<div class="d-main"><div class="d-body">
+  return `<article class="draft" id="app-${app.id}">
  ${head(job, `<span class="tag accent">Queued${pos ? ` · #${pos}` : ''}</span>${manualTag(job)}<span>${esc(app.resume_folder)} · ${app.match_score ?? '?'}%</span>`)}
- <div class="fields">
-  <label for="to-${app.id}">To</label><input id="to-${app.id}" name="to_email" type="email" value="${esc(app.to_email)}">
-  <label for="cc-${app.id}">Cc</label><input id="cc-${app.id}" name="cc_emails" type="email" multiple value="${esc(app.cc_emails ?? ccFor(app.to_email).join(', '))}" placeholder="None">
-  <label for="su-${app.id}">Subject</label><input id="su-${app.id}" type="text" name="subject" value="${esc(app.subject)}">
- </div>
- <textarea name="body" aria-label="Message">${esc(app.body)}</textarea>
-</div><div class="d-actions"><button type="button" onclick="pullBack(${app.id},this)">Pull Back to Drafts</button><span class="msg"></span><span class="sp"></span><button type="button" class="primary" onclick="saveQueued(${app.id},this)">Save</button></div></div>
-<div class="gutter" data-resize="draft-main" role="separator" aria-orientation="vertical" aria-label="Resize the email and job description columns" tabindex="0" title="Drag to resize · double-click to reset"></div><div class="d-side">${jdBlock(job)}</div></div>`;
+ <section class="card form">
+  <div class="f"><label for="to-${app.id}">To</label><input id="to-${app.id}" name="to_email" type="email" value="${esc(app.to_email)}"></div>
+  <div class="f"><label for="cc-${app.id}">Cc</label><input id="cc-${app.id}" name="cc_emails" type="email" multiple value="${esc(app.cc_emails ?? ccFor(app.to_email).join(', '))}" placeholder="None"></div>
+  <div class="f"><label for="su-${app.id}">Subject</label><input id="su-${app.id}" type="text" name="subject" value="${esc(app.subject)}"></div>
+ </section>
+ <details class="card fold" open><summary><span class="ft">Message</span><span class="fsub">Still editable until it goes out</span>${chev()}</summary><textarea name="body" aria-label="Message">${esc(app.body)}</textarea></details>
+ ${jdBlock(job)}
+ <div class="d-actions"><button type="button" onclick="pullBack(${app.id},this)" title="Move it back to Ready to change it or skip it">Pull Back to Ready</button><span class="msg"></span><span class="sp"></span><button type="button" class="primary" onclick="saveQueued(${app.id},this)">Save</button></div>
+</article>`;
 }
 
 // ── Sent ────────────────────────────────────────────────────────────────────
@@ -318,7 +433,7 @@ export function attachmentOf(app) {
 
 // An email as it went out (or will go out). standalone: its own page, with a link back to Sent.
 export function emailView(app, job, { q = '', standalone = false } = {}) {
-  const when = [app.sent_at && `Sent ${esc(app.sent_at)}`, app.approved_at && `approved ${esc(app.approved_at)}`].filter(Boolean).join(' · ');
+  const when = [app.sent_at && `Sent ${esc(shortWhen(app.sent_at))}`, app.approved_at && `approved ${esc(shortWhen(app.approved_at))}`].filter(Boolean).join(' · ');
   const from = config.senderName ? `${config.senderName} <${config.gmailUser}>` : config.gmailUser;
   // CC: what really went out if recorded; otherwise what this email is set to use.
   let cc, ccNote = '';
@@ -331,21 +446,19 @@ export function emailView(app, job, { q = '', standalone = false } = {}) {
   const attNote = { exact: 'the exact file attached', same: 'unchanged since sent', changed: 'edited after sending: opens the newer version', pending: 'will be attached', missing: 'no longer on disk' }[att.state];
   const status = app.status[0].toUpperCase() + app.status.slice(1);
   return `<div class="email">
-${standalone ? `<p style="margin-bottom:10px"><a href="/sent${q ? `?q=${encodeURIComponent(q)}` : ''}">‹ ${q ? `Results for “${esc(q)}”` : 'Sent'}</a></p>` : ''}
-${head(job, `<span class="tag${app.status === 'failed' ? ' bad' : ''}">${esc(status)}</span>${manualTag(job)}${when ? `<span>${when}</span>` : ''}`, app.error ? `<div class="callout">${esc(app.error)}</div>` : '')}
-<div class="fields">
- <label>From</label><span>${esc(from)}</span>
- <label>To</label><span>${esc(job.recruiter_name ? `${job.recruiter_name} <${app.to_email}>` : app.to_email)}</span>
+${head(job, `<span class="tag${app.status === 'failed' ? ' bad' : app.status === 'sent' ? '' : ' accent'}">${esc(status)}</span>${manualTag(job)}${when ? `<span>${when}</span>` : ''}`, app.error ? `<div class="callout">${esc(app.error)}</div>` : '')}
+<section class="card form ro">
+ <div class="f"><label>From</label><span>${esc(from)}</span></div>
+ <div class="f"><label>To</label><span>${esc(job.recruiter_name ? `${job.recruiter_name} <${app.to_email}>` : app.to_email)}</span></div>
  ${phoneField(job)}
- <label>Cc</label><span>${cc === null ? `<span class="muted">${ccNote}</span>` : `${cc.length ? esc(cc.join(', ')) : 'None'}${ccNote && cc.length ? ` <span class="muted">(${ccNote})</span>` : ''}`}</span>
- <label>Subject</label><span><b>${esc(app.subject.replace(/\*\*/g, ''))}</b></span>
- <label>Resume</label><span>${esc(app.resume_folder)} · ${app.match_score ?? '?'}%${app.locked ? ' · locked' : ''}</span>
- <label>Attached</label><span class="withbtn"><span class="${att.state === 'changed' || att.state === 'missing' ? 'bad' : ''}">${esc(name || '—')} <span class="muted">· ${attNote}</span></span>${att.state === 'missing' ? '' : `<a class="btn small" href="/app/${app.id}/attachment">Open</a><a class="btn small" href="/app/${app.id}/attachment/file" download>Download</a>`}</span>
-</div>
-<div class="body"><pre style="font-size:13px;line-height:20px">${sentBodyHtml(app.body)}</pre></div>
-${app.auto_body && app.auto_body !== app.body ? '<p class="foot" style="padding-left:0">You edited this message before it was sent.</p>' : ''}
-<div style="margin-top:14px">${jdBlock(job, false)}</div>
-${app.message_id ? `<p class="foot" style="padding-left:0">Message-ID ${esc(app.message_id)}</p>` : ''}
+ <div class="f"><label>Cc</label><span>${cc === null ? `<span class="muted">${ccNote}</span>` : `${cc.length ? esc(cc.join(', ')) : 'None'}${ccNote && cc.length ? ` <span class="muted">(${ccNote})</span>` : ''}`}</span></div>
+ <div class="f"><label>Subject</label><span>${esc(app.subject.replace(/\*\*/g, ''))}</span></div>
+ <div class="f"><label>Resume</label><span>${esc(app.resume_folder)} · ${app.match_score ?? '?'}%${app.locked ? ' · locked' : ''}</span></div>
+ <div class="f"><label>Attached</label><span class="withbtn"><span class="${att.state === 'changed' || att.state === 'missing' ? 'bad' : ''}">${esc(name || '—')} <span class="muted">· ${attNote}</span></span>${att.state === 'missing' ? '' : `<a class="btn small" href="/app/${app.id}/attachment">Open</a><a class="btn small" href="/app/${app.id}/attachment/file" download>Download</a>`}</span></div>
+</section>
+<section class="card mailbody"><pre>${sentBodyHtml(app.body)}</pre>${app.auto_body && app.auto_body !== app.body ? '<p class="note">You edited this message before it was sent.</p>' : ''}</section>
+${jdBlock(job, false)}
+${app.message_id ? `<p class="note">Message-ID ${esc(app.message_id)}</p>` : ''}
 </div>`;
 }
 
@@ -354,7 +467,7 @@ export function resumePreview(app, att, html) {
   const safe = String(html).replace(/\s(href|src)="([^"]*)"/gi, (m, k, v) => (k.toLowerCase() === 'src' ? /^data:image\//i.test(v) : /^(https?:|mailto:)/i.test(v)) ? m : '');
   const note = { exact: 'The exact file attached to this email.', same: 'Unchanged since this email was sent.',
     changed: 'Edited after the email was sent: this is the newer version, not the one the recruiter got.', pending: 'The file this email will attach.' }[att.state] ?? '';
-  return `<div class="filterbar"><a href="/sent?open=${app.id}">‹ Back to the email</a><span class="sp"></span><span class="muted">${esc(att.path.split('/').pop())} · ${esc(note)}</span><a class="btn small" href="/app/${app.id}/attachment/file" download>Download</a></div>
+  return `<div class="filterbar"><span class="sp"></span><span class="muted">${esc(att.path.split('/').pop())} · ${esc(note)}</span><a class="btn small" href="/app/${app.id}/attachment/file" download>Download</a></div>
 <div class="resume-doc">${safe}</div>`;
 }
 
@@ -384,10 +497,9 @@ function sentSnippet(r, terms) {
 const shortWhen = (ts) => { const d = new Date(String(ts ?? '').replace(' ', 'T')); return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); };
 
 // ── Sends vs the cap ───────────────────────────────────────────────────────
-// Two meters above the Sent list: Today against today's cap, and This week (Monday on) against the sum of this
-// week's daily caps. Orange = sends that count toward the cap, gray = Manual (not counted), stripes = approved and
-// queued for today. The tick is the cap; anything past it turns red.
 const fmtN = (x) => x.toLocaleString('en-US');
+// Today and This week against the cap, as two calm numbers with a thin bar under each. Blue = sends that count
+// toward the cap (red past it), gray = Manual (not counted), pale blue = approved and queued for today.
 function sendChart() {
   const t = new Date(); t.setHours(12, 0, 0, 0);                              // noon dodges DST edges
   const mon = new Date(t); mon.setDate(mon.getDate() - ((mon.getDay() + 6) % 7));
@@ -407,19 +519,18 @@ function sendChart() {
     const top = Math.max(cap, total, 1), pct = (x) => `${(100 * x / top).toFixed(2)}%`;
     const left = Math.max(0, cap - v.auto), over = v.auto - cap;
     const fits = q ? Math.min(q.auto, left) : 0;
-    const bits = [v.manual ? `+${fmtN(v.manual)} manual` : '',
-      queued ? (q.auto > fits ? `${fmtN(queued)} queued, ${fmtN(q.auto - fits)} over the cap` : `${fmtN(queued)} queued`) : '',
-      over > 0 ? `<span class="bad">${fmtN(over)} over</span>` : `${fmtN(left)} left`].filter(Boolean);
-    const aria = `${label}: ${v.auto} of ${cap} sent, ${v.manual} manual, ${queued} queued`;
-    // Counted sends: orange up to the cap, red past it. Then manual, then queued.
+    const bits = [over > 0 ? `<span class="bad">${fmtN(over)} over the cap</span>` : `${fmtN(left)} left`, v.manual ? `${fmtN(v.manual)} manual` : '',
+      queued ? (q.auto > fits ? `${fmtN(queued)} queued, ${fmtN(q.auto - fits)} over the cap` : `${fmtN(queued)} queued`) : ''].filter(Boolean);
+    const aria = `${label}: ${v.auto} of ${cap} sent, ${v.manual} manual (not counted), ${queued} queued`;
     const okW = Math.min(v.auto, cap), redW = Math.max(0, v.auto - cap);
-    return `<div class="mt">
- <div class="mt-top"><span class="mt-l">${label}</span><span class="mt-v"><b>${fmtN(v.auto)}</b> of ${fmtN(cap)}</span><span class="sub">${bits.join(' · ')}</span></div>
- <div class="mt-bar" role="img" aria-label="${esc(aria)}"><span class="mt-a" style="width:${pct(okW)}"></span>${redW ? `<span class="mt-o" style="width:${pct(redW)}"></span>` : ''}<span class="mt-m" style="width:${pct(v.manual)}"></span>${queued ? `<span class="mt-q" style="width:${pct(queued)}"></span>` : ''}<i class="mt-cap" style="left:${pct(cap)}"></i></div>
+    return `<div class="stat">
+ <div class="stat-l">${label}</div>
+ <div class="stat-v"><b>${fmtN(v.auto)}</b><span>of ${fmtN(cap)}</span></div>
+ <div class="mt-bar" role="img" aria-label="${esc(aria)}" title="${esc(aria)}"><span class="mt-a" style="width:${pct(okW)}"></span>${redW ? `<span class="mt-o" style="width:${pct(redW)}"></span>` : ''}<span class="mt-m" style="width:${pct(v.manual)}"></span>${queued ? `<span class="mt-q" style="width:${pct(queued)}"></span>` : ''}</div>
+ <div class="stat-s">${bits.join(' · ')}</div>
 </div>`;
   };
-  return `<div class="sc" id="sc">${meter('Today', day, dailyCap(t), qd)}${meter('This week', week, weekCap, null)}
- <span class="sc-key"><i class="k-auto"></i>Counted <i class="k-man"></i>Manual <i class="k-q"></i>Queued <i class="k-cap"></i>Cap</span></div>`;
+  return `<section class="card stats" id="sc">${meter('Today', day, dailyCap(t), qd)}${meter('This week', week, weekCap, null)}</section>`;
 }
 
 // ── Notices on a draft ─────────────────────────────────────────────────────
@@ -439,13 +550,15 @@ function noticeBox(n) {
 <span class="wk-what"><span class="wk-place${r.place ? '' : ' none'}">${esc(r.place || 'No location')}</span><span class="wk-role">${sub}</span></span>
 <span class="wk-mark">${r.tag ? `<span>${esc(r.tag)}</span>` : ''}</span></a>`;
   }).join('');
-  return `<div class="wk ${n.tone ?? 'info'}${n.held ? ' held' : ''}" data-notice="${esc(n.key)}">${head}${notes}${rows}</div>`;
+  return `<div class="wk ${n.tone ?? 'info'}${n.held ? ' held' : ''}" data-notice="${esc(n.key)}">${head}${notes}${n.actions ?? ''}${rows}</div>`;
 }
 
-export function sentPage({ q = '', rowsOnly = false } = {}) {
+export function sentPage({ q = '', rowsOnly = false, open = 0 } = {}) {
   q = String(q).trim().slice(0, 200);
   const terms = q.toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8);
-  const where = `a.status IN ('sent','failed','skipped','sending','expired','queued')${terms.map(() => ` AND ${SENT_FIELDS} LIKE ? ESCAPE '\\'`).join('')}`;
+  // A duplicate draft retired because nvoids reposted the job (see repostedAs in rules.js) was never your decision and
+  // never sent: it isn't listed here. The newer copy is the one in the Queue.
+  const where = `a.status IN ('sent','failed','skipped','sending','expired','queued') AND NOT (a.status = 'skipped' AND (a.error LIKE 'Reposted on nvoids as #%' OR a.error LIKE 'repost of #%'))${terms.map(() => ` AND ${SENT_FIELDS} LIKE ? ESCAPE '\\'`).join('')}`;
   // Body and JD only when searching (for the snippet); the plain list stays light.
   const rows = db.prepare(`SELECT a.id, a.to_email, a.resume_folder, a.match_score, a.error, a.status, a.sent_at, a.updated_at,
                                   j.title, j.recruiter_name, j.company${terms.length ? ', a.subject, a.body, j.jd_text' : ''}
@@ -457,26 +570,30 @@ export function sentPage({ q = '', rowsOnly = false } = {}) {
   const shownSent = rows.filter(r => r.status === 'sent').length;
   const list = rows.map(r => {
     const snip = terms.length ? sentSnippet(r, terms) : '';
-    const st = r.status === 'sent' ? '' : r.status === 'failed' ? '<span class="bad">Failed</span>' : esc(r.status[0].toUpperCase() + r.status.slice(1));
-    return `<a class="srow" href="/app/${r.id}" data-id="${r.id}"><span class="when">${esc(shortWhen(r.sent_at ?? r.updated_at))}</span><span class="t">${esc(r.title ?? '')}</span><span class="stat">${st}</span>
-<span class="s${snip ? ' clamp' : ''}">${snip || `${esc(r.recruiter_name ? `${r.recruiter_name} · ` : '')}${esc(r.to_email)}${r.company ? ` · ${esc(r.company)}` : ''} · ${esc(r.resume_folder)} · ${r.match_score ?? '?'}%`}</span></a>`;
-  }).join('') || `<div class="empty">${terms.length ? `No email matches “${esc(q)}”.` : 'Nothing has been sent yet.'}</div>`;
-  const count = terms.length ? `${shownSent}${rows.length >= 2000 ? '+' : ''} of ${total} sent` : `${total} sent`;
+    const st = r.status === 'sent' ? '' : r.status === 'failed' ? '<span class="bad">Send failed</span>' : r.status === 'expired' ? 'Expired, never sent' : r.status === 'queued' ? 'Waiting to send' : esc(r.status[0].toUpperCase() + r.status.slice(1));
+    const isOpen = r.id === open;
+    const detail = isOpen ? (() => { const a = getApp(r.id); return a ? `<div class="sdetail" data-for="${r.id}">${emailView(a, getJob(a.job_id))}</div>` : ''; })() : '';
+    return `<a class="srow${isOpen ? ' active' : ''}" href="/app/${r.id}" data-id="${r.id}"><span class="t">${esc(cleanTitle(r.title ?? ''))}</span><span class="when">${esc(shortWhen(r.sent_at ?? r.updated_at))}</span>
+<span class="s${snip ? ' clamp' : ''}">${snip || `${esc(r.recruiter_name || r.to_email)}${r.company ? ` · ${esc(r.company)}` : ''} · ${esc(r.resume_folder)}`}</span><span class="rst">${st}</span></a>${detail}`;
+  }).join('') || `<div class="empty small">${terms.length ? `No email matches “${esc(q)}”.` : 'Nothing has been sent yet.'}</div>`;
+  const count = terms.length ? `${shownSent}${rows.length >= 2000 ? '+' : ''} of ${fmtN(total)} sent` : `${fmtN(total)} sent`;
   if (rowsOnly) return JSON.stringify({ list, count });
-  return `<div class="split wide">
-<aside class="side">
- <div class="bar"><input type="search" id="st-q" value="${esc(q)}" placeholder="Search sent emails  /" title="Recruiter, address, company, subject, message or JD" aria-label="Search sent emails" autocomplete="off">
-  <span class="sub" id="st-count">${count}</span><a class="btn small" href="/export/applications.csv">CSV</a></div>
- ${sendChart()}
- <div class="scroll" id="st">${list}</div>
-</aside>
-<div class="gutter" data-resize="sent-list" role="separator" aria-orientation="vertical" aria-label="Resize the sent list" tabindex="0" title="Drag to resize · double-click to reset"></div>
-<section class="pane"><div class="mback"><button type="button" class="ghost" data-back>${icon('back')}Sent</button></div><div class="pane-body" id="spane"><div class="empty">Pick an email to see exactly what went out.</div></div></section>
-</div>`;
+  return `<div class="page"><div class="sent">
+<h1 class="ptitle">Sent</h1>
+${sendChart()}
+<div class="searchrow"><label class="search">${icon('search')}<input type="search" id="st-q" value="${esc(q)}" placeholder="Search sent emails" title="Recruiter, address, company, subject, message or JD" aria-label="Search sent emails" autocomplete="off"></label><a class="btn" href="/export/applications.csv">Export CSV</a></div>
+<details class="card fold listcard" id="st-card"${terms.length || rows.some(r => r.id === open) ? ' open' : ''}>
+ <summary><span class="ft">${terms.length ? 'Results' : 'All sent emails'}</span><span class="fsub" id="st-count">${count}</span>${chev()}</summary>
+ <div class="srows" id="st">${list}</div>
+</details>
+</div></div>`;
 }
 
 // ── Settings ────────────────────────────────────────────────────────────────
-const check = (ok, title, detail, right = '') => `<div class="row"><span class="st ${ok === true ? '' : ok === false ? 'bad' : 'warn'}"></span><span class="lbl"><span>${title}</span><span class="sub">${detail}</span></span>${right}</div>`;
+// No dots anywhere. A row that is fine is plain; one that needs a look says so in its description, in red (broken)
+// or ochre (check this). A switch you turned off is a choice, not a problem, so it is always plain: the switch shows
+// its own state, and the ones that matter (Dry run, paused sending or watching) are in the top bar or the banner.
+const check = (ok, title, detail, right = '') => `<div class="row"><span class="lbl"><span>${title}</span><span class="sub${ok === true ? '' : ok === false ? ' bad' : ' warn'}">${detail}</span></span>${right}</div>`;
 
 function afterHours() {
   const s = autoReplyStatus(), w = s.window;
@@ -486,15 +603,35 @@ function afterHours() {
   const tally = w.active ? ` · tonight: ${s.tonight.sent ?? 0} sent${s.tonight.dry_run ? `, ${s.tonight.dry_run} dry run` : ''}, ${s.tonight.skipped ?? 0} skipped${s.tonight.failed ? `, ${s.tonight.failed} failed` : ''}` : '';
   const detail = !s.on ? 'Off' : s.lastError ? esc(s.lastError) : `${when}${tally}${s.lastCheck ? ` · inbox checked ${esc(s.lastCheck.slice(11, 16))}` : ''}${isDryRun() || config.autoreplyDryRun ? ' · DRY RUN' : ''}`;
   const hr = (h) => `${h % 12 || 12} ${h < 12 ? 'AM' : 'PM'}`;
-  const recent = s.recent.map(r => check(r.status === 'sent' ? true : r.status === 'failed' ? false : null,
+  const recent = s.recent.map(r => check(r.status !== 'failed',   // skipped or dry-run is normal; only a failed reply is a problem
     `${esc(r.sender_name || r.sender)} <span class="muted">${esc(r.sender_name ? r.sender : '')}</span>`,
     `${esc((r.received_at ?? '').slice(5, 16))} · ${esc(r.subject || '(no subject)')} · <b>${esc(r.status === 'dry_run' ? 'dry run' : r.status)}</b>${r.reason && r.status !== 'dry_run' ? `: ${esc(r.reason)}` : ''}`)).join('');
   return `<section><div class="sec">After-hours replies</div>
- ${check(!s.on ? null : !s.lastError, 'Acknowledgement replies', detail, toggle(s.on, '/api/autoreply', '{on:this.checked}', 'After-hours replies'))}
- <p class="foot" style="padding-left:0">Weekdays from ${hr(config.autoreplyStartHour)} on this Mac's clock until ${hr(config.autoreplyEndHour)} New York time; one reply per sender per evening, while RuNvoids runs. Text: templates/autoreply.txt.</p>
+ ${check(!s.on ? true : !s.lastError, 'Acknowledgement replies', detail, toggle(s.on, '/api/autoreply', '{on:this.checked}', 'After-hours replies'))}
+ <p class="foot" style="padding-left:0">Weekdays from ${hr(config.autoreplyStartHour)} on this Mac's clock until ${hr(config.autoreplyEndHour)} New York time; one reply per sender per evening, while Runner runs. Text: templates/autoreply.txt.</p>
  ${recent ? `<details><summary class="sec" style="cursor:pointer">Latest decisions <span class="aside">${s.recent.length}</span></summary>${recent}</details>` : ''}
 </section>`;
 }
+
+// Where you told recruiters you live: read from your sent Gmail twice a day (src/told.js).
+function toldSettings() {
+  const t = sweepStatus();
+  const when = t.last ? new Date(t.last.replace(' ', 'T')).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' }).replace(',', '') : '';
+  const detail = t.running ? 'Reading your sent mail now…' : t.error ? esc(t.error)
+    : `${t.last ? `Last read ${esc(when)}: ${esc(t.result)}` : 'Not read yet: the first read covers all your sent mail'} · ${t.recruiters} recruiter${t.recruiters === 1 ? '' : 's'} on file${t.manual ? ` (${t.manual} typed by you)` : ''}`;
+  return `<section><div class="sec">Where you told recruiters you live</div>
+ ${check(t.error ? false : true, 'Read from your sent Gmail', detail, `<button type="button" class="small" onclick="simple('/api/told-sweep',{},this)"${t.running ? ' disabled' : ''}>Check Now</button>`)}
+ <p class="foot" style="padding-left:0">Every day at ${esc(t.hours.join(' and '))} on this Mac's clock (or as soon as the Mac wakes), plus every 30 min for recruiters with an email waiting on you. A draft warns when the job is in a different city.</p>
+ ${t.running ? '<script>setTimeout(() => location.reload(), 4000)</script>' : ''}
+</section>`;
+}
+
+// Each recruiter's phone: the newest of their postings that has one (stored per posting when it is read).
+function recruiterPhones() {
+  // SQLite returns the phone from the row holding MAX(id): the newest posting with a number.
+  return new Map(db.prepare(`SELECT lower(recruiter_email) addr, recruiter_phone phone, MAX(id) FROM jobs WHERE recruiter_phone != '' GROUP BY 1`).all().map(r => [r.addr, r.phone]));
+}
+const telHref = (p) => { const [num, ext] = p.split(' ext. '); return `tel:+1${num.replace(/\D/g, '')}${ext ? `,${ext}` : ''}`; };
 
 function recruiters() {
   const folders = listResumeFiles();
@@ -502,19 +639,26 @@ function recruiters() {
   const statuses = new Map(db.prepare(`SELECT * FROM vendor_status`).all().map(s => [s.address, s]));
   const vendors = db.prepare(`SELECT lower(to_email) addr, COUNT(*) sends, MAX(sent_at) last_sent FROM applications WHERE status = 'sent' GROUP BY lower(to_email) ORDER BY last_sent DESC LIMIT 1000`).all();
   for (const a of statuses.keys()) if (!vendors.some(v => v.addr === a)) vendors.unshift({ addr: a, sends: 0, last_sent: '' });
+  // Recruiters you told where you live but never emailed through Runner (replies in Gmail): listed too, at the end.
+  const listed = new Set(vendors.map(v => v.addr));
+  for (const a of toldPlaces().keys()) if (!listed.has(a)) vendors.push({ addr: a, sends: 0, last_sent: '' });
   vendors.sort((a, b) => Number(statuses.has(b.addr)) - Number(statuses.has(a.addr)));   // ones with a status first
   const weekly = new Map(db.prepare(`SELECT lower(to_email) addr, COUNT(*) n FROM applications WHERE status = 'sent' AND sent_at >= ? GROUP BY 1`).all(mondayYmd()).map(r => [r.addr, r.n]));
+  const phones = recruiterPhones();
   const lockOf = (addr) => { const v = parseVendor(addr); return v ? (locks.find(l => l.domain === v.domain && l.local === v.local) ?? locks.find(l => l.domain === v.domain && l.local === '')) : null; };
   const black = db.prepare(`SELECT * FROM vendor_blacklist ORDER BY term`).all();
-  const opts = `<option value="">No status</option>` + Object.entries(VENDOR_STATUSES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
   const withStatus = [...statuses.values()];
   const tally = Object.entries(VENDOR_STATUSES).map(([k, v]) => [v, withStatus.filter(s => s.status === k).length]).filter(([, c]) => c);
   const audit = db.prepare(`SELECT * FROM audit ORDER BY id DESC LIMIT 100`).all();
-  return `<section class="full"><div class="sec">Recruiters <span class="aside">${tally.length ? tally.map(([v, c]) => `${v} ${c}`).join(' · ') : `${vendors.length} emailed`}</span></div>
- ${vendors.length > 6 ? `<div class="filterbar"><input type="search" placeholder="Filter recruiters" aria-label="Filter recruiters" data-filter="#vt > details" style="width:320px"></div>` : ''}
- <div class="vgrid" id="vt">${vendors.map(v => { const s = statuses.get(v.addr); const l = lockOf(v.addr);
-   return `<details data-addr="${esc(v.addr)}" data-status="${esc(s?.status ?? '')}" data-date="${esc(s?.on_date ?? '')}" data-note="${esc(s?.note ?? '')}"${l ? ' data-locked' : ` data-domain="${esc(parseVendor(v.addr)?.domain ?? '')}"`}><summary><span class="lbl" style="flex:1;min-width:0"><span class="one" style="display:block">${esc(v.addr)}</span><span class="sub">${v.sends} sent${v.last_sent ? ` · last ${esc(v.last_sent.slice(0, 10))}` : ''} · ${weekly.get(v.addr) ?? 0} this week${l ? ` · locked to ${esc(l.resume_folder)}` : ''}</span></span>${s ? `<span class="pill">${esc(VENDOR_STATUSES[s.status])}</span>` : ''}</summary></details>`; }).join('') || '<p class="muted">No recruiters yet. They appear after your first send.</p>'}</div>
- <template id="vt-body"><div class="vbody"><span class="popup"><select aria-label="Status">${opts}</select></span><input type="text" class="vt-date" placeholder="YYYY-MM-DD" inputmode="numeric" maxlength="10" autocomplete="off" aria-label="Date"><input type="text" class="vt-note" placeholder="Note" aria-label="Note"><button type="button" class="small" data-act="save">Save</button><button type="button" class="small" data-act="lock" data-unlocked>Lock resume…</button><button type="button" class="small danger" data-act="block">Block…</button></div></template>
+  const told = toldPlaces();
+  const names = new Map(db.prepare(`SELECT lower(recruiter_email) addr, recruiter_name name, MAX(id) FROM jobs WHERE coalesce(recruiter_name, '') != '' GROUP BY 1`).all().map(r => [r.addr, r.name]));
+  return `<section><details class="fold-sec"><summary class="sec">Recruiters <span class="aside">${tally.length ? tally.map(([v, c]) => `${v} ${c}`).join(' · ') : `${vendors.length} emailed`}</span>${icon('down', 'chev')}</summary>
+ ${vendors.length > 6 ? `<div class="filterbar"><input type="search" placeholder="Filter recruiters or phone numbers" aria-label="Filter recruiters" data-filter="#vt > a" style="width:100%"></div>` : ''}
+ <div class="vgrid" id="vt"><div class="vhead"><span>Recruiter</span><span>You told them</span><span>Phone</span><span></span></div>${vendors.map(v => { const s = statuses.get(v.addr); const l = lockOf(v.addr);
+   const places = told.get(v.addr) ?? [];
+   const name = names.get(v.addr) ?? '', ph = phones.get(v.addr);
+   return `<a class="vrow" href="${recruiterHref(v.addr)}"><span class="vwho"><span class="vname">${esc(name || v.addr)}${s ? ` <span class="pill">${esc(VENDOR_STATUSES[s.status])}</span>` : ''}</span>${name ? `<span class="vaddr">${esc(v.addr)}</span>` : ''}</span><span class="vloc${places.length ? '' : ' none'}" title="${places.length ? `You told them: ${esc(places.join(' · '))}` : 'You haven’t told them where you live'}">${places.length ? places.map(p => `<span>${esc(p)}</span>`).join('') : '–'}</span><span class="vphone${ph ? '' : ' none'}">${ph ? `${esc(ph)}<span hidden>${ph.replace(/\D/g, '')}</span>` : '–'}</span>${icon('right', 'vchev')}</a>`; }).join('') || '<p class="muted">No recruiters yet. They appear after your first send.</p>'}</div>
+ </details>
 </section>
 <section><div class="sec">Resume locks <span class="aside">${locks.length}</span></div>
  ${locks.map(l => `<div class="row">${icon('lock')}<span class="lbl"><span>${esc(lockLabel(l))}</span><span class="sub">${esc(l.resume_folder)}${l.reason ? ` · ${esc(l.reason)}` : ''}</span></span><button type="button" class="small" onclick="simple('/api/locks/${l.id}/delete',{},this,'Remove this lock?')">Remove</button></div>`).join('')}
@@ -551,33 +695,39 @@ export function settingsPage() {
   };
   let dbSize = '';
   try { dbSize = `${(statSync(DB_PATH).size / 1e6).toFixed(1)} MB`; } catch { /* unknown */ }
-  const ramp = [0, 2, 4, 6, 8].map(d => { const x = new Date(Date.now() + d * 86_400_000); return `${ymd(x).slice(5)}: ${dailyCap(x)}`; }).join(' · ');
   const b = breakerState();
-  return `<div class="settings">
+  return `<h1 class="ptitle narrow">Settings</h1>
+<div class="settings">
+<section><div class="sec">Quick actions</div>
+ <div class="row"><span class="lbl"><span>Check nvoids now</span><span class="sub">Looks for new postings right away. <span id="scan-msg" class="scan-msg" role="status"></span></span></span><button type="button" class="small" data-scan onclick="pollNow(this)">${twoLabel('Scan', 'Scanning…')}</button></div>
+ <div class="row"><span class="lbl"><span>Sync resumes</span><span class="sub">Re-reads your resume folder and re-matches everything in Ready. Emails you edited keep their text.</span></span><button type="button" class="small" data-sync onclick="syncResumes(this)">${twoLabel('Sync Resumes', 'Syncing…')}</button></div>
+ <div class="row"><span class="lbl"><span>Appearance</span><span class="sub">Light, or white text on the desert wallpaper.</span></span><div class="seg" role="radiogroup" aria-label="Appearance"><span class="seg-thumb" aria-hidden="true"></span><button type="button" role="radio" data-theme-set="light" aria-checked="false">Light</button><button type="button" role="radio" data-theme-set="dunes" aria-checked="false">Dunes</button></div></div>
+</section>
 <section><div class="sec">Sending</div>
- ${check(!q.paused, 'Send approved emails', q.paused ? 'Paused: approved emails wait in the queue.' : 'One at a time, paced like a person.', toggle(!q.paused, '/api/pause-sending', '{on:!this.checked}', 'Send approved emails'))}
+ ${check(true, 'Send approved emails', q.paused ? 'Paused: approved emails wait in the queue.' : 'One at a time, paced like a person.', toggle(!q.paused, '/api/pause-sending', '{on:!this.checked}', 'Send approved emails'))}
  ${check(emailConfigured(), 'Gmail', emailConfigured() ? `${esc(config.gmailUser)} <span id="vmsg"></span>` : 'GMAIL_USER / GMAIL_APP_PASSWORD missing in .env', emailConfigured() ? '<button type="button" class="small" onclick="verify(this)">Test Login</button>' : '')}
- ${check(q.dryRun ? null : true, 'Dry run', q.dryRun ? 'On: drafts go through the whole flow, but nothing is really sent.' : 'Off: emails really go out.', toggle(q.dryRun, '/api/dry-run', '{on:this.checked}', 'Dry run'))}
+ ${check(true, 'Dry run', q.dryRun ? 'On: approved emails go through every step, but nothing is really sent.' : 'Off: emails really go out.', toggle(q.dryRun, '/api/dry-run', '{on:this.checked}', 'Dry run'))}
  ${check(!stuck, 'Stuck sends', stuck ? `${stuck} email(s) stuck in “sending”` : 'None')}
- ${check(true, 'Daily cap', `${q.dailyCapSentToday} of ${q.cap} today · next days ${ramp}`)}
+ ${check(true, 'Daily cap', `${q.dailyCapSentToday} of ${q.cap} today`)}
  ${check(true, 'Test email', 'A sample with a real resume, to your own address.', '<button type="button" class="small" onclick="testSend(this)">Send Test…</button>')}
  <div class="sec">Cc on every email</div>
  <div class="row"><input id="cc-emails" type="text" value="${esc(getCcEmails().join(', '))}" placeholder="name@example.com, another@example.com" style="flex:1"><button type="button" class="small" onclick="saveCc(this)">Save</button></div>
  <p class="foot" style="padding-left:0"><span id="cc-msg">Comma-separated. Overrides CC_EMAILS in .env.</span></p>
 </section>
 <section id="watcher"><div class="sec">Watcher</div>
- ${check(watcherPaused ? null : pollAgeMin !== null && pollAgeMin < 10 && pollOk, 'Watch nvoids', watcherPaused ? 'Paused: no new postings are read.' : lastPoll ? `Every ${config.pollSeconds}s · last check ${esc(lastPoll.slice(11, 16))} (${pollAgeMin} min ago)${pollOk ? '' : ', failed'}` : 'Never checked', toggle(!watcherPaused, '/api/pause-watcher', '{on:!this.checked}', 'Watch nvoids'))}
+ ${check(watcherPaused ? true : pollAgeMin !== null && pollAgeMin < 10 && pollOk, 'Watch nvoids', watcherPaused ? 'Paused: no new postings are read.' : lastPoll ? `Every ${config.pollSeconds}s · last check ${esc(lastPoll.slice(11, 16))} (${pollAgeMin} min ago)${pollOk ? '' : ', failed'}` : 'Never checked', toggle(!watcherPaused, '/api/pause-watcher', '{on:!this.checked}', 'Watch nvoids'))}
  ${check(b.until > Date.now() ? false : b.failures ? null : true, 'Circuit breaker', b.until > Date.now() ? `Open after ${b.failures} failed checks; retrying at ${new Date(b.until).toLocaleTimeString()}` : b.failures ? `${b.failures} failed check(s) in a row` : 'Closed: nvoids is reachable')}
  ${check(true, 'nvoids layout', getState('nvoids_layout', '') === 'old' ? 'Old site (job_details.jsp), handled' : getState('nvoids_layout', '') ? 'New site (j_details.jsp)' : 'Not checked yet')}
  ${check(true, 'Rescue missed postings', 'Read back the listing after the Mac slept. <span id="rmsg"></span>', '<input id="rh" type="number" min="1" max="48" value="6" style="width:46px" aria-label="Hours"><span class="sub">h</span><button type="button" class="small" onclick="doRescue(this)">Rescue</button>')}
 </section>
 ${afterHours()}
+${toldSettings()}
 <section><div class="sec">Data</div>
  ${check(resumes.length > 0, 'Resumes', resumes.length ? `${resumes.length}: ${resumes.map(r => esc(r.name)).join(', ')}` : `None found in ${esc(config.resumesDir)}`)}
  ${check(existsSync(join(ROOT, 'resume-lanes.json')) ? true : null, 'Resume lanes', 'resume-lanes.json')}
  ${check(errors24 ? null : true, 'Errors in the last 24 hours', `${errors24}`, '<a class="btn small" href="/logs">Log</a>')}
  ${check(true, 'Postings', `Today: ${today.scraped} read · ${today.drafted} drafted · ${today.skipped} skipped${today.expired ? ` · ${today.expired} expired` : ''}`, '<a class="btn small" href="/scraped">Open</a>')}
- ${check(true, 'Database', `${dbSize} · ${n('SELECT COUNT(*) n FROM jobs')} postings · ${n('SELECT COUNT(*) n FROM applications')} drafts and emails`)}
+ ${check(true, 'Database', `${dbSize} · ${n('SELECT COUNT(*) n FROM jobs')} postings · ${n('SELECT COUNT(*) n FROM applications')} emails`)}
  ${check(existsSync(HISTORY_PATH), 'Sent_History.md', existsSync(HISTORY_PATH) ? esc(HISTORY_PATH) : 'Not created yet', '<a class="btn small" href="/history">Open</a>')}
  ${check(true, 'Export (CSV)', '<a href="/export/applications.csv">Emails</a> · <a href="/export/jobs.csv">Postings</a> · <a href="/export/events.csv">Log</a> · <a href="/export/locks.csv">Locks</a> · <a href="/export/vendors.csv">Recruiter statuses</a>')}
 </section>
@@ -586,8 +736,8 @@ ${recruiters()}
 }
 
 // ── Log, Postings, Search, History ─────────────────────────────────────────
-const ptitle = (title, right = '') => `<div class="filterbar"><h1 style="font:700 16px/22px var(--font);margin-right:8px">${title}</h1>${right}</div>`;
-const eventRow = (e) => `<div class="row"><span class="dot ${e.level === 'error' ? 'bad' : e.level === 'warn' ? 'warn' : ''}"></span><span class="lbl"><span>${esc(e.message)}</span><span class="sub">${esc(e.ts)} · ${esc(e.type)}${e.job_id ? ` · #${e.job_id}` : ''}</span></span></div>`;
+const ptitle = (title, right = '') => `<div class="filterbar"><h1 class="ptitle">${title}</h1>${right}</div>`;
+const eventRow = (e) => `<div class="row"><span class="lbl"><span${e.level === 'error' ? ' class="bad"' : e.level === 'warn' ? ' class="warn"' : ''}>${esc(e.message)}</span><span class="sub">${esc(e.ts)} · ${esc(e.type)}${e.job_id ? ` · #${e.job_id}` : ''}</span></span></div>`;
 
 export function logsPage() {
   const rows = db.prepare(`SELECT * FROM events ORDER BY id DESC LIMIT 1500`).all();
@@ -643,8 +793,8 @@ export const boardLink = (i) => Number.isInteger(i) && BOARD_LINKS[i] ? BOARD_LI
 
 export function boardsPage() {
   let i = 0;
-  return ptitle('Boards', '<span class="sub">Opens in Firefox · ⌘-click for your default browser</span>')
-    + '<div class="boards">' + BOARDS.map(b => `<section class="board" aria-labelledby="bd-${i}"><header><h2 id="bd-${i}">${esc(b.name)}</h2><span class="sub">${esc(b.sub)}</span></header>`
+  return '<h1 class="ptitle">Boards</h1><p class="lede">Today’s searches on each board. Opens in Firefox; ⌘-click opens your default browser.</p>'
+    + '<div class="boards">' + BOARDS.map(b => `<section class="board card" aria-labelledby="bd-${i}"><header><h2 id="bd-${i}">${esc(b.name)}</h2><span class="sub">${esc(b.sub)}</span></header>`
       + b.searches.map(([label, url, note]) => `<a class="row" href="${esc(url)}" target="_blank" rel="noopener noreferrer" onclick="return openBoard(event,${i++})" title="Opens in Firefox (⌘-click: default browser)"><span class="lbl"><span>${esc(label)}</span>${note ? `<span class="sub">${esc(note)}</span>` : ''}</span>${icon('external')}</a>`).join('')
       + `<p class="foot">${esc(b.foot)}</p></section>`).join('') + '</div>';
 }
@@ -656,7 +806,7 @@ export function historyPage() {
 
 // Postings: every posting the bot has read, with what it decided.
 const SCRAPE_GROUPS = {
-  drafted: ['Drafted / applied', ['pending_approval', 'queued', 'sent', 'held', 'sending', 'failed', 'expired', 'approved']],
+  drafted: ['In Queue or sent', ['pending_approval', 'queued', 'sent', 'held', 'sending', 'failed', 'expired', 'approved']],
   filtered: ['Filtered out', ['filtered_out']], low: ['Low resume fit', ['low_match']], noemail: ['No email', ['no_email']],
   skipped: ['Skipped by you', ['skipped']], error: ['Errors', ['error', 'no_resume']], waiting: ['Not read yet', ['new']],
 };
@@ -686,10 +836,10 @@ export function scrapedPage({ show = '', day = 'today', q = '' } = {}) {
       const sel = ranking.find(x => x.folder === r.resume_folder) ?? ranking[0];
       const score = r.app_match_score ?? r.match_score;
       const missing = r.status === 'low_match' && sel?.missing?.length ? ` · missing ${sel.missing.slice(0, 10).map(esc).join(', ')}${sel.missing.length > 10 ? '…' : ''}` : '';
-      const action = `${open(r)}${r.status === 'low_match' ? ` <button type="button" class="small" onclick="applyAnyway(${r.id},this)" title="Draft it with your best resume, whatever the match. It still waits in the Queue for your approval.">${twoLabel('Apply Anyway', 'Drafting…')}</button>` : ''}`;
+      const action = `${open(r)}${r.status === 'low_match' ? ` <button type="button" class="small" onclick="applyAnyway(${r.id},this)" title="Add it to Ready with your best resume, whatever the match. It still waits for you to approve.">${twoLabel('Apply Anyway', 'Adding…')}</button>` : ''}`;
       return `<div class="row"><span class="lbl"><span class="one">${postingLink(r)}</span>
        <span class="sub one">#${r.id} · ${esc((r.posted_raw || '').replace(/\s+/g, ' ').trim())}${r.company ? ' · ' + esc(r.company) : ''}${(r.location_jd || r.location_listed) ? ' · ' + esc(r.location_jd || r.location_listed) : ''}${r.recruiter_email ? ' · ' + esc(r.recruiter_email) : ''}</span>
-       <span class="sub one">${esc(r.status.replace(/_/g, ' '))}${r.status_reason ? ` · ${esc(r.status_reason)}` : ''}${missing}</span></span>
+       <span class="sub one">${esc(POSTING_STATUS[r.status] ?? r.status.replace(/_/g, ' '))}${r.status_reason ? ` · ${esc(r.status_reason)}` : ''}${missing}</span></span>
        ${score != null ? `<span class="val">${score}%</span>` : ''}${action ? `<span class="nw">${action}</span>` : ''}</div>`;
     }).join('') + (rows.length ? '' : '<p class="muted">Nothing here for this filter.</p>') + (rows.length >= 1000 ? '<p class="foot">Showing the newest 1000. Narrow it with the filter.</p>' : '');
 }
@@ -697,7 +847,10 @@ export function scrapedPage({ show = '', day = 'today', q = '' } = {}) {
 // Search: job/manual numbers, titles, recruiter names and emails, companies, phone numbers (digits only, so
 // "212-555-0123" = "(212) 555 0123"), the JD, subjects and bodies, vendor locks and the log. Exact phrase first,
 // then every word anywhere.
-const SEARCH_STATUS = { draft: 'draft', queued: 'queued', sending: 'sending', sent: 'sent', held: 'held', failed: 'failed', skipped: 'skipped', expired: 'expired (not sent)' };
+// What became of a posting, in the Queue's words (Postings page).
+const POSTING_STATUS = { new: 'not read yet', filtered_out: 'skipped by your filters', low_match: 'low match, not added', no_email: 'no recruiter email', no_resume: 'no resume found',
+  pending_approval: 'in Ready', queued: 'approved, in Queued', held: 'in Needs attention', sending: 'sending', sent: 'sent', skipped: 'skipped', failed: 'send failed', expired: 'expired, never sent', error: 'error' };
+const SEARCH_STATUS = { draft: 'in Ready', queued: 'in Queued', sending: 'sending', sent: 'sent', held: 'in Needs attention', failed: 'send failed', skipped: 'skipped', expired: 'expired (never sent)' };
 export function searchPage(qRaw) {
   const q = String(qRaw ?? '').trim().slice(0, 200);
   if (!q) return ptitle('Search') + '<p class="muted">Press ⌘K and type an email, name, phone number, company, job title or job number.</p>';
@@ -741,4 +894,98 @@ export function searchPage(qRaw) {
     + (locks.length ? `<div class="sec">Resume locks <span class="aside">${locks.length}</span></div>` + locks.map(l => `<div class="row"><span class="lbl"><span>${esc(lockLabel(l))}</span><span class="sub">${esc(l.resume_folder)}${l.reason ? ` · ${esc(l.reason)}` : ''}</span></span><a href="/settings">Manage</a></div>`).join('') : '')
     + (events.length ? `<div class="sec">Log entries <span class="aside">${plus(events.length, 50)}</span></div>` + events.map(eventRow).join('') : '')
     + (!jobRows.length && !locks.length && !events.length ? `<p class="muted">Nothing found for “${esc(q)}”.</p>` : '');
+}
+
+// ── Back (every page below a tab) ───────────────────────────────────────────
+// Like iOS / macOS: a chevron and the title of the page you came from, top-left above the large title. The page you
+// came from is read from the Referer header, so the label is right however you got here (Settings → a recruiter →
+// an email → its resume); with no usable Referer (opened from a bookmark), the page's natural parent. A long title
+// becomes "Back", as Apple does. In the browser, clicking it goes back in history when that's the same page, so the
+// page you return to keeps its scroll and open sections.
+export const recruiterHref = (addr) => `/recruiter/${encodeURIComponent(String(addr).toLowerCase())}`;
+function recruiterName(addr) {
+  return db.prepare(`SELECT recruiter_name FROM jobs WHERE lower(recruiter_email) = ? AND coalesce(recruiter_name, '') != '' ORDER BY id DESC LIMIT 1`).get(addr)?.recruiter_name ?? '';
+}
+const PAGE_TITLES = [
+  [/^\/$/, () => 'Queue'], [/^\/sent$/, (u) => u.searchParams.get('q') ? 'Results' : 'Sent'], [/^\/boards$/, () => 'Boards'],
+  [/^\/settings$/, () => 'Settings'], [/^\/logs$/, () => 'Log'], [/^\/scraped$/, () => 'Postings'], [/^\/search$/, () => 'Search'],
+  [/^\/history$/, () => 'Sent history'], [/^\/app\/\d+$/, () => 'Email'],
+  [/^\/recruiter\/([^/]+)$/, (u, m) => { const a = decodeURIComponent(m[1]); return recruiterName(a) || a; }],
+];
+export function backBar(referer, here, [href, label]) {
+  try {
+    const u = new URL(String(referer ?? ''));
+    const local = ['127.0.0.1', 'localhost'].includes(u.hostname) && Number(u.port) === Number(config.port);
+    if (local && u.pathname + u.search !== here) {
+      for (const [re, title] of PAGE_TITLES) {
+        const m = re.exec(u.pathname);
+        if (m) { href = u.pathname + u.search; label = title(u, m); break; }
+      }
+    }
+  } catch { /* no Referer: the natural parent */ }
+  if (label.length > 24) label = 'Back';
+  return `<nav class="navbar"><a class="navback" href="${esc(href)}" data-back aria-label="Back to ${esc(label === 'Back' ? 'the previous page' : label)}">${icon('back')}<span>${esc(label)}</span></a></nav>`;
+}
+
+// ── A recruiter ─────────────────────────────────────────────────────────────
+// Everything about one address: where you told them you live (and the email you said it in), your status with them,
+// the resume lock, and every email you sent them. Opened from Settings → Recruiters.
+export function recruiterPage(addrRaw) {
+  const addr = String(addrRaw ?? '').trim().toLowerCase();
+  const v = parseVendor(addr);
+  if (!v) return notFound(`“${esc(addrRaw)}” isn't an email address.`);
+  const name = recruiterName(addr);
+  const company = db.prepare(`SELECT company FROM jobs WHERE lower(recruiter_email) = ? AND coalesce(company, '') != '' ORDER BY id DESC LIMIT 1`).get(addr)?.company ?? '';
+  const phone = recruiterPhones().get(addr);
+  const status = db.prepare(`SELECT * FROM vendor_status WHERE address = ?`).get(addr);
+  const lock = lockFor(addr);
+  const blocked = blockedAddress(addr);
+  const emails = db.prepare(`SELECT a.id, a.status, a.subject, a.sent_at, a.updated_at, a.resume_folder, a.match_score, j.title, j.location_jd, j.location_listed, j.jd_text
+                             FROM applications a JOIN jobs j ON j.id = a.job_id WHERE lower(a.to_email) = ? AND a.status IN ('sent','sending','queued','draft','held','failed')
+                             ORDER BY coalesce(a.sent_at, a.updated_at) DESC`).all(addr);
+  const sent = emails.filter(e => e.status === 'sent' || e.status === 'sending');
+  const waiting = emails.filter(e => !(e.status === 'sent' || e.status === 'sending'));
+  const history = toldHistory(addr);
+  const current = toldFor(addr);
+  const folders = listResumeFiles();
+
+  const emailRow = (e) => {
+    const place = cityState(e);
+    const st = { sent: '', sending: 'Sending', queued: 'Queued', draft: 'In Ready', held: 'Needs attention', failed: 'Send failed' }[e.status] ?? e.status;
+    const href = e.status === 'sent' || e.status === 'sending' ? `/app/${e.id}` : `/?open=${e.id}`;
+    return `<a class="srow" href="${href}"><span class="t">${esc(cleanTitle(e.title ?? ''))}</span><span class="when">${esc(shortWhen(e.sent_at ?? e.updated_at))}</span>
+<span class="s">${esc([place || 'No location', e.resume_folder].filter(Boolean).join(' · '))}</span><span class="rst">${esc(st)}</span></a>`;
+  };
+  const toldRow = (t) => {
+    const link = t.source === 'gmail' && !String(t.message_id).startsWith('nomid:') ? gmailLink(t.message_id) : '';
+    const sub = [shortWhen(t.said_at), t.source === 'manual' ? 'typed by you' : t.quote ? `“${t.quote}”` : ''].filter(Boolean).map(esc).join(' · ');
+    return `<div class="row"><span class="lbl"><span>${esc(t.place)}</span><span class="sub">${sub}</span></span>${link ? `<a class="btn small ghost" href="${esc(link)}" target="_blank" rel="noopener" title="Opens the email in Gmail">Open Email</a>` : ''}</div>`;
+  };
+  const statusOpts = `<option value="">No status</option>` + Object.entries(VENDOR_STATUSES).map(([k, t]) => `<option value="${k}"${status?.status === k ? ' selected' : ''}>${t}</option>`).join('');
+  const cities = [...new Set(history.map(h => h.place))];
+
+  return `<div class="recruiter" data-addr="${esc(addr)}">
+<header class="rhead"><h1 class="ptitle">${esc(name || addr)}</h1>
+<p class="lede">${[name ? esc(addr) : '', esc(company), phone ? `<a href="${telHref(phone)}">${esc(phone)}</a>` : ''].filter(Boolean).join(' · ') || '&nbsp;'}</p>
+<div class="chips rfacts"><span>${sent.length} sent</span>${sent[0] ? `<span>Last ${esc(shortWhen(sent[0].sent_at ?? sent[0].updated_at))}</span>` : ''}<span>${sent.filter(e => (e.sent_at ?? '') >= mondayYmd()).length} this week</span>${cities.length ? `<span>Told: ${esc(cities.join(', '))}</span>` : ''}${status ? `<span>${esc(VENDOR_STATUSES[status.status])}</span>` : ''}${lock ? `<span>Locked to ${esc(lock.resume_folder)}</span>` : ''}${blocked ? '<span class="bad">Blocked</span>' : ''}</div></header>
+<div class="settings">
+<section><div class="sec">Where you told them you live <span class="aside">${history.length ? `${history.length} time${history.length === 1 ? '' : 's'}` : ''}</span></div>
+ ${history.map(toldRow).join('') || '<div class="row"><span class="lbl"><span class="muted">Not found in your sent Gmail.</span></span></div>'}
+ <div class="row"><span class="lbl"><span>Told them somewhere else?</span><span class="sub">On a call or WhatsApp. This beats Gmail until you clear it.</span></span><input type="text" id="r-told" value="${esc(current?.source === 'manual' ? current.place : '')}" placeholder="City, ST" autocomplete="off" style="width:180px"><button type="button" class="small" onclick="rtold(this)">Save</button></div>
+</section>
+<section><div class="sec">Emails you sent <span class="aside">${sent.length}</span></div>
+ ${waiting.length ? `<div class="srows">${waiting.map(emailRow).join('')}</div>` : ''}
+ <div class="srows">${sent.map(emailRow).join('') || '<div class="empty small">Nothing sent to them yet.</div>'}</div>
+</section>
+<section><div class="sec">Status</div>
+ <div class="row rstatus"><span class="popup"><select id="r-status" aria-label="Status">${statusOpts}</select></span><input type="text" id="r-date" value="${esc(status?.on_date ?? '')}" placeholder="YYYY-MM-DD" inputmode="numeric" maxlength="10" autocomplete="off" aria-label="Date" style="width:136px"><input type="text" id="r-note" value="${esc(status?.note ?? '')}" placeholder="Note" aria-label="Note" style="flex:1;min-width:140px"><button type="button" class="small" onclick="rsave(this)">Save</button></div>
+</section>
+<section><div class="sec">Resume lock</div>
+ ${lock ? `<div class="row">${icon('lock')}<span class="lbl"><span>${esc(lockLabel(lock))}</span><span class="sub">${esc(lock.resume_folder)}${lock.reason ? ` · ${esc(lock.reason)}` : ''}</span></span><button type="button" class="small" onclick="simple('/api/locks/${lock.id}/delete',{},this,'Remove this lock?')">Remove</button></div>`
+   : `<div class="row rstatus" id="r-lock" data-domain="${esc(v.domain)}" data-local="${esc(v.local)}"><span class="popup"><select name="resume_folder" aria-label="Resume">${folders.map(f => `<option value="${esc(f.folder)}">${esc(f.name)}</option>`).join('')}</select></span><span class="popup"><select name="scope" aria-label="Who">${['gmail.com','googlemail.com','yahoo.com','outlook.com','hotmail.com'].includes(v.domain) ? '' : `<option value="domain">Everyone at ${esc(v.domain)}</option>`}<option value="local">Only ${esc(addr)}</option></select></span><input type="text" name="reason" placeholder="Reason" style="flex:1;min-width:120px"><button type="button" class="small" onclick="rlock(this)">Lock</button></div>`}
+</section>
+<section><div class="sec">Block</div>
+ <div class="row"><span class="lbl"><span>${blocked ? `Blocked (“${esc(blocked)}”)` : 'Never email them again'}</span><span class="sub">${blocked ? 'Unblock in Settings → Blocked.' : 'Their unsent emails are skipped too.'}</span></span>${blocked ? '' : `<button type="button" class="small danger" onclick="blockAddr('${esc(addr)}',this)">Block…</button>`}</div>
+</section>
+</div></div>`;
 }

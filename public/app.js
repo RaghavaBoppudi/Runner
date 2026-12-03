@@ -7,7 +7,7 @@
 function setLabel(b, text) { const s = b.querySelector('.bl > span'); if (s) s.textContent = text; else b.textContent = text; }
 
 async function post(url, data) {
-  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-RuNvoids': '1' }, body: JSON.stringify(data || {}) });
+  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Runner': '1' }, body: JSON.stringify(data || {}) });
   return r.json();
 }
 async function simple(url, data, btn, confirmText) {
@@ -30,7 +30,7 @@ async function flip(input, url, data) {
 // Scan: checks nvoids now and says what happened, without reloading (Queue pulls new drafts in place).
 async function pollNow(b) {
   const msg = document.getElementById('scan-msg');
-  const say = (t, bad) => { if (msg) { msg.textContent = t; msg.title = t; msg.classList.toggle('bad', !!bad); } };
+  const say = (t, bad) => { if (msg) { msg.textContent = t; msg.title = t; msg.classList.toggle('bad', !!bad); } else if (bad && t) rvAlert(t); };
   b.disabled = true; b.classList.add('busy'); setLabel(b, 'Scanning…');
   let j; try { j = await post('/api/poll'); } catch (e) { j = { ok: false, error: e.message }; }
   b.classList.remove('busy'); setLabel(b, 'Scan'); b.disabled = false;
@@ -48,26 +48,18 @@ async function pollNow(b) {
 // resume. The progress then runs in the top bar (with Stop), as for any re-match.
 async function syncResumes(b) {
   const msg = document.getElementById('scan-msg');
-  const say = (t, bad) => { if (msg) { msg.textContent = t; msg.title = t; msg.classList.toggle('bad', !!bad); } };
+  const say = (t, bad) => { if (msg) { msg.textContent = t; msg.title = t; msg.classList.toggle('bad', !!bad); } else if (t) rvAlert(t); };
   b.disabled = true; setLabel(b, 'Syncing…');
   let j; try { j = await post('/api/sync-resumes'); } catch (e) { j = { ok: false, error: e.message }; }
   setLabel(b, 'Sync Resumes'); b.disabled = false;
   if (!j.ok) { say(j.error || 'Sync failed', true); return; }
   if (!j.resumes) { say('No resumes found in the resume folder', true); return; }
   if (j.total) { location.reload(); return; }
-  say(`${j.resumes} resumes · no drafts to re-match`); setTimeout(() => say(''), 6000);
+  say(`${j.resumes} resumes · nothing in Ready to re-match`); setTimeout(() => say(''), 6000);
 }
-// The Queue tab's count, from the server.
-async function refreshBadge() {
-  try {
-    const { pending } = await (await fetch('/api/summary')).json();
-    const tab = document.querySelector('.tabs a[href="/"]'); if (!tab) return;
-    let b = tab.querySelector('b');
-    if (!pending) { b?.remove(); return; }
-    if (!b) { b = document.createElement('b'); tab.append(b); }
-    b.textContent = pending;
-  } catch { /* offline: keep the old count */ }
-}
+// The bar no longer carries a live count (a number ticking up while you work is exactly what made the old
+// dashboard feel urgent). Kept as a no-op so the Queue's calls stay valid.
+async function refreshBadge() { /* intentionally quiet */ }
 
 // Re-match runs in the background; the progress text updates in place.
 async function stopRematch(b) {
@@ -98,9 +90,9 @@ async function testSend(b) {
 
 // "Apply anyway" on a low-fit posting (Postings): drafts it with your best resume; the row links to the draft.
 async function applyAnyway(id, button) {
-  button.disabled = true; setLabel(button, 'Drafting…');
+  button.disabled = true; setLabel(button, 'Adding…');
   const r = await post(`/api/apply-anyway/${id}`);
-  if (!r.ok) { button.disabled = false; setLabel(button, 'Apply Anyway'); rvAlert(r.error || 'Could not draft this posting'); return; }
+  if (!r.ok) { button.disabled = false; setLabel(button, 'Apply Anyway'); rvAlert(r.error || 'Could not add this posting'); return; }
   const done = document.createElement('a');
   done.href = `/?open=${r.app_id}`; done.textContent = `In Queue · ${r.score}%`;
   button.replaceWith(done);
@@ -138,7 +130,7 @@ const typingIn = (el) => el instanceof Element && (el.isContentEditable || /^(IN
 
 // ── Paste anywhere ──────────────────────────────────────────────────────────
 // Paste a job description anywhere outside a text field (or press n in the Queue, or choose it in ⌘K): this screen
-// shows the JD beside what RuNvoids read from it — recruiter, role, location — and any duplicate, before anything is
+// shows the JD beside what Runner read from it — recruiter, role, location — and any duplicate, before anything is
 // saved. Fix a field if it's wrong, then Create Draft (⌘↩). Duplicates never block: every option stays open.
 const Paste = (() => {
   let dlg, jd, to, title, loc, dup, msg, create, timer = 0, ctl = null, lastDup = null;
@@ -148,18 +140,18 @@ const Paste = (() => {
     dlg = document.createElement('dialog');
     dlg.className = 'sheet';
     dlg.setAttribute('aria-labelledby', 'ps-title');
-    dlg.innerHTML = `<header><h2 id="ps-title">New draft from a job description</h2><span class="sub">Paste anywhere to open this · ⌘↩ creates the draft · Esc closes</span></header>
+    dlg.innerHTML = `<header><h2 id="ps-title">New email from a job description</h2><span class="sub">Paste anywhere to open this · ⌘↩ adds it to Ready · Esc closes</span></header>
 <div class="cols"><textarea id="ps-jd" placeholder="Paste the whole posting, including the recruiter’s signature and email" aria-label="Job description"></textarea>
-<div class="parsed"><div class="sec">Read from the JD</div>
+<div class="parsed"><div class="sec">Read from the job description</div>
  <div class="fields">
   <label for="ps-to">Recruiter</label><input id="ps-to" type="email" placeholder="No email found: type it">
   <label for="ps-title-in">Role</label><input id="ps-title-in" type="text">
   <label for="ps-loc">Location</label><input id="ps-loc" type="text" placeholder="None">
  </div>
  <div class="dupwarn" id="ps-dup" role="alert" hidden><div class="dw-head"></div><div class="dw-detail"></div><div class="dw-btns"></div></div>
- <p class="hint">Rules that would skip an nvoids posting (W2-only, low match) show as warnings on the draft instead, since you chose this job.</p>
+ <p class="hint">Rules that would skip an nvoids posting (W2-only, low match) show as warnings on the email instead, since you chose this job.</p>
 </div></div>
-<footer><span class="msg" id="ps-msg" role="status"></span><span class="sp"></span><button type="button" data-close>Cancel</button><button type="button" class="primary" id="ps-create">Create Draft</button></footer>`;
+<footer><span class="msg" id="ps-msg" role="status"></span><span class="sp"></span><button type="button" data-close>Cancel</button><button type="button" class="primary" id="ps-create">Add to Ready</button></footer>`;
     document.body.append(dlg);
     [jd, to, title, loc, dup, msg, create] = ['#ps-jd', '#ps-to', '#ps-title-in', '#ps-loc', '#ps-dup', '#ps-msg', '#ps-create'].map(s => dlg.querySelector(s));
     dlg.querySelector('[data-close]').onclick = () => dlg.close();
@@ -186,7 +178,7 @@ const Paste = (() => {
   async function preview() {
     ctl?.abort(); ctl = new AbortController();
     let p;
-    try { p = await (await fetch('/api/manual/preview', { method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'application/json', 'X-RuNvoids': '1' }, body: JSON.stringify(fields()) })).json(); }
+    try { p = await (await fetch('/api/manual/preview', { method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'application/json', 'X-Runner': '1' }, body: JSON.stringify(fields()) })).json(); }
     catch (e) { if (e.name !== 'AbortError') say('Could not read the JD', true); return; }
     if (p.short) { say(jd.value.trim() ? 'This looks too short for a full job description.' : ''); showDup(null); return; }
     if (!edited.has(to)) to.value = p.to_email || '';
@@ -207,9 +199,9 @@ const Paste = (() => {
     dup.querySelector('.dw-detail').textContent = j.error;
     const btns = dup.querySelector('.dw-btns'); btns.replaceChildren();
     const mk = (label, cls, tip, fn) => { const x = document.createElement('button'); x.type = 'button'; x.className = cls; x.textContent = label; x.title = tip; x.onclick = fn; btns.append(x); };
-    mk('Create Draft Anyway', 'primary', `Add it as a new follow-up draft (#${j.prior_id} is kept). You review it before it goes out.`, () => submit('force'));
-    if (j.replaceable) mk('Replace and Add', '', `Cancel #${j.prior_id} and add this JD instead, matched against your current resumes`, async () => {
-      if (await rvConfirm(`Cancel #${j.prior_id} and use this JD instead? It becomes a new draft for you to approve.`, { ok: 'Replace' })) submit('replace');
+    mk('Add Anyway', 'primary', `Add it to Ready as a separate email (#${j.prior_id} stays as it is). You approve it before it goes out.`, () => submit('force'));
+    if (j.replaceable) mk('Replace and Add', '', `Skip #${j.prior_id} and use this job description instead, matched against your current resumes`, async () => {
+      if (await rvConfirm(`Skip #${j.prior_id} and use this job description instead? It goes to Ready for you to approve.`, { ok: 'Replace' })) submit('replace');
     });
   }
 
@@ -222,7 +214,9 @@ const Paste = (() => {
     busy.forEach(x => x.disabled = false);
     if (j.ok && j.duplicate) { say(''); showDup(j); return; }   // a duplicate appeared since the preview
     if (!j.ok) { say(j.error || 'Failed', true); return; }
-    location.href = `/?open=${j.app_id}`;
+    // Remember the draft you were on, so finishing this one takes you back there instead of to its neighbour.
+    const back = document.querySelector('#list .item.active:not(.gone)')?.dataset.id;
+    location.href = `/?open=${j.app_id}${back ? `&back=${back}` : ''}`;
   }
 
   document.addEventListener('paste', (e) => {
@@ -243,17 +237,18 @@ const Palette = (() => {
   const flag = (k) => document.body.dataset[k] === '1';
   const go = (href) => () => { location.href = href; };
   const commands = () => [
-    ['New draft from a job description', 'n', () => { dlg.close(); Paste.open(); }],
+    ['New email from a job description', 'n', () => { dlg.close(); Paste.open(); }],
     ['Queue', 'g q', go('/')], ['Sent', 'g s', go('/sent')], ['Settings', 'g ,', go('/settings')],
     ['Log', '', go('/logs')], ['Postings read from nvoids', '', go('/scraped')], ['Sent_History.md', '', go('/history')],
-    ['Scan nvoids now', '', () => { dlg.close(); const b = document.querySelector('[data-scan]'); if (b) pollNow(b); }],
+    ['Scan nvoids now', '', () => { dlg.close(); pollNow(document.querySelector('[data-scan]') || document.createElement('button')); }],
     [flag('sendPaused') ? 'Resume sending' : 'Pause sending', '', () => simple('/api/pause-sending', { on: !flag('sendPaused') })],
     [flag('dryRun') ? 'Turn dry run off (really send)' : 'Turn dry run on (send nothing)', '', () => simple('/api/dry-run', { on: !flag('dryRun') })],
     [flag('watcherPaused') ? 'Resume the nvoids watcher' : 'Pause the nvoids watcher', '', () => simple('/api/pause-watcher', { on: !flag('watcherPaused') })],
     ['Rescue missed postings…', '', go('/settings#watcher')],
     ['Send a test email to yourself…', '', () => { dlg.close(); testSend(document.createElement('button')); }],
-    ['Sync resumes (re-read them and re-match every draft)', '', () => { dlg.close(); const b = document.querySelector('[data-sync]'); if (b) syncResumes(b); }],
-    ['Switch light / dark (until your Mac next switches)', '', () => { document.querySelector('[data-theme-toggle]')?.click(); dlg.close(); }],
+    ['Sync resumes (re-read them and re-match everything in Ready)', '', () => { dlg.close(); syncResumes(document.querySelector('[data-sync]') || document.createElement('button')); }],
+    ['Switch Light / Dunes', '', () => { window.rvFlipTheme?.(); dlg.close(); }],
+    ['Boards', 'g b', go('/boards')],
     ['Export sent emails (CSV)', '', go('/export/applications.csv')], ['Export postings (CSV)', '', go('/export/jobs.csv')], ['Export log (CSV)', '', go('/export/events.csv')],
   ];
 
@@ -377,3 +372,114 @@ narrowScreen.addEventListener('change', () => { if (!narrowScreen.matches) docum
     set(g, edge(g) + (e.key === 'ArrowRight' ? 1 : -1) * (e.shiftKey ? 64 : 16)); save();
   }, true);
 })();
+
+// The top bar is translucent and content scrolls under it. It shows an edge only once something is underneath.
+// The page scrolls inside <main>, which the browser doesn't remember, so reload and Back would otherwise land at
+// the top: the position is kept per address for this tab and put back before the first paint.
+(() => {
+  const m = document.querySelector('main'); if (!m) return;
+  const key = `rv-scroll:${location.pathname}${location.search}`;
+  const nav = performance.getEntriesByType('navigation')[0]?.type;
+  if (nav === 'reload' || nav === 'back_forward') {
+    try { const y = Number(sessionStorage.getItem(key)); if (y) m.scrollTop = y; } catch { /* storage blocked */ }
+  }
+  addEventListener('pagehide', () => { try { sessionStorage.setItem(key, String(Math.round(m.scrollTop))); } catch { /* storage blocked */ } });
+  const f = () => document.body.classList.toggle('scrolled', m.scrollTop > 2);
+  m.addEventListener('scroll', f, { passive: true }); f();
+})();
+
+// ── Motion ──────────────────────────────────────────────────────────────────
+// One set of springs for the whole app. The curves live in runner.css (--spring, --spring-snappy, --spring-quick and
+// their settle times) and are read from there, so CSS transitions and these script animations move alike. Everything
+// below is the Web Animations API, which Safari, Chrome and Firefox run the same way: no browser gets its own path.
+// With Reduce Motion on, nothing slides or grows; changes just happen.
+const Motion = (() => {
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+  const css = getComputedStyle(document.documentElement);
+  const TOKENS = { smooth: ['--spring', '--spring-d'], snappy: ['--spring-snappy', '--snappy-d'], quick: ['--spring-quick', '--quick-d'] };
+  const curve = (name) => {
+    const [e, d] = TOKENS[name];
+    return { easing: css.getPropertyValue(e).trim() || 'ease-out', duration: (parseFloat(css.getPropertyValue(d)) || 0.4) * 1000 };
+  };
+  const off = () => reduce.matches;
+  const main = () => document.querySelector('main');
+
+  // Text boxes grow with their text (CSS field-sizing isn't in every browser, so this does it for all of them).
+  // The paste sheet's box is fixed-height and scrolls; boxes inside a closed fold are sized when it opens.
+  function fit(t) {
+    if (!(t instanceof HTMLTextAreaElement) || !t.isConnected || t.closest('.sheet') || !t.offsetParent) return;
+    const m = main(), y = m?.scrollTop;
+    t.style.height = 'auto';
+    t.style.height = `${t.scrollHeight + t.offsetHeight - t.clientHeight}px`;
+    if (m && m.scrollTop !== y) m.scrollTop = y;   // shrinking to auto for a moment must not move the page
+  }
+  const fitIn = (root) => { if (root instanceof Element) { if (root.tagName === 'TEXTAREA') fit(root); else root.querySelectorAll('textarea').forEach(fit); } };
+  document.addEventListener('input', (e) => fit(e.target));
+  document.addEventListener('toggle', (e) => fitIn(e.target), true);   // toggle doesn't bubble; capture sees it
+  new MutationObserver((recs) => { for (const r of recs) for (const n of r.addedNodes) fitIn(n); }).observe(document.body, { childList: true, subtree: true });
+  let rf = 0; addEventListener('resize', () => { cancelAnimationFrame(rf); rf = requestAnimationFrame(() => fitIn(document.body)); });
+  fitIn(document.body);
+
+  // Grow an element from the height it had (h0) to the height it has now, e.g. after its content loaded.
+  function grow(el, h0) {
+    fitIn(el);
+    const h1 = el.getBoundingClientRect().height;
+    if (off() || Math.abs(h1 - h0) < 1) return;
+    el.style.overflow = 'hidden';
+    const a = el.animate({ height: [`${h0}px`, `${h1}px`] }, curve('smooth'));
+    a.onfinish = a.oncancel = () => { el.style.overflow = ''; };
+  }
+  // Fold an element away (height, its margins and opacity to nothing), then call done (usually: remove it).
+  function collapse(el, done) {
+    if (off()) { done(); return; }
+    const cs = getComputedStyle(el), h = el.getBoundingClientRect().height;
+    el.style.overflow = 'hidden'; el.style.pointerEvents = 'none';
+    el.animate({
+      height: [`${h}px`, '0px'], marginTop: [cs.marginTop, '0px'], marginBottom: [cs.marginBottom, '0px'],
+      paddingBottom: [cs.paddingBottom, '0px'], opacity: [1, 0],
+    }, { ...curve('smooth'), duration: 420, fill: 'forwards' }).onfinish = done;
+  }
+  // New content in place of old (the next email in the Queue): it settles in from just below.
+  function enter(el) {
+    if (off()) return;
+    el.animate([{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], curve('smooth'));
+  }
+
+  // Folding cards open and close with a spring in every browser. A click mid-way reverses from where it is.
+  function fold(d, open) {
+    const s = d.querySelector(':scope > summary');
+    const h0 = d.getBoundingClientRect().height;   // read before cancelling, so a reversal starts where it is
+    d._rvFold?.cancel(); d._rvFold = null;
+    if (off() || !s) { d.classList.remove('closing'); d.open = open; return; }
+    d.classList.toggle('closing', !open);
+    if (open) { d.open = true; fitIn(d); }
+    const h1 = open ? d.getBoundingClientRect().height : s.getBoundingClientRect().height;
+    d.style.overflow = 'hidden';
+    const a = d._rvFold = d.animate({ height: [`${h0}px`, `${h1}px`] }, { ...curve('smooth'), fill: 'forwards' });
+    a.onfinish = () => {
+      if (!open) d.open = false;
+      d.classList.remove('closing'); d.style.overflow = ''; d._rvFold = null;
+      a.cancel();   // same task as open=false, so no frame shows the full height again
+    };
+  }
+  document.addEventListener('click', (e) => {
+    const s = e.target instanceof Element ? e.target.closest('details.fold > summary, details.fold-sec > summary') : null;
+    if (!s || e.defaultPrevented) return;
+    e.preventDefault();
+    const d = s.parentElement;
+    fold(d, d.classList.contains('closing') || !d.open);
+  });
+
+  return { curve, fit, fitIn, grow, collapse, enter, fold };
+})();
+
+// Back (top-left on pages below a tab): when the link is the page you just came from, go back in history instead, so
+// that page comes back as you left it (scroll, open sections, filters). Otherwise it's an ordinary link.
+document.addEventListener('click', (e) => {
+  const a = e.target instanceof Element ? e.target.closest('a[data-back]') : null;
+  if (!a || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  try {
+    const from = new URL(document.referrer), to = new URL(a.href);
+    if (from.origin === location.origin && from.pathname + from.search === to.pathname + to.search && history.length > 1) { e.preventDefault(); history.back(); }
+  } catch { /* no referrer: follow the link */ }
+});

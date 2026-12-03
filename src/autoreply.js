@@ -9,7 +9,7 @@
 // senders, mailing lists and bulk mail, calendar invites, other auto-replies (RFC 3834), and anyone you already
 // wrote to yourself after their email arrived. Every reply is marked Auto-Submitted: auto-replied so other
 // auto-responders don't answer it back. Mail is read with BODY.PEEK, so nothing is marked as read.
-// Only runs while RuNvoids is running and the Mac is awake. Dry run (the dashboard switch) or AUTOREPLY_DRY_RUN=true logs what it would send.
+// Only runs while Runner is running and the Mac is awake. Dry run (the dashboard switch) or AUTOREPLY_DRY_RUN=true logs what it would send.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ImapFlow } from 'imapflow';
