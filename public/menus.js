@@ -3,7 +3,7 @@
 //
 // The <select> stays the real control: it holds the value, takes focus, submits with forms and
 // fires the usual input/change events, so page code needs no changes. This script only stops the
-// native menu from opening and shows a 1-bit list instead:
+// native menu from opening and shows its own glass list instead:
 //   mouse: press the select to open, click an item to choose; a press outside closes
 //   keys:  Space, Return, ↑ or ↓ on the select opens; ↑ ↓ Home End move, Return or Space choose,
 //          Esc or Tab closes; typing a letter jumps to the next item starting with it
@@ -130,7 +130,7 @@
         else return;
     }
     e.preventDefault();
-    e.stopPropagation();   // page shortcuts (j/k/a/s in Review) must not fire while a menu is open
+    e.stopPropagation();   // page shortcuts (j/k/a/s in the Queue) must not fire while a menu is open
   }
 
   function choose(i) {
@@ -150,7 +150,11 @@
     current = null;
     c.select.setAttribute('aria-expanded', 'false');
     c.select.removeAttribute('aria-controls');
-    c.menu.remove();
+    // It folds back into the select it grew out of (same origin as the way in), a little quicker than it opened.
+    const menu = c.menu;
+    menu.removeAttribute('id'); menu.style.pointerEvents = 'none';
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) menu.remove();
+    else menu.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.96)' }], { duration: 120, easing: 'cubic-bezier(.4, 0, 1, 1)', fill: 'forwards' }).finished.then(() => menu.remove(), () => menu.remove());
     if (refocus) c.select.focus({ preventScroll: true });
   }
 

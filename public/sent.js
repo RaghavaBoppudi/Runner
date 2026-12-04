@@ -40,6 +40,7 @@
     if (document.querySelector('dialog[open]')) return;
     if (e.key === 'Escape') { if (typingIn(e.target)) e.target.blur(); else if (current) close(true); return; }
     if (typingIn(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key.length === 1 && !rvKeys()) return;   // single-key shortcuts are off (Settings); arrows still move
     const rows = [...list.querySelectorAll('.srow')], i = rows.indexOf(current);
     if (e.key === 'j' || e.key === 'ArrowDown') { e.preventDefault(); open(rows[Math.min(rows.length - 1, i + 1)], 'nearest'); }
     else if (e.key === 'k' || e.key === 'ArrowUp') { e.preventDefault(); open(rows[Math.max(0, i - 1)], 'nearest'); }

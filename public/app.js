@@ -16,11 +16,12 @@ async function simple(url, data, btn, confirmText) {
   const j = await post(url, data);
   if (j.ok) location.reload(); else { rvAlert(j.error || 'Failed'); if (btn) btn.disabled = false; }
 }
-// Switches: the knob finishes its slide before the reload; on failure it slides back.
-async function flip(input, url, data) {
+// Switches: the knob finishes its slide before the reload; on failure it slides back. invert: the switch shows the
+// opposite of the setting it sends (Send approved emails on = sending not paused).
+async function flip(input, url, invert) {
   const t0 = performance.now();
   input.style.pointerEvents = 'none';
-  let j; try { j = await post(url, data); } catch (e) { j = { ok: false, error: e.message }; }
+  let j; try { j = await post(url, { on: invert ? !input.checked : input.checked }); } catch (e) { j = { ok: false, error: e.message }; }
   if (!j.ok) { input.checked = !input.checked; input.style.pointerEvents = ''; rvAlert(j.error || 'Failed'); return; }
   const left = 160 - (performance.now() - t0);
   if (left > 0) await new Promise(r => setTimeout(r, left));
@@ -126,6 +127,43 @@ if (document.querySelector('[data-countdown]')) { setInterval(tick, 1000); tick(
   });
 })();
 
+// ── Actions ─────────────────────────────────────────────────────────────────
+// Buttons and fields name what they do as data (data-do on click, data-change on change), written by src/ui.js:
+// data-do='["cardAction", "/api/skip/5", 5, "@el", "Skipped"]'. "@el" is the control itself, "@event" the event.
+// Only the page functions listed here can be called, and nothing in the page is ever run as code, so the server can
+// forbid inline script entirely.
+const ACTIONS = new Set(['flip', 'stopRematch', 'pollNow', 'syncResumes', 'testSend', 'applyAnyway', 'simple', 'copyText', 'openBoard',
+  // Queue (queue.js)
+  'toggleSelect', 'selectAllShown', 'bulk', 'saveTold', 'addToldLine', 'cardAction', 'holdAction', 'approveCard', 'pullBack', 'saveQueued',
+  // Settings and a recruiter's page (settings.js)
+  'addLock', 'blrm', 'bladd', 'verify', 'saveCc', 'saveLane', 'doRescue', 'rtold', 'rsave', 'rlock', 'blockAddr']);
+function runAction(el, e, attr) {
+  let call; try { call = JSON.parse(el.getAttribute(attr)); } catch { return; }
+  const [name, ...args] = Array.isArray(call) ? call : [];
+  const fn = ACTIONS.has(name) ? window[name] : null;
+  if (typeof fn !== 'function') { console.error(`Runner: no action "${name}"`); return; }
+  const r = fn(...args.map(a => (a === '@el' ? el : a === '@event' ? e : a)));
+  if (r === false) e.preventDefault();
+}
+document.addEventListener('click', (e) => {
+  const el = e.target instanceof Element ? e.target.closest('[data-do]') : null;
+  if (el && !el.disabled) runAction(el, e, 'data-do');
+});
+document.addEventListener('change', (e) => {
+  const el = e.target instanceof Element ? e.target.closest('[data-change]') : null;
+  if (el) runAction(el, e, 'data-change');
+});
+// Copy a value (a recruiter's phone) and say so on the button for a moment.
+async function copyText(b, text) {
+  try { await navigator.clipboard.writeText(text); } catch { rvAlert('Could not copy. Select the number and copy it instead.'); return; }
+  setLabel(b, 'Copied'); setTimeout(() => setLabel(b, 'Copy'), 1200);
+}
+// A page that is still working on something (Settings while Gmail is read) reloads itself after a pause.
+for (const el of document.querySelectorAll('[data-reload-in]')) setTimeout(() => location.reload(), Number(el.dataset.reloadIn) || 4000);
+
+// Single-key shortcuts (a, s, n, j, k…) can be turned off in Settings; ⌘K, ⌘↩, ⌘Z, Esc and the arrow keys always work.
+const rvKeys = () => { try { return localStorage.getItem('rv-keys') !== 'off'; } catch { return true; } };
+
 const typingIn = (el) => el instanceof Element && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) && el.type !== 'checkbox';
 
 // ── Paste anywhere ──────────────────────────────────────────────────────────
@@ -154,7 +192,7 @@ const Paste = (() => {
 <footer><span class="msg" id="ps-msg" role="status"></span><span class="sp"></span><button type="button" data-close>Cancel</button><button type="button" class="primary" id="ps-create">Add to Ready</button></footer>`;
     document.body.append(dlg);
     [jd, to, title, loc, dup, msg, create] = ['#ps-jd', '#ps-to', '#ps-title-in', '#ps-loc', '#ps-dup', '#ps-msg', '#ps-create'].map(s => dlg.querySelector(s));
-    dlg.querySelector('[data-close]').onclick = () => dlg.close();
+    dlg.querySelector('[data-close]').onclick = () => rvClose(dlg);
     jd.addEventListener('input', () => schedule());
     for (const f of [to, title, loc]) f.addEventListener('input', () => { edited.add(f); schedule(); });
     create.onclick = () => submit();
@@ -220,6 +258,7 @@ const Paste = (() => {
   }
 
   document.addEventListener('paste', (e) => {
+    if (document.body.dataset.page === 'start') return;   // stopped: no dashboard to paste into
     if (typingIn(e.target) || document.querySelector('dialog[open]')) return;
     const text = e.clipboardData?.getData('text/plain') ?? '';
     if (text.trim().length < 80) return;   // a word or a link, not a job description
@@ -237,17 +276,18 @@ const Palette = (() => {
   const flag = (k) => document.body.dataset[k] === '1';
   const go = (href) => () => { location.href = href; };
   const commands = () => [
-    ['New email from a job description', 'n', () => { dlg.close(); Paste.open(); }],
+    ['New email from a job description', 'n', () => { dlg.close(); Paste.open(); }],   // straight from one sheet to the other
     ['Queue', 'g q', go('/')], ['Sent', 'g s', go('/sent')], ['Settings', 'g ,', go('/settings')],
     ['Log', '', go('/logs')], ['Postings read from nvoids', '', go('/scraped')], ['Sent_History.md', '', go('/history')],
-    ['Scan nvoids now', '', () => { dlg.close(); pollNow(document.querySelector('[data-scan]') || document.createElement('button')); }],
+    ['Scan nvoids now', '', () => { rvClose(dlg); pollNow(document.querySelector('[data-scan]') || document.createElement('button')); }],
+    [flag('sendPaused') && flag('watcherPaused') ? 'Start Runner' : 'Stop Runner', '', () => simple('/api/runner', { on: flag('sendPaused') && flag('watcherPaused') })],
     [flag('sendPaused') ? 'Resume sending' : 'Pause sending', '', () => simple('/api/pause-sending', { on: !flag('sendPaused') })],
     [flag('dryRun') ? 'Turn dry run off (really send)' : 'Turn dry run on (send nothing)', '', () => simple('/api/dry-run', { on: !flag('dryRun') })],
     [flag('watcherPaused') ? 'Resume the nvoids watcher' : 'Pause the nvoids watcher', '', () => simple('/api/pause-watcher', { on: !flag('watcherPaused') })],
     ['Rescue missed postings…', '', go('/settings#watcher')],
-    ['Send a test email to yourself…', '', () => { dlg.close(); testSend(document.createElement('button')); }],
-    ['Sync resumes (re-read them and re-match everything in Ready)', '', () => { dlg.close(); syncResumes(document.querySelector('[data-sync]') || document.createElement('button')); }],
-    ['Switch Light / Dunes', '', () => { window.rvFlipTheme?.(); dlg.close(); }],
+    ['Send a test email to yourself…', '', () => { rvClose(dlg); testSend(document.createElement('button')); }],
+    ['Sync resumes (re-read them and re-match everything in Ready)', '', () => { rvClose(dlg); syncResumes(document.querySelector('[data-sync]') || document.createElement('button')); }],
+    ['Switch Light / Dark', '', () => { rvClose(dlg); window.rvFlipTheme?.(); }],
     ['Boards', 'g b', go('/boards')],
     ['Export sent emails (CSV)', '', go('/export/applications.csv')], ['Export postings (CSV)', '', go('/export/jobs.csv')], ['Export log (CSV)', '', go('/export/events.csv')],
   ];
@@ -255,7 +295,8 @@ const Palette = (() => {
   function build() {
     dlg = document.createElement('dialog');
     dlg.className = 'palette';
-    dlg.innerHTML = '<input type="text" placeholder="Search emails, recruiters, phones, jobs… or type a command" aria-label="Command or search" autocomplete="off"><ul role="listbox"></ul>';
+    dlg.setAttribute('aria-label', 'Search and commands');
+    dlg.innerHTML = '<input type="text" role="combobox" aria-expanded="true" aria-controls="pal-list" aria-autocomplete="list" placeholder="Search emails, recruiters, phones, jobs… or type a command" aria-label="Command or search" autocomplete="off"><ul role="listbox" id="pal-list" aria-label="Commands"></ul>';
     document.body.append(dlg);
     input = dlg.querySelector('input'); list = dlg.querySelector('ul');
     input.addEventListener('input', render);
@@ -273,14 +314,21 @@ const Palette = (() => {
     active = 0;
     list.innerHTML = '';
     items.forEach(([label, key], i) => {
-      const li = document.createElement('li'); li.dataset.i = i; li.setAttribute('role', 'option');
+      const li = document.createElement('li'); li.dataset.i = i; li.id = `pal-${i}`; li.setAttribute('role', 'option');
       li.append(label);
       if (key) { const s = document.createElement('span'); s.className = 'sub'; s.textContent = key; li.append(s); }
       list.append(li);
     });
     paint();
   }
-  function paint() { list.querySelectorAll('li').forEach((li, i) => { li.classList.toggle('active', i === active); if (i === active) li.scrollIntoView({ block: 'nearest' }); }); }
+  function paint() {
+    list.querySelectorAll('li').forEach((li, i) => {
+      const on = i === active;
+      li.classList.toggle('active', on); li.setAttribute('aria-selected', String(on));
+      if (on) li.scrollIntoView({ block: 'nearest' });
+    });
+    if (items.length) input.setAttribute('aria-activedescendant', `pal-${active}`); else input.removeAttribute('aria-activedescendant');
+  }
   function open(q = '') {
     if (!dlg) build();
     input.value = q; active = 0; render();
@@ -290,8 +338,9 @@ const Palette = (() => {
 })();
 
 document.addEventListener('keydown', (e) => {
+  if (document.body.dataset.page === 'start') return;
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); Palette.open(); return; }
-  if (e.key === 'n' && !e.metaKey && !e.ctrlKey && !e.altKey && !typingIn(e.target) && !document.querySelector('dialog[open]')) { e.preventDefault(); Paste.open(); }
+  if (e.key === 'n' && rvKeys() && !e.metaKey && !e.ctrlKey && !e.altKey && !typingIn(e.target) && !document.querySelector('dialog[open]')) { e.preventDefault(); Paste.open(); }
 });
 document.addEventListener('click', (e) => {
   const t = e.target instanceof Element ? e.target.closest('[data-palette], [data-paste]') : null;
@@ -303,6 +352,7 @@ document.addEventListener('click', (e) => {
 // browser's own behaviour. If the server can't open Firefox, say why and open it here instead.
 function openBoard(e, i) {
   if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return true;
+  if (!/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) return true;   // away from the Mac: open it right here
   const href = e.currentTarget.href;
   post('/api/open-board', { i }).then(j => { if (!j.ok) { rvAlert(j.error || 'Could not open Firefox'); window.open(href, '_blank', 'noopener'); } })
     .catch(() => window.open(href, '_blank', 'noopener'));
@@ -373,21 +423,6 @@ narrowScreen.addEventListener('change', () => { if (!narrowScreen.matches) docum
   }, true);
 })();
 
-// The top bar is translucent and content scrolls under it. It shows an edge only once something is underneath.
-// The page scrolls inside <main>, which the browser doesn't remember, so reload and Back would otherwise land at
-// the top: the position is kept per address for this tab and put back before the first paint.
-(() => {
-  const m = document.querySelector('main'); if (!m) return;
-  const key = `rv-scroll:${location.pathname}${location.search}`;
-  const nav = performance.getEntriesByType('navigation')[0]?.type;
-  if (nav === 'reload' || nav === 'back_forward') {
-    try { const y = Number(sessionStorage.getItem(key)); if (y) m.scrollTop = y; } catch { /* storage blocked */ }
-  }
-  addEventListener('pagehide', () => { try { sessionStorage.setItem(key, String(Math.round(m.scrollTop))); } catch { /* storage blocked */ } });
-  const f = () => document.body.classList.toggle('scrolled', m.scrollTop > 2);
-  m.addEventListener('scroll', f, { passive: true }); f();
-})();
-
 // ── Motion ──────────────────────────────────────────────────────────────────
 // One set of springs for the whole app. The curves live in runner.css (--spring, --spring-snappy, --spring-quick and
 // their settle times) and are read from there, so CSS transitions and these script animations move alike. Everything
@@ -402,13 +437,13 @@ const Motion = (() => {
     return { easing: css.getPropertyValue(e).trim() || 'ease-out', duration: (parseFloat(css.getPropertyValue(d)) || 0.4) * 1000 };
   };
   const off = () => reduce.matches;
-  const main = () => document.querySelector('main');
+  const page = () => document.scrollingElement;
 
   // Text boxes grow with their text (CSS field-sizing isn't in every browser, so this does it for all of them).
   // The paste sheet's box is fixed-height and scrolls; boxes inside a closed fold are sized when it opens.
   function fit(t) {
     if (!(t instanceof HTMLTextAreaElement) || !t.isConnected || t.closest('.sheet') || !t.offsetParent) return;
-    const m = main(), y = m?.scrollTop;
+    const m = page(), y = m?.scrollTop;
     t.style.height = 'auto';
     t.style.height = `${t.scrollHeight + t.offsetHeight - t.clientHeight}px`;
     if (m && m.scrollTop !== y) m.scrollTop = y;   // shrinking to auto for a moment must not move the page
@@ -483,3 +518,24 @@ document.addEventListener('click', (e) => {
     if (from.origin === location.origin && from.pathname + from.search === to.pathname + to.search && history.length > 1) { e.preventDefault(); history.back(); }
   } catch { /* no referrer: follow the link */ }
 });
+
+// New-job notifications (Settings → Notify me about new jobs): once a minute, while a Runner page is open but not in
+// front, new drafts since the last one shown get one notification. Clicking it opens the Queue.
+function rvNotifyOn() { try { return localStorage.getItem('rv-notify') === '1' && 'Notification' in window && Notification.permission === 'granted'; } catch { return false; } }
+async function rvNotifyBaseline() {
+  try { const r = await (await fetch('/api/fresh?after=0')).json(); localStorage.setItem('rv-notify-after', String(Math.max(0, ...(r.items || []).map(x => x.id)))); } catch { /* try next time */ }
+}
+setInterval(async () => {
+  if (!rvNotifyOn() || !document.hidden || document.body.dataset.page === 'start') return;
+  let after; try { after = Number(localStorage.getItem('rv-notify-after')); } catch { return; }
+  if (!after) return rvNotifyBaseline();
+  try {
+    const r = await (await fetch(`/api/fresh?after=${after}`)).json();
+    if (!r.ok || !r.items.length) return;
+    localStorage.setItem('rv-notify-after', String(Math.max(after, ...r.items.map(x => x.id))));
+    const first = r.items[r.items.length - 1];
+    const n = new Notification(r.items.length === 1 ? 'New job ready' : `${r.items.length} new jobs ready`, { body: first.title + (r.items.length > 1 ? ` and ${r.items.length - 1} more` : ''), tag: 'runner-new', icon: '/static/icon-192.png' });
+    n.onclick = () => { window.focus(); location.href = `/?open=${first.id}`; };
+  } catch { /* offline or restarting: next minute */ }
+}, 60_000);
+

@@ -4,7 +4,6 @@
 //   vendor_locks      permanent "this vendor only ever gets resume N" rules
 //   vendor_blacklist  vendors never to email: a domain, an address or a company name
 //   vendor_status     where you stand with each recruiter (you set it; the bot can't read your inbox)
-//   autoreplies       every after-hours reply decision
 //   audit             who/when for every lock change and hold decision
 //   events            the full automation log (polls, errors, matches, sends)
 //   state             small key/value store (last seen nvoids id, pause switches, pacing clock)
@@ -122,21 +121,7 @@ CREATE TABLE IF NOT EXISTS vendor_status (
   updated_at  TEXT NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS autoreplies (
-  id               INTEGER PRIMARY KEY AUTOINCREMENT,
-  msg_key          TEXT NOT NULL UNIQUE,          -- Gmail's message id (X-GM-MSGID) of the email that came in
-  sender           TEXT NOT NULL,                 -- lowercase address the reply goes (or would have gone) to
-  sender_name      TEXT,
-  subject          TEXT,
-  received_at      TEXT,                          -- local time
-  window_start     TEXT NOT NULL,                 -- local time the evening's window opened
-  status           TEXT NOT NULL,                 -- sent | skipped | dry_run | failed
-  reason           TEXT,
-  replied_at       TEXT,
-  reply_message_id TEXT
-);
-CREATE INDEX IF NOT EXISTS idx_autoreplies_sender ON autoreplies(sender, window_start, status);
-DROP INDEX IF EXISTS idx_autoreplies_id;          -- duplicated the primary key
+DROP TABLE IF EXISTS autoreplies;               -- after-hours replies were removed (Dec 2026)
 
 CREATE TABLE IF NOT EXISTS audit (
   id      INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -163,6 +148,7 @@ CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT);
 const hasColumn = (table, col) => db.prepare(`PRAGMA table_info(${table})`).all().some(r => r.name === col);
 // recruiter_phone: from the posting's signature. NULL = not read yet (filled at startup), '' = the posting has none.
 if (!hasColumn('jobs', 'recruiter_phone')) db.exec(`ALTER TABLE jobs ADD COLUMN recruiter_phone TEXT`);
+if (!hasColumn('applications', 'delivered_as')) db.exec(`ALTER TABLE applications ADD COLUMN delivered_as TEXT`);   // 'draft' when saved to Drafts instead of sent
 db.exec(`CREATE INDEX IF NOT EXISTS idx_jobs_phone ON jobs(recruiter_phone, recruiter_email, id) WHERE recruiter_phone != ''`);
 
 const p = (n) => String(n).padStart(2, '0');
@@ -189,6 +175,15 @@ export const setState = (key, value) =>
 // Dry run: everything runs except the actual send. DRY_RUN in .env is the starting value; the switch in the
 // dashboard overrides it from then on (stored in state, so it survives restarts).
 export const isDryRun = () => { const v = getState('dry_run'); return v === null ? config.dryRun : v === '1'; };
+// Drafts mode: approved emails go to your mailbox's Drafts instead of out. DELIVERY_MODE in .env is the starting
+// value; the switch in Settings overrides it from then on.
+export const deliveryMode = () => getState('delivery_mode') ?? config.deliveryMode;
+export function setDeliveryMode(mode) {
+  const m = mode === 'drafts' ? 'drafts' : 'send';
+  setState('delivery_mode', m);
+  logEvent('info', 'delivery_mode', null, m === 'drafts' ? 'Drafts mode on: approved emails are saved to Drafts, not sent' : 'Drafts mode off: approved emails are sent');
+}
+
 export function setDryRun(on) {
   setState('dry_run', on ? '1' : '0');
   logEvent('info', on ? 'dry_run_on' : 'dry_run_off', null, on ? 'Dry run turned on: nothing will be sent' : 'Dry run turned off: emails really go out');

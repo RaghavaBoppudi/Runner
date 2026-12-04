@@ -2,6 +2,7 @@
 import { existsSync, mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { mailServers } from './mailproviders.js';
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -11,22 +12,18 @@ if (existsSync(envPath)) process.loadEnvFile(envPath);
 const num = (v, d) => (v === undefined || v === '' || Number.isNaN(Number(v)) ? d : Number(v));
 const bool = (v, d) => (v === undefined || v === '' ? d : /^(1|true|yes|on)$/i.test(v));
 
-function dayset(v) {
-  const days = new Set();
-  for (const part of String(v).split(',')) {
-    const m = /^\s*([0-6])\s*(?:-\s*([0-6]))?\s*$/.exec(part);
-    if (m) for (let d = Number(m[1]); d <= Number(m[2] ?? m[1]); d++) days.add(d);
-  }
-  return days.size ? days : new Set([1, 2, 3, 4, 5]);
-}
-
 export const config = {
-  gmailUser:        process.env.GMAIL_USER ?? '',
-  gmailAppPassword: (process.env.GMAIL_APP_PASSWORD ?? '').replace(/\s+/g, ''),
+  // Your mailbox. MAIL_USER / MAIL_APP_PASSWORD (any provider); GMAIL_USER / GMAIL_APP_PASSWORD still work.
+  gmailUser:        process.env.MAIL_USER || process.env.GMAIL_USER || '',
+  gmailAppPassword: (process.env.MAIL_APP_PASSWORD || process.env.GMAIL_APP_PASSWORD || '').replace(/\s+/g, ''),
+  mail:             mailServers(process.env),   // { id, name, smtp: {host, port, secure}, imap: {host, port} }
+  // send: emails go out. drafts: they're saved to your mailbox's Drafts for you to send yourself. The switch in
+  // Settings overrides this once used.
   senderName:       process.env.SENDER_NAME ?? '',
   senderSignature:  process.env.SENDER_SIGNATURE ?? '',
   senderPhone:      process.env.SENDER_PHONE ?? '',
-  senderEmail:      process.env.SENDER_EMAIL ?? process.env.GMAIL_USER ?? '',
+  senderEmail:      process.env.SENDER_EMAIL || process.env.MAIL_USER || process.env.GMAIL_USER || '',
+  deliveryMode:     /^drafts?$/i.test(process.env.DELIVERY_MODE ?? '') ? 'drafts' : 'send',
   senderYears:      process.env.SENDER_YEARS ?? '10+',
   // CC'd on every recruiter email (comma-separated). Not on "Test email to me".
   ccEmails:         (process.env.CC_EMAILS ?? '').split(',').map(s => s.trim()).filter(Boolean),
@@ -72,18 +69,13 @@ export const config = {
   companyConflictDays:    num(process.env.COMPANY_CONFLICT_DAYS, 30),
   recruiterCooldownDays:  num(process.env.RECRUITER_COOLDOWN_DAYS, 3),
 
-  // After-hours acknowledgement replies (src/autoreply.js): weekdays from START_HOUR on this Mac's clock until the
-  // next END_HOUR in END_TZ. Days: 0 = Sunday … 6 = Saturday, as a comma list or ranges ("1-5").
-  autoreplyStartHour:   num(process.env.AUTOREPLY_START_HOUR, 19),
-  autoreplyEndHour:     num(process.env.AUTOREPLY_END_HOUR, 9),
-  autoreplyEndTz:       process.env.AUTOREPLY_END_TZ || 'America/New_York',
-  autoreplyDays:        dayset(process.env.AUTOREPLY_DAYS || '1-5'),
-  autoreplyPollSeconds: Math.max(60, num(process.env.AUTOREPLY_POLL_SECONDS, 120)),
-  autoreplyMaxPerWindow: num(process.env.AUTOREPLY_MAX_PER_EVENING, 100),
-  autoreplyDryRun:      bool(process.env.AUTOREPLY_DRY_RUN, false),   // log the replies it would send, send none (DRY_RUN does this too)
-  autoreplyPrimaryOnly: bool(process.env.AUTOREPLY_PRIMARY_ONLY, true),   // only Gmail's Primary tab, not Promotions/Social/Updates
-
   port: num(process.env.PORT, 7892),
+
+  // Remote access through Cloudflare Tunnel + Access (src/access.js). Empty PUBLIC_HOST = this Mac only.
+  publicHost:    (process.env.PUBLIC_HOST ?? '').trim().toLowerCase(),
+  cfAccessTeam:  (process.env.CF_ACCESS_TEAM ?? '').trim().toLowerCase(),
+  cfAccessAud:   (process.env.CF_ACCESS_AUD ?? '').trim().toLowerCase(),
+  allowedEmails: (process.env.ALLOWED_EMAILS ?? '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean),
 
   dataDir: process.env.DATA_DIR || join(ROOT, 'data'),
   baseUrl: 'https://nvoids.com',

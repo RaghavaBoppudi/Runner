@@ -10,7 +10,7 @@
 import { readdirSync, statSync, existsSync, readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs';
 import { basename, extname, join, resolve as resolvePath } from 'node:path';
 import { createHash } from 'node:crypto';
-import mammoth from 'mammoth';
+import { resumeText } from './resumetext.js';
 import { config, ROOT } from './config.js';
 import { logEvent } from './db.js';
 import { jdWeights, extraSkillWeights, altGroups, matchOne, countTerms, countLiteralTerm, cleanJd, display, EMAIL_OMIT } from './matcher.js';
@@ -22,13 +22,21 @@ const inFlight = new Map(); // path → shared promise, so concurrent jobs load 
 const RESUME_CACHE_VERSION = 1;
 const RESUME_CACHE_DIR = join(config.dataDir, 'resume-cache');
 
+// Every .docx or .pdf directly in RESUMES_DIR is one resume, named by its filename. A .docx and .pdf with the same name
+// are one resume: the .docx is used.
 export function listResumeFiles() {
   if (!existsSync(config.resumesDir)) return [];
-  return readdirSync(config.resumesDir, { withFileTypes: true })
-    .filter(d => d.isFile() && !d.name.startsWith('~$') && extname(d.name).toLowerCase() === '.docx')
-    .map(d => { const name = basename(d.name, extname(d.name)); return { folder: name, name, path: join(config.resumesDir, d.name) }; })
-    .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
+  const byName = new Map();
+  for (const d of readdirSync(config.resumesDir, { withFileTypes: true })) {
+    const ext = extname(d.name).toLowerCase();
+    if (!d.isFile() || d.name.startsWith('~$') || (ext !== '.docx' && ext !== '.pdf')) continue;
+    const name = basename(d.name, extname(d.name));
+    if (byName.has(name) && ext === '.pdf') continue;
+    byName.set(name, { folder: name, name, path: join(config.resumesDir, d.name) });
+  }
+  return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
 }
+
 
 
 
@@ -74,7 +82,7 @@ async function loadResumeData(info, stat) {
     logEvent('warn', 'resume_cache_read_failed', null, `Could not reuse saved data for ${info.name ?? folder}; rebuilding it: ${e.message}`, { path: cachedPath });
   }
 
-  const { value } = await mammoth.extractRawText({ path });
+  const value = await resumeText(path);
   const text = value.replace(/\r/g, '').replace(/\n{3,}/g, '\n\n').trim();
   const chunks = chunk(text);
   const vecs = await embed(chunks);
@@ -229,14 +237,16 @@ const CORE_SKILLS = ['Java', 'Spring Boot', 'Microservices', 'REST APIs', 'SQL']
 // ── Match ─────────────────────────────────────────────────────────────────────
 
 // resume-lanes.json: your default folder, the margin to beat it, and title words per folder. Re-read
-// whenever it changes, so edits apply without a restart.
+// whenever it changes, so edits apply without a restart. It's your own (gitignored); without one, the neutral
+// resume-lanes.example.json that ships with Runner is used.
 let lanesCache = { mtimeMs: -1, value: null };
+export const lanesPath = () => { const own = join(ROOT, 'resume-lanes.json'); return existsSync(own) ? own : join(ROOT, 'resume-lanes.example.json'); };
 function lanes() {
-  const path = join(ROOT, 'resume-lanes.json');
+  const path = lanesPath();
   const fallback = { default: '', margin: 8, tie_gap: 3, lanes: {} };
   try {
     const { mtimeMs } = statSync(path);
-    if (mtimeMs !== lanesCache.mtimeMs) lanesCache = { mtimeMs, value: { ...fallback, ...JSON.parse(readFileSync(path, 'utf8')) } };
+    if (mtimeMs !== lanesCache.mtimeMs || path !== lanesCache.path) lanesCache = { mtimeMs, path, value: { ...fallback, ...JSON.parse(readFileSync(path, 'utf8')) } };
     return lanesCache.value;
   } catch { return fallback; }
 }
@@ -391,3 +401,20 @@ function damage({ base, folder, lane, jobFams, jdClusters, resumeTerms, resumeTe
 
 // The job family for a title, using resume-lanes.json (for neutral fallbacks elsewhere).
 export const familyForTitle = (title) => jobFamilies(title, lanes())[0] ?? '';
+
+// Settings → Which resume for which jobs: the title words for each resume (its lane), and saving them. Saving writes
+// your own resume-lanes.json (starting from the example the first time); everything else in it is kept as it is.
+export const laneFor = (id) => lanes().lanes?.[id] ?? [];
+export function saveLane(id, raw) {
+  const key = String(id ?? '').trim();
+  if (!key || !listResumeFiles().some(r => r.folder === key)) throw new Error('No resume by that name');
+  const phrases = [...new Set(String(raw ?? '').split(/[,\n]/).map(p => p.trim().toLowerCase()).filter(Boolean))].slice(0, 40);
+  if (phrases.some(p => p.length > 60)) throw new Error('Keep each phrase short, like “ml engineer”');
+  const own = join(ROOT, 'resume-lanes.json');
+  const cfg = JSON.parse(readFileSync(lanesPath(), 'utf8'));
+  cfg.lanes = { ...(cfg.lanes ?? {}) };
+  if (phrases.length) cfg.lanes[key] = phrases; else delete cfg.lanes[key];
+  writeFileSync(own, `${JSON.stringify(cfg, null, 2)}\n`);
+  logEvent('info', 'lanes_saved', null, `Title words for ${key}: ${phrases.join(', ') || '(none)'}`);
+  return { phrases };
+}

@@ -8,7 +8,7 @@
 // after a held or failed email, and none before the first send after idle.
 import { existsSync } from 'node:fs';
 import { config, dailyCap } from './config.js';
-import { db, now, logEvent, audit, getState, setState, setJobStatus, getApp, getJob, updateApp, isDryRun } from './db.js';
+import { db, now, logEvent, audit, getState, setState, setJobStatus, getApp, getJob, updateApp, isDryRun, today, deliveryMode } from './db.js';
 import { resolveForSend, sentTodayCount, dailyCapSentTodayCount } from './rules.js';
 import { buildDraft, deliver, appendHistory, assertNoJobDetails, snapshotResume } from './email.js';
 
@@ -22,7 +22,24 @@ export function isPriority(job) {
 const sendingPaused = () => getState('send_paused', '0') === '1';
 export function setSendingPaused(on) {
   setState('send_paused', on ? '1' : '0');
+  if (!on) setState('runner_started_day', today());
   logEvent('info', on ? 'sending_paused' : 'sending_resumed', null, on ? 'Sending paused by you' : 'Sending resumed');
+}
+
+// Start / Stop in the top bar: the nvoids watcher and sending together. Started today = still running after a restart
+// (an update, a crash); a new day always begins stopped, so nothing is read or sent until you press Start.
+export const runnerRunning = () => getState('watcher_paused', '0') !== '1' && !sendingPaused();
+export function setRunner(on) {
+  setState('watcher_paused', on ? '0' : '1');
+  setState('send_paused', on ? '0' : '1');
+  if (on) setState('runner_started_day', today());
+  logEvent('info', on ? 'runner_started' : 'runner_stopped', null, on ? 'Runner started' : 'Runner stopped');
+}
+export function stopIfNewDay() {
+  const anyOn = getState('watcher_paused', '0') !== '1' || !sendingPaused();
+  if (!anyOn || getState('runner_started_day', '') === today()) return;
+  setState('watcher_paused', '1'); setState('send_paused', '1');
+  logEvent('info', 'runner_stopped', null, 'New day: Runner starts stopped. Press Start when you\'re ready.');
 }
 
 // Approved emails that didn't go out on the day you approved them (daily cap, bot off) are old postings by
@@ -136,11 +153,13 @@ async function sendNext() {
   try {
     // Attach the saved copy, so what the Sent view opens later is byte-for-byte what the recruiter got.
     const sentResume = existsSync(a.resume_path) ? snapshotResume(a.resume_path) : a.resume_path;
-    const { messageId, cc } = await deliver({ to: a.to_email, subject: a.subject, body: a.body, resumePath: sentResume, cc: a.cc_emails === null ? undefined : a.cc_emails.split(',').filter(Boolean) });
+    const asDraft = deliveryMode() === 'drafts';
+    const { messageId, cc } = await deliver({ to: a.to_email, subject: a.subject, body: a.body, resumePath: sentResume, cc: a.cc_emails === null ? undefined : a.cc_emails.split(',').filter(Boolean), asDraft });
     const t = now();
-    updateApp(a.id, { status: 'sent', sent_at: t, message_id: messageId, sent_cc: cc.join(','), sent_resume: sentResume, error: null, hold_kind: null, hold_reason: null });
+    // A draft counts like a send (caps, repeat checks, Sent): you're expected to send it from your mailbox.
+    updateApp(a.id, { status: 'sent', sent_at: t, message_id: messageId, sent_cc: cc.join(','), sent_resume: sentResume, error: null, hold_kind: null, hold_reason: null, delivered_as: asDraft ? 'draft' : 'send' });
     setJobStatus(a.job_id, 'sent', `resume folder ${a.resume_folder}`);
-    logEvent('info', 'sent', a.job_id, `Sent to ${a.to_email} with resume folder ${a.resume_folder}${next.priority ? ' (priority)' : ''}`, { messageId });
+    logEvent('info', 'sent', a.job_id, `${asDraft ? 'Saved to Drafts' : 'Sent'}: ${a.to_email} with resume folder ${a.resume_folder}${next.priority ? ' (priority)' : ''}`, { messageId });
     try { appendHistory(getApp(a.id), job); }
     catch (e) { logEvent('error', 'history_failed', a.job_id, `Sent, but could not write Sent_History.md: ${e.message}`); }
 
@@ -168,5 +187,10 @@ export function startMailer() {
   };
   const timer = setInterval(tick, 2_000);
   logEvent('info', 'mailer', null, `Mailer started${isDryRun() ? ' in DRY RUN mode (nothing will be sent)' : ''}${sendingPaused() ? ' — sending is PAUSED' : ''}`);
-  return () => clearInterval(timer);
+  // Stopping waits for a send in progress (up to a minute), so a restart never cuts one off halfway.
+  return () => {
+    clearInterval(timer);
+    const t0 = Date.now();
+    return new Promise(done => { const wait = () => (!busy || Date.now() - t0 > 60_000 ? done() : setTimeout(wait, 200)); wait(); });
+  };
 }

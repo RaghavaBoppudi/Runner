@@ -4,6 +4,8 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { createHash } from 'node:crypto';
 import { basename, join } from 'node:path';
 import nodemailer from 'nodemailer';
+import MailComposer from 'nodemailer/lib/mail-composer';
+import { ImapFlow } from 'imapflow';
 import { config, emailConfigured, ROOT } from './config.js';
 import { now, getState, setState, logEvent } from './db.js';
 import { familyForTitle } from './resumes.js';
@@ -11,8 +13,11 @@ import { blockedAddress } from './filters.js';
 
 export const HISTORY_PATH = join(config.dataDir, 'Sent_History.md');
 
+// Your own wording lives in templates/email.txt (gitignored: it carries your name and details). Without one, the
+// generic templates/email.example.txt is used; copy it to email.txt to make it yours.
 function loadTemplate() {
-  const raw = readFileSync(join(ROOT, 'templates', 'email.txt'), 'utf8').replace(/\r/g, '');
+  const own = join(ROOT, 'templates', 'email.txt');
+  const raw = readFileSync(existsSync(own) ? own : join(ROOT, 'templates', 'email.example.txt'), 'utf8').replace(/\r/g, '');
   const [head, ...rest] = raw.split('\n---\n');
   const subject = /^Subject:\s*(.*)$/m.exec(head)?.[1] ?? '{title}';
   return { subject, body: rest.join('\n---\n') };
@@ -425,17 +430,30 @@ export function assertNoJobDetails(job, subject, body) {
 
 let transporter = null;
 export function getTransport() {
-  transporter ??= nodemailer.createTransport({
-    service: 'gmail',
-    auth: { user: config.gmailUser, pass: config.gmailAppPassword },
-  });
+  const { smtp } = config.mail;
+  transporter ??= nodemailer.createTransport({ host: smtp.host, port: smtp.port, secure: smtp.secure, auth: { user: config.gmailUser, pass: config.gmailAppPassword } });
   return transporter;
 }
 
 export async function verifyEmail() {
-  if (!emailConfigured()) return { ok: false, error: 'GMAIL_USER / GMAIL_APP_PASSWORD not set in .env' };
+  if (!emailConfigured()) return { ok: false, error: 'MAIL_USER / MAIL_APP_PASSWORD not set in .env' };
   try { await getTransport().verify(); return { ok: true }; }
   catch (e) { return { ok: false, error: e.message }; }
+}
+
+// Drafts mode: the same message, built exactly as it would be sent, saved to the mailbox's Drafts folder over IMAP
+// for you to read and send yourself. Finds Drafts by its standard flag, so it works in any language and provider.
+async function saveDraft(message) {
+  const raw = await new MailComposer(message).compile().build();
+  const client = new ImapFlow({ host: config.mail.imap.host, port: config.mail.imap.port, secure: true, auth: { user: config.gmailUser, pass: config.gmailAppPassword }, logger: false });
+  await client.connect();
+  try {
+    const boxes = await client.list();
+    const drafts = boxes.find(b => b.specialUse === '\\Drafts') ?? boxes.find(b => /^(\[gmail\]\/)?drafts$/i.test(b.path));
+    if (!drafts) throw new Error('Could not find your Drafts folder');
+    const r = await client.append(drafts.path, raw, ['\\Draft', '\\Seen']);
+    return { messageId: message.messageId ?? null, uid: r?.uid ?? null };
+  } finally { await client.logout().catch(() => {}); }
 }
 
 // Everyone CC'd on a recruiter email, minus the recipient themself.
@@ -468,10 +486,10 @@ export function ccFor(to) {
   return getCcEmails().filter(c => c.toLowerCase() !== String(to).trim().toLowerCase());
 }
 
-// The single place an email leaves the machine. Returns the Gmail message id.
+// The single place an email leaves the machine (or, in Drafts mode, lands in your Drafts). Returns the message id.
 // `cc` defaults to CC_EMAILS; the test email passes [] so it only goes to you.
-export async function deliver({ to, subject, body, resumePath, cc = ccFor(to) }) {
-  if (!emailConfigured()) throw new Error('Gmail is not configured — set GMAIL_USER and GMAIL_APP_PASSWORD in .env');
+export async function deliver({ to, subject, body, resumePath, cc = ccFor(to), asDraft = false }) {
+  if (!emailConfigured()) throw new Error('Email is not set up: open /setup, or set MAIL_USER and MAIL_APP_PASSWORD in .env');
   // Last line of defence for the Blocked list (Vendors tab): every email goes through here, so nothing — a held
   // email's Send Anyway, an edited To, a test, a path added later — can reach a blocked address.
   const blockedTo = blockedAddress(to);
@@ -480,7 +498,7 @@ export async function deliver({ to, subject, body, resumePath, cc = ccFor(to) })
   if (droppedCc.length) { cc = cc.filter(c => !blockedAddress(c)); logEvent('warn', 'blocked_cc', null, `Left blocked address(es) out of CC: ${droppedCc.join(', ')}`); }
   if (!existsSync(resumePath)) throw new Error(`Resume file is missing: ${resumePath}`);
   assertNoSourceMention(subject, body);
-  const info = await getTransport().sendMail({
+  const message = {
     from: config.senderName ? `"${config.senderName}" <${config.gmailUser}>` : config.gmailUser,
     to,
     ...(cc.length ? { cc } : {}),
@@ -488,8 +506,14 @@ export async function deliver({ to, subject, body, resumePath, cc = ccFor(to) })
     text: plainText(body),
     html: toHtml(body),
     attachments: [{ filename: basename(resumePath), path: resumePath }],
-  });
-  return { messageId: info.messageId ?? null, cc };
+  };
+  if (asDraft) {
+    message.messageId = `<runner.${Date.now()}.${Math.random().toString(36).slice(2)}@${String(config.gmailUser).split('@')[1] || 'localhost'}>`;
+    const { messageId } = await saveDraft(message);
+    return { messageId, cc, draft: true };
+  }
+  const info = await getTransport().sendMail(message);
+  return { messageId: info.messageId ?? null, cc, draft: false };
 }
 
 // The body as the recruiter saw it, for the dashboard: same text and bold as the HTML part, without its inline colours.

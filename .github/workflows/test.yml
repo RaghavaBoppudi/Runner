@@ -1,0 +1,23 @@
+name: Tests
+on:
+  push:
+  pull_request:
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      # --ignore-scripts: the tests don't load the on-device AI model, so its native download isn't needed.
+      - run: npm ci --ignore-scripts
+      - run: npm test
+      - name: Every source file parses
+        run: for f in src/*.js public/*.js; do node --check "$f"; done
+      - name: Install scripts parse
+        run: bash -n tools/runner-service.sh && bash -n install.sh

@@ -1,7 +1,7 @@
-// Appearance: Light or Dunes, picked with the switch in Settings (or ⌘K).
+// Appearance: Light or Dark, picked with the switch in Settings (or ⌘K).
 //
-// Light is a plain light-gray page with black text. Dunes is the desert-at-night wallpaper with white text on
-// frosted glass. Nothing follows the Mac's appearance or the time of day: the choice stays until you change it.
+// Light is the desert by day with dark text on frosted glass; Dark ("dunes" in code and storage) is the desert at
+// night with white text. Nothing follows the Mac's appearance or the time of day: the choice stays until you change it.
 // It's stored in localStorage under "rv-theme": "light" means Light; anything else (nothing, an older "dark" or
 // "system", or storage blocked) means Dunes, the default.
 //
@@ -24,7 +24,7 @@
     const m = mode();
     root.dataset.themeMode = m;
     if (m === 'dunes') root.dataset.theme = 'dunes'; else delete root.dataset.theme;
-    for (const meta of document.querySelectorAll('meta[name="theme-color"]')) meta.content = m === 'dunes' ? '#05080f' : '#f5f5f7';
+    for (const meta of document.querySelectorAll('meta[name="theme-color"]')) meta.content = m === 'dunes' ? '#05080f' : '#99afcb';
     for (const b of document.querySelectorAll('[data-theme-set]')) {
       const on = b.dataset.themeSet === m;
       b.setAttribute('aria-checked', String(on));

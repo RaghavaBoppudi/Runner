@@ -3,3 +3,7 @@ data/
 node_modules/
 .DS_Store
 _to_delete/
+.tunnel-token
+train data/
+templates/email.txt
+resume-lanes.json

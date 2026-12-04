@@ -13,27 +13,38 @@
 
 :root {
   color-scheme: light;
-  --paper: #f5f5f7;
-  --card: #ffffff;
-  --fill: rgb(0 0 0 / .045);
-  --fill-2: rgb(0 0 0 / .08);
+  --paper: #f5f5f7;                       /* solid stand-in: text on dark chips, reduced-transparency fallbacks */
+  --card: rgb(255 255 255 / .66);
+  --fill: rgb(0 0 0 / .05);
+  --fill-2: rgb(0 0 0 / .09);
   --ink: #1d1d1f;
-  --ink-2: #6e6e73;
-  --ink-3: #8e8e93;
-  --rule: rgb(0 0 0 / .08);
-  --rule-2: rgb(0 0 0 / .14);
+  --ink-2: #3a3a3f;                       /* darker than Apple's usual gray: it sits on glass over a photo, not on white */
+  --ink-3: #55555b;
+  --rule: rgb(0 0 0 / .09);
+  --rule-2: rgb(0 0 0 / .16);
   --accent: #0071e3;
   --accent-hover: #0077ed;
   --on-accent: #ffffff;
-  --accent-text: #0066cc;
+  --accent-text: #0055aa;                 /* small text on glass over the brightest part of the photo: ≥ 4.5:1 */
   --accent-soft: rgb(0 113 227 / .09);
-  --bad: #c62a1f;
+  --bad: #a61d14;
   --bad-soft: rgb(215 0 21 / .065);
-  --warn: #935100;
+  --warn: #7d4500;
   --warn-soft: rgb(255 159 10 / .13);
-  --ok: #1f7a35;
-  --nav-bg: rgb(245 245 247 / .78);
-  --shadow: 0 1px 1px rgb(0 0 0 / .02), 0 4px 18px rgb(0 0 0 / .045);
+  --ok: #146428;
+  --shadow: inset 0 .5px 0 rgb(255 255 255 / .7), inset 0 0 0 .5px rgb(0 0 0 / .06), 0 10px 30px rgb(0 0 0 / .08);
+  /* The wallpaper. Light: the daytime dunes under a white veil, strongest where text sits right on the photo (the deep
+   * sky at the top, the shadowed dunes at the bottom), so dark text stays at 4.5:1 or better there. Dunes (dark):
+   * the night photo, no veil. Both photos are debanded and dithered (tools/deband-wallpaper.py); the ?v= changes
+   * whenever a photo is re-exported, because /static is cached for a week. The CSS veil is an 8-bit gradient of its
+   * own, so Light lays a faint 1-device-pixel grain over it (grain.png, 256 px drawn at 128 px) to dither the veil's
+   * steps the same way in every browser. */
+  --wall-base: #98b0d0;                   /* the veiled sky's average: what shows before the photo decodes, and what text is checked against */
+  --accent-on-wall: #00387a;              /* accent text sitting right on the photo (Back): ≥ 4.5:1 on the veiled sky */
+  --wall-img: url("dunes-day.jpg?v=2");
+  --grain: url("grain.png");
+  --veil: linear-gradient(rgb(255 255 255 / .46), rgb(255 255 255 / .3) 35%, rgb(255 255 255 / .22) 55%, rgb(255 255 255 / .36));
+  --tint: linear-gradient(transparent, transparent);
   --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Helvetica Neue", system-ui, sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, monospace;
   --nav: 52px;
@@ -70,69 +81,79 @@
 [data-theme="dunes"] {
   color-scheme: dark;
   --paper: #070a12;                       /* solid stand-in: text on white chips, reduced-transparency fallbacks */
-  --card: rgb(16 19 28 / .52);
+  --card: rgb(16 19 28 / .62);
   --fill: rgb(255 255 255 / .09);
   --fill-2: rgb(255 255 255 / .15);
   --ink: #ffffff;
   --ink-2: rgb(255 255 255 / .74);
-  --ink-3: rgb(255 255 255 / .56);
+  --ink-3: rgb(255 255 255 / .66);       /* .66 keeps 13 px detail at 4.5:1 on glass over the lit dune crest */
   --rule: rgb(255 255 255 / .12);
   --rule-2: rgb(255 255 255 / .22);
-  --accent: #0a84ff;
-  --accent-hover: #3396ff;
+  --accent: #0071e3;                      /* white on it is 4.7:1 (system blue #0a84ff is 3.6:1 at this text size) */
+  --accent-hover: #0077ed;
   --on-accent: #ffffff;
-  --accent-text: #7dbcff;
+  --accent-text: #a6d2ff;
   --accent-soft: rgb(10 132 255 / .26);
-  --bad: #ff8f86;
+  --bad: #ffb3ad;
   --bad-soft: rgb(255 69 58 / .2);
   --warn: #ffc56b;
   --warn-soft: rgb(255 159 10 / .18);
   --ok: #72e28f;
-  --nav-bg: rgb(7 10 18 / .38);
   --shadow: inset 0 .5px 0 rgb(255 255 255 / .16), inset 0 0 0 .5px rgb(255 255 255 / .09), 0 12px 32px rgb(0 0 0 / .28);
   --glass: rgb(12 15 23 / .48);
   --glass-dense: rgb(20 23 32 / .74);
   --glass-rim: inset 0 .5px 0 rgb(255 255 255 / .18), inset 0 0 0 .5px rgb(255 255 255 / .1);
   --glass-lift: 0 1px 2px rgb(0 0 0 / .3), 0 16px 44px rgb(0 0 0 / .5);
-  --frost: saturate(150%) blur(28px);
+  --wall-base: #05080f;
+  --accent-on-wall: var(--accent-text);
+  --wall-img: url("dunes.jpg?v=2");
+  --veil: linear-gradient(transparent, transparent);
+  --grain: linear-gradient(transparent, transparent);   /* no veil to dither */
 }
-[data-theme="dunes"] body { background: #05080f url("dunes.jpg") center 60% / cover no-repeat; }
-/* Content boxes are frosted with a pre-blurred copy of the wallpaper instead of a live blur. The wallpaper never moves
- * and these boxes never sit over other content, so the result looks the same, but the frost is painted with the box
- * itself: no second blur pass after the page draws (which made the frost land a beat late, most of all in Safari),
- * and nothing to re-blur while scrolling. The copy (--frost-img, ~2 KB, blurred and saturated like --frost) is pinned
- * to the window with the same position and size as the body's wallpaper, so it lines up exactly behind each box.
- * Things that float over content (top bar, drawer, menus, ⌘K, dialogs, the action buttons) keep the live blur,
- * because what's under them changes. */
-[data-theme="dunes"] { --frost-img: url("data:image/jpeg;base64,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"); }
-[data-theme="dunes"] :is(.card, .wk, .settings > section, .resume-doc, .dupwarn, .callout) {
-  --tint: linear-gradient(transparent, transparent);
-  background: var(--tint), linear-gradient(var(--card), var(--card)), var(--frost-img) center 60% / cover no-repeat fixed;
+:root { --frost: saturate(150%) blur(28px); }
+/* The wallpaper is one fixed layer behind everything, so the page can scroll over it (the document scrolls, not a box
+ * inside it). The fade above the Queue's buttons (body::after) is the same layer again, so the two always line up. */
+html { background-color: var(--wall-base); }
+body::before, body:has(.d-actions)::after, .nav::before {
+  content: ''; position: fixed; inset: 0; pointer-events: none;
+  background-color: var(--wall-base);
+  background-image: var(--grain), var(--veil), var(--wall-img); background-position: 0 0, center 60%, center 60%; background-size: 128px, cover, cover; background-repeat: repeat, no-repeat, no-repeat;
+}
+body::before { z-index: -1; }
+/* The page's own scrollbar is hidden, as macOS does by default: a reserved scrollbar strip can't show the fixed
+ * wallpaper (it'd be a flat bar at each edge), and with no scrollbar there's nothing to shift between pages either.
+ * Trackpad, wheel and keys scroll as usual; scrolling areas inside the page keep theirs. */
+html::-webkit-scrollbar { display: none; }
+/* Content boxes are smoked glass: a plain tint over the wallpaper, no blur. The tint is set so secondary text stays at
+ * 4.5:1 or better even over the brightest part of the photo (the lit dune crest by night, the deep sky and shadowed
+ * dunes by day). No blur means nothing to compute: no late frost on load, nothing to redo while scrolling, and no
+ * Safari quirks (it drops backdrop blur on very tall boxes like the Sent list). Things that float over moving content
+ * (top bar, drawer, menus, ⌘K, dialogs, the action buttons) keep the blur, because text passes under them.
+ * html:root lifts this above the per-component rules further down (.wk.warn and friends set their own background). */
+html:root :is(.card, .wk, .settings > section, .resume-doc, .dupwarn, .callout) {
+  --tint: linear-gradient(transparent, transparent);   /* reset here, so a box inside a warning doesn't inherit its tone */
+  background: var(--tint), linear-gradient(var(--card), var(--card));
   box-shadow: var(--shadow);
 }
-/* Warnings carry their tone on top of the same dark glass, so their text holds up over the bright dune crest too. */
-[data-theme="dunes"] .wk.warn { --tint: linear-gradient(var(--warn-soft), var(--warn-soft)); }
-[data-theme="dunes"] :is(.wk.bad, .dupwarn, .callout) { --tint: linear-gradient(var(--bad-soft), var(--bad-soft)); }
-[data-theme="dunes"] :is(.drawer, dialog, .group) { -webkit-backdrop-filter: var(--frost); backdrop-filter: var(--frost); }
+/* Warnings carry their tone on top of the same glass, so their text holds up over the bright dune crest too. */
+html:root .wk.warn { --tint: linear-gradient(var(--warn-soft), var(--warn-soft)); }
+html:root :is(.wk.bad, .dupwarn, .callout) { --tint: linear-gradient(var(--bad-soft), var(--bad-soft)); }
+html :is(.drawer, dialog, .group) { -webkit-backdrop-filter: var(--frost); backdrop-filter: var(--frost); }
+html :is(.drawer, .group) { background: rgb(250 250 252 / .72); }
 [data-theme="dunes"] :is(.drawer, .group) { background: rgb(14 17 26 / .62); }
+html .sdetail { background: rgb(0 0 0 / .04); }
 [data-theme="dunes"] .sdetail { background: rgb(0 0 0 / .2); }
-[data-theme="dunes"] .wk-held { color: #fff; }
-/* iPhone and iPad Safari can't pin a background to the window, so the copy wouldn't line up: live blur there. */
-@media (hover: none) and (pointer: coarse) {
-  [data-theme="dunes"] :is(.card, .wk, .settings > section, .resume-doc, .dupwarn, .callout) {
-    background: var(--tint), linear-gradient(var(--card), var(--card));
-    -webkit-backdrop-filter: var(--frost); backdrop-filter: var(--frost);
-  }
-}
+html .wk-held { color: #fff; }
 
 /* ── Base ───────────────────────────────────────────────────────────────── */
 *, *::before, *::after { box-sizing: border-box; }
 * { scrollbar-width: thin; scrollbar-color: var(--rule-2) transparent; }
-html, body { height: 100%; }
-html { font-size: 100%; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; overscroll-behavior: none; }
+html { font-size: 100%; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; scrollbar-width: none; scroll-padding-top: calc(var(--nav) + env(safe-area-inset-top, 0px) + 12px); }
+/* A sheet, dialog or the drafts drawer holds the page still behind it. */
+html:has(dialog[open]), html:has(body.drawer-open) { overflow: hidden; }
 body {
-  margin: 0; height: 100dvh; display: flex; flex-direction: column; overflow: hidden;
-  background: var(--paper); color: var(--ink);
+  margin: 0; min-height: 100dvh;
+  color: var(--ink);
   font: 400 0.9375rem/1.47 var(--font); letter-spacing: normal; font-optical-sizing: auto;
   -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
 }
@@ -162,7 +183,7 @@ summary::-webkit-details-marker { display: none; }
 .seg { position: relative; display: grid; grid-template-columns: repeat(2, 1fr); flex: none; padding: 2px; border-radius: 980px; background: var(--fill-2); }
 .seg-thumb {
   position: absolute; z-index: 0; top: 2px; bottom: 2px; left: 2px; width: calc((100% - 4px) / 2); border-radius: 980px;
-  background: var(--card); box-shadow: 0 1px 2px rgb(0 0 0 / .12), 0 2px 8px rgb(0 0 0 / .08), var(--glass-rim);
+  background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / .12), 0 2px 8px rgb(0 0 0 / .08), var(--glass-rim);
   transition: translate var(--snappy-d) var(--spring-snappy), background-color .35s var(--ease);
 }
 [data-theme="dunes"] .seg-thumb { background: rgb(255 255 255 / .22); }
@@ -200,7 +221,7 @@ button.busy { cursor: progress; }
 .bl::after { content: attr(data-alt); visibility: hidden; }
 
 input, select, textarea { font: inherit; color: var(--ink); }
-input[type="text"], input[type="email"], input[type="search"], input[type="number"], input:not([type]) {
+input[type="text"], input[type="email"], input[type="password"], input[type="search"], input[type="number"], input:not([type]) {
   height: 36px; min-width: 0; padding: 0 12px;
   border: 1px solid var(--rule-2); border-radius: 10px; background: var(--card);
   font-size: 0.9375rem; transition: border-color .15s, box-shadow .15s, background-color .15s;
@@ -255,12 +276,15 @@ textarea {
 .warn { color: var(--warn); }
 
 /* ── Frame ──────────────────────────────────────────────────────────────── */
-.nav {
-  position: fixed; z-index: 20; top: 0; left: 0; right: 0; padding-top: env(safe-area-inset-top, 0px);
-  background: var(--nav-bg); -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px);
-  box-shadow: 0 1px 0 transparent; transition: box-shadow .2s;
+.nav { position: fixed; z-index: 20; top: 0; left: 0; right: 0; padding-top: env(safe-area-inset-top, 0px); }
+/* No bar: the brand, tabs and buttons sit right on the wallpaper. Content scrolling up dissolves into the wallpaper
+   just under them, the same way it does above the Queue's buttons: a copy of the wallpaper layer, solid behind the
+   controls and fading out over 28 px below them. */
+.nav::before {
+  z-index: -1;
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(var(--nav) + env(safe-area-inset-top, 0px)), transparent calc(var(--nav) + env(safe-area-inset-top, 0px) + 28px));
+  mask-image: linear-gradient(to bottom, #000 calc(var(--nav) + env(safe-area-inset-top, 0px)), transparent calc(var(--nav) + env(safe-area-inset-top, 0px) + 28px));
 }
-body.scrolled .nav { box-shadow: 0 1px 0 var(--rule), 0 .5px 0 rgb(255 255 255 / .06) inset; }   /* an edge only where content actually runs under the bar */
 .nav-in {
   display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 16px;
   height: var(--nav); max-width: calc(var(--wide) + 2 * var(--gutter)); margin: 0 auto;
@@ -272,22 +296,64 @@ body.scrolled .nav { box-shadow: 0 1px 0 var(--rule), 0 .5px 0 rgb(255 255 255 /
 /* The mark (public/favicon.svg): just the R, in the theme's ink. */
 .brand .mk-r { fill: currentcolor; }
 .tabs { position: relative; display: flex; gap: 2px; }
-/* The selected-tab pill is one element that slides to the tab you picked (app.js), instead of jumping. */
-.tab-pill { position: absolute; z-index: 0; top: 50%; left: 0; height: 34px; translate: 0 -50%; border-radius: 980px; background: var(--fill); pointer-events: none; }
-.tabs.has-pill a { position: relative; z-index: 1; }
-.tabs.has-pill a.on { background: none; }
-.tabs a { display: inline-flex; align-items: center; min-height: 34px; padding: 0 15px; border-radius: 980px; color: color-mix(in srgb, var(--ink) 72%, transparent); font-size: 0.875rem; transition: color .15s, background-color .15s; }
+.tabs a { display: inline-flex; align-items: center; min-height: 34px; padding: 0 15px; border-radius: 980px; color: color-mix(in srgb, var(--ink) 72%, transparent); font-size: 0.875rem; transition: color .15s; }
 @media (hover: hover) and (pointer: fine) { .tabs a:hover { color: var(--ink); text-decoration: none; } }
 .tabs a.on { color: var(--ink); background: var(--fill); }   /* same weight as the others: a bolder word is wider and would nudge the centred row */
 .nav-r { justify-self: end; display: flex; align-items: center; gap: 2px; margin-right: -8px; }   /* the icon glyphs, not their hit areas, sit on the grid edge */
 .pill-dry { margin-right: 8px; padding: 4px 11px; border-radius: 980px; background: var(--warn-soft); color: var(--warn); font-size: 0.75rem; font-weight: 500; }
 @media (hover: hover) and (pointer: fine) { .pill-dry:hover { text-decoration: none; } }
+.nav-r .run { position: relative; order: 9; margin: 0 8px 0 10px; height: 32px; width: 88px; padding: 0 4px; font-weight: 600; letter-spacing: .01em; }   /* last in the bar, fixed width: never moves */
+.nav-r .run::after { content: ""; position: absolute; inset: -6px -4px; }   /* 44px tall hit area around the 32px pill */
+.nav-r .run svg.i { width: 11px; height: 11px; fill: currentColor; stroke: none; }
+.nav-r .run.stop { background: color-mix(in srgb, var(--bad) 14%, var(--paper)); color: var(--bad); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--bad) 40%, transparent); }
+@media (hover: hover) and (pointer: fine) { .nav-r .run.stop:hover:not(:disabled) { background: color-mix(in srgb, var(--bad) 22%, var(--paper)); } }
 .banner { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px 18px; padding: 9px 22px; background: var(--bad-soft); font-size: 0.8125rem; color: var(--ink); }
 .banner a { color: var(--ink); font-weight: 500; }
 .banner a.bad { color: var(--bad); }
 .tabbar { display: none; }
 
-main { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable both-edges; overscroll-behavior: contain; padding: calc(var(--nav) + env(safe-area-inset-top, 0px)) 0 var(--tabbar-h); scroll-padding-top: calc(var(--nav) + 12px); }
+/* Setup (src/setup.js): first run only. One column of grouped cards, labels above fields, one primary action at the end. */
+main.setup { display: block; max-width: 620px; margin: 0 auto; padding: calc(48px + env(safe-area-inset-top, 0px)) var(--gutter, 22px) calc(64px + env(safe-area-inset-bottom, 0px)); }
+.setup-head { margin-bottom: 28px; }
+.spreview { margin: 0 0 20px; padding: 10px 14px; border-radius: 12px; background: var(--accent-soft); color: var(--ink); font-size: 0.8125rem; line-height: 1.45; }
+.setup-head .ptitle { color: var(--ink); }
+.setup code { font: 500 0.85em/1 ui-monospace, SFMono-Regular, Menlo, monospace; }
+.sc { display: flex; flex-direction: column; gap: 16px; padding: 22px 24px 24px; }
+.sc + .sc { margin-top: 16px; }
+.sc h2 { font: 600 1.0625rem/1.3 var(--font); letter-spacing: -.008em; }
+.sperm { margin: -6px 0 0; padding-left: 18px; color: var(--ink-2); font-size: 0.8125rem; line-height: 1.6; }
+.sopt { margin-left: 6px; color: var(--ink-3); font-size: 0.8125rem; font-weight: 500; letter-spacing: 0; }
+.sf { display: flex; flex-direction: column; gap: 6px; }
+.sf > span { font-size: 0.8125rem; font-weight: 500; color: var(--ink); }
+.sf input, .sf select { width: 100%; }
+.sf select { height: 36px; padding: 0 12px; border: 1px solid var(--rule-2); border-radius: 10px; background: var(--card); font-size: 0.9375rem; }
+.scustom { display: flex; flex-direction: column; gap: 16px; }
+.scustom[hidden] { display: none; }
+.sf small, .shint { color: var(--ink-2); font-size: 0.8125rem; line-height: 1.45; }
+.sc textarea { width: 100%; min-height: 260px; font: 0.875rem/1.5 var(--font); }
+.sact { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.smsg { font-size: 0.8125rem; color: var(--ink-2); }
+.ferr { color: var(--bad); font-size: 0.8125rem; line-height: 1.4; }
+.ferr:empty { display: none; }
+.sf input[aria-invalid], .sc textarea[aria-invalid] { border-color: var(--bad); }
+.sf input[aria-invalid]:focus, .sc textarea[aria-invalid]:focus { box-shadow: 0 0 0 4px var(--bad-soft); }
+.smsg.ok { color: var(--ok); }
+.smsg.bad { color: var(--bad); }
+.sfoot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 12px 16px; margin-top: 24px; }
+.sfoot .shint { margin: 0 auto 0 0; flex: 1 1 260px; }
+.sfoot .primary { min-width: 160px; }
+
+/* Start screen: shown instead of every page while Runner is stopped. Same top bar; the Start button is in Stop's place. */
+main.start { display: grid; place-items: center; min-height: 100dvh; padding: calc(var(--nav) + env(safe-area-inset-top, 0px)) var(--gutter, 22px) calc(var(--nav) + env(safe-area-inset-bottom, 0px)); }
+.start-in { display: flex; flex-direction: column; gap: 10px; width: min(100%, 400px); padding: 26px 24px 8px; }
+.start-in h1 { font: 600 1.375rem/1.2 var(--font); letter-spacing: -.016em; }
+.start-note { margin: 0 0 8px; color: var(--ink-2); font-size: 0.9375rem; line-height: 1.45; }
+.start-dry { display: flex; align-items: center; gap: 14px; min-height: 54px; padding: 10px 0; border-top: 1px solid var(--rule); cursor: pointer; }
+.row.lane .lbl input { margin: 6px 0 2px; width: 100%; }
+.start-dry .lbl { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.start-dry .sub { color: var(--ink-2); font-size: 0.8125rem; line-height: 1.35; }
+
+main { display: block; min-height: 100dvh; padding: calc(var(--nav) + env(safe-area-inset-top, 0px)) 0 var(--tabbar-h); }
 .page { max-width: calc(var(--col) + 2 * var(--gutter)); margin: 0 auto; padding: 44px var(--gutter) 96px; }
 .ptitle { font: 600 2.125rem/1.12 var(--font); letter-spacing: -.028em; }
 .lede { margin-top: 8px; color: var(--ink-2); font-size: 1.0625rem; line-height: 1.45; }
@@ -315,7 +381,7 @@ details.closing > summary .chev { transform: none; }   /* the chevron turns back
 /* ── Queue: one email in focus ─────────────────────────────────────────── */
 .queue { min-height: 100%; display: flex; flex-direction: column; }
 .q-bar { display: flex; align-items: center; gap: 6px; width: 100%; max-width: calc(var(--col) + 2 * var(--gutter)); margin: 0 auto; padding: 22px var(--gutter) 0; }
-.q-pos { margin-right: 6px; color: var(--ink-3); font-size: 0.875rem; font-variant-numeric: tabular-nums; }
+.q-pos { margin-right: 6px; color: var(--ink-2); font-size: 0.875rem; font-variant-numeric: tabular-nums; }
 .q-stage { flex: 1; width: 100%; max-width: calc(var(--col) + 2 * var(--gutter)); margin: 0 auto; padding: 0 var(--gutter); }
 .draft, .email { display: flex; flex-direction: column; gap: 14px; }
 .d-head { padding: 30px 2px 12px; }
@@ -342,6 +408,19 @@ details.closing > summary .chev { transform: none; }   /* the chevron turns back
    the accent), so whatever scrolls underneath only shows between them, the way iOS floats its toolbars. */
 .d-actions { pointer-events: none; }
 .d-actions > * { pointer-events: auto; }
+/* Content dissolves into the wallpaper as it reaches the buttons instead of running under them. A layer the size of
+   the window, painted with the page's own wallpaper (so it lines up exactly, in every browser, with nothing pinned),
+   is masked to show only its bottom strip: clear 136 px above the window's bottom edge, solid from 80 px. It sits
+   above the page's content and below the buttons (.d-actions is z-index 5). When the email is short and the buttons
+   sit higher up, the strip only covers empty wallpaper, so it can't be seen. No blur: one still layer. */
+body:has(.d-actions)::after {
+  z-index: 4;
+  /* Solid from 80 px above the buttons' bar down to the window's bottom edge, under the tab bar too, so nothing reads
+     through between the buttons or behind the phone's tab bar. */
+  --fade-end: calc(100% - var(--tabbar-h) - 80px);
+  -webkit-mask-image: linear-gradient(to bottom, transparent calc(var(--fade-end) - 56px), #000 var(--fade-end));
+  mask-image: linear-gradient(to bottom, transparent calc(var(--fade-end) - 56px), #000 var(--fade-end));
+}
 .d-actions > button:not(.primary), .d-actions .msg:not(:empty) {
   background: var(--glass-dense);
   -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); box-shadow: var(--glass-rim), var(--glass-lift);
@@ -444,9 +523,10 @@ body:not(.drawer-open) .drawer { transition: transform .5s var(--spring), visibi
   font-size: 0.875rem; line-height: 1.45; animation: rv-drop var(--snappy-d) var(--spring-snappy);
 }
 .toast[hidden] { display: none; }
-/* Undo after a skip: a quiet pill under the top bar, clear of the Skip / Approve row wherever it sits, for six seconds. */
+/* Undo after a skip: a quiet pill just above the Skip / Approve row, where your eyes and pointer already are, for six
+   seconds. It rises out of the row and sinks back into it. */
 .undo {
-  position: fixed; z-index: 50; left: 50%; top: calc(var(--nav) + env(safe-area-inset-top, 0px) + 14px); translate: -50% -8px;
+  position: fixed; z-index: 50; left: 50%; top: auto; bottom: calc(var(--tabbar-h) + 92px + env(safe-area-inset-bottom, 0px)); translate: -50% 10px;
   display: flex; align-items: center; gap: 14px; max-width: min(560px, calc(100vw - 32px));
   padding: 6px 6px 6px 18px; border-radius: 980px; background: var(--glass-dense); color: var(--ink);
   -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); box-shadow: var(--glass-rim), var(--glass-lift);
@@ -534,6 +614,28 @@ summary.sec { cursor: pointer; }
 .chips a.on { background: var(--ink); color: var(--paper); }
 .chips a b { font-weight: 600; }
 
+/* ── Lists below Settings (Log, Postings, Search, Sent history) ─────────────
+ * The same smoked glass as every other box, so no line of text ever sits on the bare photo (over the lit dune crest
+ * that would be under 2:1). Titles read as text, not as a column of blue links: blue stays for actions. */
+.card.rows { padding: 4px 22px; }
+.card.rows + .card.rows, .hist + .hist { margin-top: 16px; }
+.rows > .row:first-child, .rows > .sec + .row { border-top: 0; }
+.rows > .sec { margin: 16px 0 6px; }
+.rows > p.muted { padding: 18px 0; }
+.rows .ttl a { color: var(--ink); font-weight: 500; }
+@media (hover: hover) and (pointer: fine) { .rows .ttl a:hover { color: var(--accent-text); } }
+.hist { padding: 18px 22px; }
+.hist pre { font-size: 0.8125rem; line-height: 1.55; }
+.more { margin-top: 20px; text-align: center; }
+.filterbar .grow { flex: 1 1 220px; min-width: 0; margin: 0; }
+.filterbar form.grow input { width: 100%; }
+.link { color: var(--accent-text); }
+.chips.exports { margin-top: 8px; }
+/* Long lists skip layout and paint for rows that are off screen, so opening an email on Sent or filtering a long
+   list doesn't re-lay-out thousands of rows on every frame. Focus rings sit inside the row (outside would be clipped). */
+.srow, .vgrid a.vrow, .rows > .row { content-visibility: auto; contain-intrinsic-size: auto 64px; }
+.srow:focus-visible, .vgrid a.vrow:focus-visible, .rows > .row :focus-visible { outline-offset: -3px; }
+
 /* ── Boards ─────────────────────────────────────────────────────────────── */
 .boards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));   /* 2 × 2 in the shared column, 1 on phones */ gap: 20px; margin-top: 30px; align-items: stretch; }   /* cards in a row share one height, like Apple's card grids */
 .board { padding: 22px 22px 16px; }
@@ -595,6 +697,10 @@ button, .btn, .tabs a, .tabbar a, .item, .srow, summary, .switch, kbd { -webkit-
   input, select, textarea, .palette input { font-size: 1rem; }
   .menu-item { padding-top: 11px; padding-bottom: 11px; }
   kbd { display: none; }
+  /* Links that sit in text still get a 44 pt target: padding grows the hit area, the negative margin keeps the layout. */
+  .chips a { min-height: 44px; display: inline-flex; align-items: center; }
+  summary.sec, summary.row { min-height: 44px; }
+  .withbtn > a, .row .nw a, .rows .ttl a, .lede a { display: inline-block; padding: 12px 0; margin: -12px 0; }
 }
 
 /* ── Phones ─────────────────────────────────────────────────────────────── */
@@ -653,18 +759,21 @@ button, .btn, .tabs a, .tabbar a, .item, .srow, summary, .switch, kbd { -webkit-
 }
 /* Reduced transparency: solid chrome, no blur. */
 @media (prefers-reduced-transparency: reduce) {
-  .nav, .tabbar { background: var(--paper); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: 0 1px 0 var(--rule); }
+  .tabbar { background: var(--paper); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: 0 1px 0 var(--rule); }
   .d-actions > button:not(.primary), .d-actions .msg:not(:empty) { background: var(--card); -webkit-backdrop-filter: none; backdrop-filter: none; }
   dialog::backdrop { -webkit-backdrop-filter: none; backdrop-filter: none; }
   .menu, .toast, .undo, .dlg, .palette { background: var(--card); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  :root { --card: #fff; }
   [data-theme="dunes"] { --card: #141822; }
-  [data-theme="dunes"] :is(.card, .wk, .settings > section, .resume-doc, .dupwarn, .callout, .drawer, dialog, .group, .nav, .tabbar, .menu, .toast, .undo, .dlg, .palette) { background: var(--tint, none), #141822; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  html:root :is(.card, .wk, .settings > section, .resume-doc, .dupwarn, .callout, .drawer, dialog, .group, .tabbar, .menu, .toast, .undo, .dlg, .palette) { background: var(--tint, none), #fff; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  html[data-theme="dunes"]:root :is(.card, .wk, .settings > section, .resume-doc, .dupwarn, .callout, .drawer, dialog, .group, .tabbar, .menu, .toast, .undo, .dlg, .palette) { background: var(--tint, none), #141822; -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
 /* Increased contrast: defined edges, stronger secondary text. */
 @media (prefers-contrast: more) {
   :root { --ink-2: #3a3a3c; --ink-3: #545458; --rule: rgb(0 0 0 / .22); --rule-2: rgb(0 0 0 / .4); }
   [data-theme="dunes"] { --ink-2: rgb(255 255 255 / .88); --ink-3: rgb(255 255 255 / .72); --rule: rgb(255 255 255 / .28); --rule-2: rgb(255 255 255 / .45); }
-  .card, .wk, .item, .srow { box-shadow: inset 0 0 0 1px var(--rule); }
+  /* html:root matches the glass rule above, so this border actually shows on cards and warnings. */
+  html:root :is(.card, .wk, .settings > section, .resume-doc, .dupwarn, .callout, .item, .srow) { box-shadow: inset 0 0 0 1px var(--rule-2); }
 }
 /* ── Light ↔ Dunes ────────────────────────────────────────────────────────
  * theme.js flips the theme inside a view transition: the whole page cross-fades once, on one clock. While it runs,
@@ -681,21 +790,8 @@ button, .btn, .tabs a, .tabbar a, .item, .srow, summary, .switch, kbd { -webkit-
 ::view-transition-group(rv-seg) { animation: none; }
 
 /* ── Moving between pages ─────────────────────────────────────────────────
- * Every tab is a page load, and the browser cross-fades the old page into the new one (cross-document View
- * Transitions: Safari 18.2, Chrome 126; elsewhere the switch is instant, one clean frame). It fades pictures of the
- * two finished pages, so the glass is already frosted on both sides. A CSS fade on <main> can't do that: while an
- * ancestor is below full opacity, backdrop-filter only sees inside it, so the glass would show the raw wallpaper
- * for the whole fade and then snap to frosted.
- * The bars sit out of the fade (their own transition name, shown live) so the selected-tab pill keeps sliding as
- * one motion across the load (see the pill script in src/ui.js). The page head skips the fade for Back, Forward
- * and reload, so those paint at once, and marks a tab switch with html.rv-nav for its shorter timing. */
-@view-transition { navigation: auto; }
-.nav { view-transition-name: rv-bar; }
-.tabbar { view-transition-name: rv-tabbar; }
-::view-transition-old(rv-bar), ::view-transition-old(rv-tabbar) { display: none; }
-::view-transition-new(rv-bar), ::view-transition-new(rv-tabbar), ::view-transition-group(rv-bar), ::view-transition-group(rv-tabbar) { animation: none; }
-html.rv-nav::view-transition-group(root), html.rv-nav::view-transition-old(root), html.rv-nav::view-transition-new(root) { animation-duration: .24s; animation-timing-function: ease-out; }
-@media (prefers-reduced-motion: reduce) { @view-transition { navigation: none; } }
+ * Every tab is its own page load, so there's no animation between them: the new page simply appears, with the
+ * selected tab already marked. A cross-fade or a sliding tab pill across a load can't be kept smooth. */
 
 /* Shared keyframes. Each only states where it starts; the element's own styles are where it ends. */
 @keyframes rv-fade { from { opacity: 0; } }
@@ -706,12 +802,11 @@ html.rv-nav::view-transition-group(root), html.rv-nav::view-transition-old(root)
 /* ── Back: top-left above the large title, like iOS / macOS. Accent chevron + the previous page's title. ── */
 .navbar { display: flex; align-items: center; min-height: 44px; max-width: var(--col); margin: -34px auto 4px; }
 .navbar .navback { margin-left: -12px; }
-.navback { display: inline-flex; align-items: center; height: 44px; padding: 0 12px 0 4px; border-radius: 10px; color: var(--accent-text); font-size: 1.0625rem; letter-spacing: -.016em; -webkit-tap-highlight-color: transparent; transition: opacity .2s; }
+.navback { display: inline-flex; align-items: center; height: 44px; padding: 0 12px 0 4px; border-radius: 10px; color: var(--accent-on-wall); font-size: 1.0625rem; letter-spacing: -.016em; -webkit-tap-highlight-color: transparent; transition: opacity .2s; }
 .navback svg.i { width: 26px; height: 26px; stroke-width: 2.3; margin-right: -2px; }
 .navback span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
 @media (hover: hover) and (pointer: fine) { .navback:hover { text-decoration: none; opacity: .7; } }
 .navback:active { opacity: .35; transition: none; }
-.navback:focus-visible { outline: 3px solid var(--accent-soft); outline-offset: 0; }
 @media (max-width: 700px) { .navbar { margin-top: -18px; } }
 
 /* ── Settings → Recruiters: three columns (who · where you told them · phone), the row opens the recruiter ── */

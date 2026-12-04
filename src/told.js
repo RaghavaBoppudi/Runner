@@ -396,6 +396,8 @@ function staleAddresses() {
 }
 
 export function startToldScanner() {
+  // It searches with Gmail's own search syntax (X-GM-RAW), so it only runs for Gmail.
+  if (config.mail.id !== 'gmail') { logEvent('info', 'told', null, `"You told them you're in…" reads Gmail only; off for ${config.mail.name}`); return () => {}; }
   let timer, busy = false, stopped = false;
   const tick = async () => {
     if (busy || stopped) return;

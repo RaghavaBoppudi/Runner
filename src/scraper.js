@@ -87,8 +87,8 @@ function parsePosted(s) {
   return { text: `${yr}-${pad(mon)}-${pad(day)} ${pad(h)}:${pad(min)}`, utc: new Date(utcMs).toISOString() };
 }
 
-export async function fetchListingPage(page = 0) {
-  const html = await fetchText(`${config.baseUrl}/index.jsp?p=${page}`);
+// One listing page's HTML → its jobs, and which detail-page layout the links use. Pure (no network), for tests.
+export function parseListing(html) {
   const $ = cheerio.load(html);
   const jobs = [];
   const seen = new Set();
@@ -118,10 +118,39 @@ export async function fetchListingPage(page = 0) {
       posted_utc: posted.utc,
     });
   });
-  if (jobs.length) noteLayout(kinds.old > kinds.new ? 'old' : 'new');
-  else if (html.length > 2000) logEvent('warn', 'layout_unknown', null, `nvoids listing page ${page} loaded but no job links were found (neither j_details.jsp nor job_details.jsp). The site layout may have changed.`);
+  return { jobs, kinds };
+}
+
+// Source health: when nvoids answers but Runner can't read it (no job links on a full page, or detail pages with no
+// recruiter email), the dashboard says so instead of going quiet. Cleared as soon as reading works again.
+export const SOURCE_PROBLEM = 'source_problem';
+function sourceProblem(msg) {
+  if (getState(SOURCE_PROBLEM, '') === msg) return;
+  setState(SOURCE_PROBLEM, msg);
+  if (msg) logEvent('error', 'source_problem', null, msg);
+  else logEvent('info', 'source_ok', null, 'nvoids reads normally again');
+}
+
+export async function fetchListingPage(page = 0) {
+  const html = await fetchText(`${config.baseUrl}/index.jsp?p=${page}`);
+  const { jobs, kinds } = parseListing(html);
+  if (jobs.length) { noteLayout(kinds.old > kinds.new ? 'old' : 'new'); if (getState(SOURCE_PROBLEM, '').startsWith('nvoids changed its listing')) sourceProblem(''); }
+  else if (html.length > 2000) {
+    logEvent('warn', 'layout_unknown', null, `nvoids listing page ${page} loaded but no job links were found (neither j_details.jsp nor job_details.jsp). The site layout may have changed.`);
+    if (page === 0) sourceProblem('nvoids changed its listing page: Runner can’t find any jobs on it. Check for a Runner update in Settings.');
+  }
   return jobs;
 }
+
+// Detail pages: if the last 10 in a row had no recruiter email, the detail layout has probably changed.
+let noEmailStreak = 0;
+export function noteDetail(parsed) {
+  if (parsed.recruiter_email) {
+    noEmailStreak = 0;
+    if (getState(SOURCE_PROBLEM, '').startsWith('nvoids changed its job pages')) sourceProblem('');
+  } else if (++noEmailStreak >= 10) sourceProblem('nvoids changed its job pages: the last 10 had no recruiter email Runner could read. Check for a Runner update in Settings.');
+}
+
 
 // Fetches a job page. If the link's page name is gone (the site switched layouts since it was listed),
 // tries the other name once.
@@ -133,10 +162,12 @@ export async function fetchJobDetail(url) {
     if (!alt || !/HTTP (404|410|500)/.test(e.message)) throw e;
     html = await fetchText(alt);
   }
-  return parseJobDetail(html);
+  const parsed = parseJobDetail(html);
+  noteDetail(parsed);
+  return parsed;
 }
 
-function parseJobDetail(html) {
+export function parseJobDetail(html) {
   const $ = cheerio.load(html);
   // "View All" links carry the poster's address in plain text (old layout): read them before decoding.
   const linkEmails = $('a[href*="job_email.jsp?email="]').toArray().map(a => decodeURIComponent(($(a).attr('href') ?? '').split('email=')[1] ?? '').trim());

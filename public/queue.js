@@ -115,8 +115,9 @@ function next() { const all = items(); const i = all.indexOf(current); return al
 
 async function openItem(el, focusList, fresh) {
   if (!el) return;
-  list.querySelector('.item.active')?.classList.remove('active');
-  el.classList.add('active'); current = el;
+  const was = list.querySelector('.item.active');
+  if (was) { was.classList.remove('active'); was.setAttribute('aria-selected', 'false'); }
+  el.classList.add('active'); el.setAttribute('aria-selected', 'true'); current = el;
   if (drawerOpen()) { el.scrollIntoView({ block: 'nearest' }); if (focusList) el.focus({ preventScroll: true }); }
   updatePos();
   history.replaceState(history.state, '', `/?open=${el.dataset.id}`);
@@ -133,7 +134,7 @@ async function openItem(el, focusList, fresh) {
   pane.innerHTML = html || '<div class="empty">Could not load this email. Pick it again from All drafts.</div>';
   Motion.enter(pane);   // the next email settles in from just below
   pane.dataset.shownAt = String(performance.now());
-  document.querySelector('main')?.scrollTo(0, 0);
+  scrollTo(0, 0);
   const n = next();   // fetch the next one now, so Approve → next is instant
   if (n && !ahead.has(n.dataset.id)) fetchCard(n.dataset.id).then(h => { if (h) ahead.set(n.dataset.id, h); });
 }
@@ -164,7 +165,7 @@ function markDone(el, text) {
   if (!el) return;
   const wasOpen = el === current;
   const n = next();
-  el.classList.add('gone'); el.classList.remove('active');
+  el.classList.add('gone'); el.classList.remove('active'); el.setAttribute('aria-selected', 'false');
   const box = el.querySelector('input'); if (box) box.checked = false;
   updateBulk(); recount(); refreshBadge();
   if (!wasOpen) { updatePos(); return; }
@@ -214,10 +215,18 @@ function toast(text, id) {
   t.innerHTML = '';
   const p = document.createElement('span'); p.textContent = text; t.append(p);
   const open = document.createElement('button'); open.type = 'button'; open.className = 'small primary'; open.textContent = 'Open';
-  open.onclick = () => { t.hidden = true; const el = list.querySelector(`.item[data-id="${id}"]`); if (el) openItem(el, true); else location.href = `/?open=${id}`; };
+  open.onclick = () => { hideToast(t); const el = list.querySelector(`.item[data-id="${id}"]`); if (el) openItem(el, true); else location.href = `/?open=${id}`; };
   const close = document.createElement('button'); close.type = 'button'; close.className = 'small ghost'; close.textContent = 'Dismiss';
-  close.onclick = () => { t.hidden = true; };
+  close.onclick = () => hideToast(t);
   t.append(open, close); t.hidden = false;
+}
+// It goes back up the way it dropped in.
+function hideToast(t) {
+  if (t.hidden) return;
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { t.hidden = true; return; }
+  const a = t.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(-6px)' }], { duration: 160, easing: 'cubic-bezier(.4, 0, 1, 1)', fill: 'forwards' });
+  const done = () => { t.hidden = true; a.cancel(); };
+  a.finished.then(done, done);
 }
 
 async function approveCard(id, btn) {
@@ -363,7 +372,11 @@ filter.addEventListener('input', applyFilter);
 
 // Bulk
 const selected = () => [...list.querySelectorAll('.item:not(.gone) input:checked')].map(c => Number(c.closest('.item').dataset.id));
-function updateBulk() { const n = selected().length; document.getElementById('bulk').classList.toggle('on', n > 0); document.getElementById('bulk-n').textContent = n; }
+function updateBulk() {
+  const on = list.classList.contains('selecting');
+  for (const it of list.querySelectorAll('.item')) { const c = it.querySelector('input'); if (on && c) it.setAttribute('aria-checked', String(c.checked)); else it.removeAttribute('aria-checked'); }
+  list.setAttribute('aria-multiselectable', String(on));
+  const n = selected().length; document.getElementById('bulk').classList.toggle('on', n > 0); document.getElementById('bulk-n').textContent = n; }
 async function bulk(action, btn) {
   const ids = selected(); if (!ids.length) return;
   if (action === 'skip' && !(await rvConfirm(`Skip ${ids.length} email${ids.length === 1 ? '' : 's'}?`, { ok: 'Skip' }))) return;
@@ -374,7 +387,7 @@ async function bulk(action, btn) {
   location.reload();
 }
 function selectAllShown(on) { for (const it of items()) { const c = it.querySelector('input'); if (c) c.checked = on; } list.classList.toggle('selecting', on); updateBulk(); }
-function toggleSelect(b) { const on = list.classList.toggle('selecting'); if (!on) selectAllShown(false); setLabel(b, on ? 'Cancel' : 'Select'); }
+function toggleSelect(b) { const on = list.classList.toggle('selecting'); if (!on) selectAllShown(false); else updateBulk(); setLabel(b, on ? 'Cancel' : 'Select'); }
 
 // Keyboard
 document.addEventListener('keydown', (e) => {
@@ -383,6 +396,7 @@ document.addEventListener('keydown', (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !typing) { const u = document.querySelector('#rv-undo.on [data-undo]'); if (u) { e.preventDefault(); u.click(); return; } }
   if (e.key === 'Escape') { if (drawerOpen()) setDrawer(false); else if (typing) t.blur(); return; }
   if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key.length === 1 && !rvKeys()) return;   // single-key shortcuts are off (Settings); arrows still move
   const click = (sel) => { const b = pane.querySelector(sel); if (b) b.click(); };
   if (e.key === 'j' || e.key === 'ArrowDown') { e.preventDefault(); move(1); }
   else if (e.key === 'k' || e.key === 'ArrowUp') { e.preventDefault(); move(-1); }

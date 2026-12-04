@@ -1,9 +1,26 @@
 # Runner
 
-Watches [nvoids.com](https://nvoids.com) every minute for new AI/ML requirements. For each one it
-picks the best resume from the Word files in your resume folder and drafts an email to the recruiter
-with that resume attached. **Nothing is sent until you approve it.** Approved emails then go out
-one at a time, paced like a person, after vendor rules are re-checked. Everything is logged.
+Runner watches [nvoids.com](https://nvoids.com) every minute for new AI/ML job postings. For each one it picks the
+best-matching resume from your resume folder (Word or PDF) and writes an email to the recruiter with that resume
+attached. **Nothing goes out until you approve it**, and you can have approved emails saved to your **Drafts** to send
+yourself instead. Sending is paced like a person and re-checked against your rules first. Everything is logged.
+
+Runner runs on your own Mac. Your resumes, your email login and everything it finds stay there: there is no Runner
+server, account or tracking. See [Privacy](#privacy).
+
+<p align="center"><img src="docs/screenshots/start-dark.png" width="49%" alt="Runner's Start screen at night"> <img src="docs/screenshots/start-light.png" width="49%" alt="Runner's Start screen by day"></p>
+
+## Install
+
+On a Mac with [Homebrew](https://brew.sh), in Terminal:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/RaghavaBoppudi/Runner/main/install.sh | bash
+```
+
+It installs Git and Node if needed, downloads Runner to `~/Runner`, starts it in the background (and at every login)
+and opens the setup page. Run it again any time to repair or update. By hand instead: `git clone`, `npm install`,
+`npm start`, then open http://127.0.0.1:7892/setup.
 
 ## How it works
 
@@ -15,8 +32,8 @@ every 60s ─► nvoids listing ─► new job ids only ─► open each posting
                      titles (BA/PM/QA/SAP/Salesforce…); keep only AI/ML roles (an AI/ML term
                      in the title, or MIN_AI_JD_TERMS AI/ML technologies in the JD); flag doubtful ones
                                                      │
-              score every resume in Resumes AI\1, \2, … against the JD (local AI model +
-              skill keywords; no data leaves your PC). Below MIN_MATCH_SCORE → no draft.
+              score every resume in your resume folder against the JD (local AI model +
+              skill keywords; no data leaves your Mac). Below MIN_MATCH_SCORE → no draft.
               A vendor LOCK overrides the pick.
                                                      │
                                                      ▼
@@ -25,37 +42,30 @@ every 60s ─► nvoids listing ─► new job ids only ─► open each posting
                                                      │
                                                      ▼
        MAILER, one email at a time: re-check rules (lock → repost → same-day → weekly cap)
-       → send via Gmail → log + Sent_History.md → wait 60–120 s (10–20 s for priority) → next
+       → send (or save to Drafts) → log + Sent_History.md → wait 60–120 s (10–20 s for priority) → next
 ```
 
 ## Setup (one time)
 
-1. **Gmail App Password.** In your Google Account, turn on 2-Step Verification, then open
-   *Security → App passwords*, create one called "Runner", and copy the 16-character code.
-2. Copy `.env.example` to `.env`. Fill in `GMAIL_USER`, `GMAIL_APP_PASSWORD` and `SENDER_NAME`.
-   For your first day, set `DRY_RUN=true` so the bot does everything except send. After that,
-   the **Dry run** switch in the top bar (or Settings, or ⌘K) turns it on and off without a restart;
-   once you've used the switch, it overrides `DRY_RUN`.
-3. Check **`templates/email.txt`** (the email format) and set `SENDER_PHONE`, `SENDER_EMAIL` and
-   `SENDER_YEARS` in `.env` for the signature and the "I bring 10+ years…" line. Placeholders:
-   `{title}` (the role as the JD names it, with any location cut off),
-   `{greeting}`, `{client_part}` (" supporting Amex initiatives" when the JD names a client),
-   `{experience_line}` and `{background_line}` (only skills/topics found in both the JD and the
-   attached resume), `{closing}`, `{signature_block}`. Any email mentioning "nvoids", a job ID or the job's location is blocked,
-   and only C2C and H1B are ever bold.
-4. Run it:
+The setup page (http://127.0.0.1:7892/setup, opened by the installer) asks for:
 
-   ```bash
-   cd ~/Documents/Runner
-   npm install
-   npm start
-   ```
+1. **You**: name and contact details for your signature.
+2. **Email**: your provider (Gmail, iCloud, Fastmail, Yahoo, Zoho, or any SMTP server), your address and an **app
+   password**, which is a password made for one app, not your normal one. Gmail: turn on 2-Step Verification, then
+   [myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords). Test Login checks it. Also: whether
+   approved emails are **sent** or **saved to your Drafts** (switchable later in Settings). Outlook.com and Hotmail
+   can't be used: Microsoft no longer lets apps sign in with a password.
+3. **Resumes**: the folder they're in. Every `.docx` or `.pdf` directly in it is one resume.
+4. **Your email**: what recruiters receive. Placeholders: `{title}`, `{greeting}`, `{a_title}`, `{client_part}`,
+   `{experience_line}`, `{background_line}`, `{closing}`, `{signature_block}`. Any email mentioning "nvoids", a job ID
+   or the job's location is blocked. Edit it later in `templates/email.txt`.
+5. **Remote access** (optional): Runner at an address on your own domain, like `runner.yourdomain.com`, from your
+   phone or anywhere, locked to your email. Give it a Cloudflare API token and it sets up the tunnel, the sign-in and
+   the DNS record; then run `tools/runner-service.sh install`.
 
-5. Open **http://127.0.0.1:7892**, click **Test email to me**, and check your inbox. Then flip
-   the **Dry run** switch in the top bar off.
-
-The first check reads the newest page (about 100 postings), which takes about 3 minutes. After
-that, each check only opens postings newer than the last one it saw.
+Runner starts in **Dry run**: everything runs except sending. Send yourself a test from Settings, then switch Dry run
+off. Every other setting is in `.env` (see `env.example`). Setup only answers on this Mac, never remotely; to see it
+again without changing anything, open `/setup/preview`.
 
 ## Dashboard
 
@@ -65,7 +75,7 @@ Three tabs, full width, so the screen is used for content:
 |---|---|
 | **Queue** | The drafts on the left (**New** in the last 10 min, **Needs attention**: held or failed, **Ready**, then **Queued** in sending order), the open email in the middle, its job description and match details on the right. It opens on the top draft; **Approve** or **Skip** moves straight to the next one, which is already loaded. A queued email can still be edited (it keeps its place) or pulled back. Keys: `j`/`k` move, `a` approve, `s` skip, `r` re-match, `x` select, `/` filter. |
 | **Sent** | Everything sent, skipped, failed or expired on the left, searchable by anything in it; the one you pick on the right, exactly as it went out, with the attached resume to open or download. |
-| **Settings** | Sending and watcher switches, Gmail, dry run, daily cap, test email, CC list, rescue, after-hours replies, today's numbers, your data (resumes, Log, Postings, `Sent_History.md`, CSV exports), recruiters and their statuses, resume locks and the blocked list. |
+| **Settings** | Sending and watcher switches, Gmail, dry run, daily cap, test email, CC list, rescue, today's numbers, your data (resumes, Log, Postings, `Sent_History.md`, CSV exports), recruiters and their statuses, resume locks and the blocked list. |
 
 **New draft from a JD:** paste a job description anywhere outside a text field (or press `n`, or **New**). The
 screen shows the JD beside what Runner read from it (recruiter, role, location) and any duplicate before anything
@@ -85,34 +95,24 @@ confirmations and drop-down menus are drawn by `public/dialogs.js` and `public/m
 
 The CC list can also be set in `.env` as `CC_EMAILS`. Once you save a list in Settings, that saved list takes precedence over `.env`; clear the field and save to remove all CC recipients.
 
-## After-hours replies
+## Running in the background and remote access
 
-On weekday evenings Runner answers new email so recruiters know you got it. From **7 PM on your Mac's clock**
-until the next **9 AM New York time** (EST or EDT, whichever applies), every new email in Gmail's **Primary** inbox gets
-one reply in its thread, from `templates/autoreply.txt`:
+Runner runs as a background service on the Mac: it starts at login, restarts if it crashes, and restarts itself a few
+seconds after any file in `src/`, `public/`, `templates/` or `.env` changes, so edits are live without a commit.
 
-> Hi Maya, Thanks for your email. I've received it and will get back to you by 9 AM ET with everything you've asked for.
+```sh
+tools/runner-service.sh install     # once; again after moving the folder or changing Node
+tools/runner-service.sh restart     # by hand, rarely needed
+tools/runner-service.sh status | logs | uninstall
+```
 
-The window starts by your Mac's time zone and ends by New York time, wherever you are. A window that opens on
-Friday evening closes on Saturday at 9 AM ET; Saturday and Sunday evenings have none. The inbox is read every 2 minutes
-over IMAP with the same app password. Nothing is marked as read.
+**Start / Stop** in the top bar runs or pauses the nvoids watcher and sending together. A restart the same day keeps
+it as you left it; a new day always begins stopped, so nothing is read or sent until you press Start.
 
-A sender gets **one** reply per evening. No reply goes to: you or your CC list; the Blocked list; no-reply and system
-senders; mailing lists and mass mail (anything with an unsubscribe header); bulk mail; calendar invites; other
-auto-replies and bounces; or anyone you already wrote to yourself after their email arrived. Each reply is marked
-`Auto-Submitted: auto-replied`, so other auto-responders don't answer it. At most 100 replies go out per evening.
-
-Turn it on or off in **Status → After-hours replies**, which also lists the latest decisions and why each email was
-or wasn't answered. It only works while Runner runs and the Mac is awake: a closed lid means no replies.
-Set `AUTOREPLY_DRY_RUN=true` in `.env` to log what it would send without sending (`DRY_RUN` does this too).
-
-| `.env` | Default | |
-|---|---|---|
-| `AUTOREPLY_START_HOUR` | `19` | Hour on this Mac's clock the window opens |
-| `AUTOREPLY_END_HOUR` / `AUTOREPLY_END_TZ` | `9` / `America/New_York` | When it closes |
-| `AUTOREPLY_DAYS` | `1-5` | Evenings it opens (0 = Sunday … 6 = Saturday) |
-| `AUTOREPLY_PRIMARY_ONLY` | `true` | Skip Gmail's Promotions, Social, Updates and Forums tabs |
-| `AUTOREPLY_MAX_PER_EVENING` | `100` | Safety limit |
+`https://runner.<your domain>` reaches it through Cloudflare Tunnel, behind Cloudflare Access. Runner also checks
+Access's signed token on every request itself (`src/access.js`): anything that came through Cloudflare without a valid
+token for this app, from an email in `ALLOWED_EMAILS`, is refused, pages and API alike. Gmail's app password stays in
+`.env` on this Mac and never reaches a browser. The site works only while the Mac is awake.
 
 ## Vendor rules
 
@@ -133,8 +133,7 @@ signature, words nvoids scrubbed such as "(No )", a work-authorization status in
 "local only", or a W2 mention; the JD is thin; someone else at the same company got a different
 resume; or the same JD already went out through another vendor (double-submission risk).
 
-The bot can't tell when a vendor submits you (only the after-hours replies read your inbox, and they don't track
-submissions). Add the lock yourself when that happens.
+The bot can't tell when a vendor submits you. Add the lock yourself when that happens.
 
 ## Resumes
 
@@ -155,10 +154,39 @@ Postings (Settings → Data); older low-fit postings can be re-scored there with
 The Review list keeps priority postings separate from standard ones; each group is sorted by the best
 match across your resumes, with the selected resume shown alongside it.
 
-**Which resume is attached** is set in **`resume-lanes.json`** (edits apply without a restart). Among the
+**Which resume is attached** is set in **`resume-lanes.json`** (edits apply without a restart). It's yours and gitignored; until you make one, Runner uses the neutral `resume-lanes.example.json` (copy it to start). Among the
 resumes within `margin` (8) points of the best score, one whose *lane* matches the job title wins; otherwise
 your `default` folder (1) is kept; otherwise the top scorer, with near-ties going to the local AI model's
 similarity. Each draft shows *why* its resume was picked.
+
+## Drafts mode
+
+With Drafts mode on (Settings, the Start screen, or `DELIVERY_MODE=drafts`), an approved email is built exactly as it
+would be sent and saved to your mailbox's Drafts folder instead, over IMAP with the same app password. Open your
+mail app, read it, and press Send yourself. Drafts count like sends for the daily cap and the repeat-email rules, and
+show as "In your Drafts" in Sent.
+
+## Keeping up to date
+
+Settings → **Updates** checks GitHub every few hours. **Update** pulls the new version, installs any new packages and
+restarts. If you've changed Runner's code yourself, it leaves updating to you (`git pull`).
+
+If nvoids changes its pages and Runner can't read them, a red line under the top bar says so (instead of Runner
+going quiet), and clears once it reads normally again.
+
+## On your phone
+
+Open your Runner address in Safari and choose Share → **Add to Home Screen**: it opens like an app. Settings →
+**Notify me about new jobs** shows a notification when new drafts are ready, while Runner is open (on iPhone, from the
+Home Screen app).
+
+## Development
+
+```sh
+npm test        # parsing, setup, remote access and sign-in checks; no network, no real data
+```
+
+Tests run on every push (GitHub Actions, macOS and Linux). See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Files
 
@@ -167,6 +195,16 @@ All in `data/` (gitignored): `runner.db` (SQLite: jobs, applications, locks, aud
 model, about 90 MB), and `resume-cache/` (local extracted resume text and matching vectors,
 reused until a resume file changes). The resume cache stays on your computer. CSV downloads:
 `/export/applications.csv`, `/export/jobs.csv`, `/export/events.csv`, `/export/locks.csv`.
+
+## Privacy
+
+- Runner runs only on your Mac. Your resumes, `.env` (with your email app password) and its database never leave it,
+  except the emails you approve, which go to the recruiter through your own mail provider.
+- Matching uses a small AI model that runs on your Mac; job descriptions and resumes aren't sent to any AI service.
+- Runner fetches public job pages from nvoids.com and, for updates, talks to GitHub. Nothing else.
+- Remote access is optional. When on, Cloudflare carries the traffic and checks the sign-in; Runner checks Cloudflare's
+  signed token on every request as well.
+- `.env`, `templates/email.txt`, `resume-lanes.json`, `.tunnel-token` and `data/` are gitignored: they're yours.
 
 ## Safety
 
@@ -187,3 +225,7 @@ Check Now. When a new draft for that recruiter
 is for a job in a different city, the draft shows a warning with **Add "I'm currently based in Dallas, TX."** and
 **Open That Email** (opens the exact email in Gmail). Said it on a call instead? Type the city in **You told them**
 on the draft; that beats Gmail until you clear it. Remote jobs and jobs with no city never warn. Code: `src/told.js`.
+
+## License
+
+[MIT](LICENSE)
