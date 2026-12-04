@@ -62,7 +62,8 @@ export const config = {
   priorityPaceMaxSeconds: num(process.env.PRIORITY_PACE_MAX_SECONDS, 20),
 
   // Vendor rules
-  maxPerRecipientPerWeek: num(process.env.MAX_PER_RECIPIENT_PER_WEEK, 3),
+  maxPerRecipientPerDay: num(process.env.MAX_PER_RECIPIENT_PER_DAY, 1),
+  maxPerRecipientPerWeek: num(process.env.MAX_PER_RECIPIENT_PER_WEEK, 7),
   duplicateWindowDays:    num(process.env.DUPLICATE_WINDOW_DAYS, 30),
   repostCooldownHours:    num(process.env.REPOST_COOLDOWN_HOURS, 3),
   repostSimilarity:       num(process.env.REPOST_SIMILARITY, 0.70),

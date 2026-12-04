@@ -283,7 +283,7 @@ async function holdAction(id, decision, btn) {
   if (decision === 'to_draft') { if (el === current) openItem(current, false, true); }
   else { markDone(el, 'Back in the queue'); watchApproved(id); }
 }
-// "You told them you're in Dallas": put the sentence at the end of your intro paragraph ("I am Jane…"), or after
+// "Location mentioned: Dallas": put the sentence at the end of your intro paragraph ("I am Jane…"), or after
 // the greeting if there isn't one. It's an edit like any other, so it stays even if you switch resumes.
 function addToldLine(btn) {
   const d = btn.closest('.draft'), ta = d?.querySelector('textarea[name=body]');

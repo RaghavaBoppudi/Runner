@@ -34,7 +34,10 @@
     }
     catch { if (detail === mine) mine.innerHTML = '<div class="empty small">Could not load this email.</div>'; }
   }
-  list.addEventListener('click', (e) => { const r = e.target.closest('.srow'); if (r && !e.metaKey && !e.ctrlKey) { e.preventDefault(); open(r); } });
+  list.addEventListener('click', (e) => {
+    if (e.target.closest('button')) return;   // Stop and Edit on a waiting email: its own action, not open/fold
+    const r = e.target.closest('.srow'); if (r && !e.metaKey && !e.ctrlKey) { e.preventDefault(); open(r); }
+  });
   card.addEventListener('toggle', () => { if (!card.open) close(); });
   document.addEventListener('keydown', (e) => {
     if (document.querySelector('dialog[open]')) return;
@@ -49,6 +52,7 @@
   box.addEventListener('input', () => {
     clearTimeout(timer);
     timer = setTimeout(async () => {
+      timer = 0;
       const q = box.value.trim();
       ctl?.abort(); ctl = new AbortController();
       try {
@@ -60,6 +64,22 @@
       } catch (e) { if (e.name !== 'AbortError') count.textContent = 'Search failed'; }
     }, 180);
   });
+  // Sends keep happening while the page is open: every 15 s (and on coming back to the tab) the Today / This week
+  // cards, the count and the list catch up. The list isn't redrawn while an email is open or a search is being typed,
+  // so nothing moves under you while you read.
+  async function refresh() {
+    if (document.visibilityState !== 'visible' || timer) return;
+    const q = box.value.trim();
+    let j; try { j = await (await fetch(`/sent/rows?q=${encodeURIComponent(q)}`)).json(); } catch { return; }
+    if (q !== box.value.trim()) return;   // typed meanwhile: the search answers instead
+    const sc = document.getElementById('sc');
+    if (sc && j.stats) sc.outerHTML = j.stats;
+    count.textContent = j.count;
+    if (!current && j.list !== lastList) { list.innerHTML = j.list; lastList = j.list; }
+  }
+  let lastList = '';
+  setInterval(refresh, 15_000);
+  document.addEventListener('visibilitychange', refresh);
   // A link to one email (?open=id, e.g. from a warning on a draft) opens the card at that email.
   // A link to one email (?open=id) arrives with it already open (drawn by the server): adopt it, don't redraw it.
   const want = new URLSearchParams(location.search).get('open');

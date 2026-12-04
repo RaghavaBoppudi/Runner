@@ -77,7 +77,7 @@ CREATE TABLE IF NOT EXISTS applications (
   hold_reason       TEXT,
   todays_folder     TEXT,                         -- the resume this vendor already got (same-day or repost hold)
   override_repost   INTEGER NOT NULL DEFAULT 0,   -- you chose "send anyway" on a repost hold
-  override_same_day INTEGER NOT NULL DEFAULT 0,   -- you chose "send anyway": a second, different resume today
+  override_same_day INTEGER NOT NULL DEFAULT 0,   -- you chose "Send Anyway": over the daily limit for this recruiter
   queued_at         TEXT,
   send_after        TEXT,                         -- not before this local time ("send tomorrow" / "next week")
   approved_at       TEXT,

@@ -36,7 +36,7 @@ function fill(tpl, vars) {
 export function firstName(name, email) {
   const w = (name ?? '').trim().split(/\s+/)[0]?.replace(/[^A-Za-z'-]/g, '');
   // "Maya", "maya" or "MAYA" → "Maya"; never a role word ("Hi Hr,", "Hi Team,").
-  if (w && w.length > 1 && /^[A-Za-z]/.test(w) && !/^(?:hr|team|recruiter|recruiters|recruiting|recruitment|admin|info|jobs|careers|hiring|talent|sales|support|staffing|contact|hello|dear|mr|ms|mrs)$/i.test(w))
+  if (w && w.length > 1 && /^[A-Za-z]/.test(w) && !/^(?:hr|team|recruiter|recruiters|recruiting|recruitment|admin|info|jobs|careers|hiring|talent|sales|support|staffing|contact|hello|dear|mr|ms|mrs|company|logo|profile)$/i.test(w))
     return w[0].toUpperCase() + w.slice(1).toLowerCase();
   const m = /^([a-z]{3,12})[._]([a-z]{2,})@/i.exec(email ?? '');
   return m ? m[1][0].toUpperCase() + m[1].slice(1).toLowerCase() : '';

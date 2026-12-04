@@ -69,3 +69,9 @@ test('detail: a repost with a new id and time gives the same JD (so the duplicat
   const repost = html.replaceAll('3867715', '3999999').replace('04:56 PM 04-Dec-26', '09:12 AM 05-Dec-26');
   assert.equal(parseJobDetail(repost).jd_text, parseJobDetail(html).jd_text);
 });
+
+test('signature: an image caption after the sign-off is not the recruiter name', async () => {
+  const { signatureName } = await load('scraper.js');
+  assert.equal(signatureName('Role: AI Engineer\n\nRegards,\nCompany Logo\nMaya Rao\nTalent Acquisition'), 'Maya Rao');
+  assert.equal(signatureName('Thanks & Regards\nCompany Logo'), '');
+});

@@ -11,8 +11,8 @@
 //   1. PERMANENT LOCK  vendor locked to resume folder N → that folder, always. Missing folder or poor fit → HOLD.
 //   2. REPOST          same vendor already got this job (same title within DUPLICATE_WINDOW_DAYS, or a JD
 //                      ≥ REPOST_SIMILARITY alike within REPOST_COOLDOWN_HOURS) → HOLD (you can "send anyway").
-//   3. SAME-DAY        same vendor already got a DIFFERENT resume today → HOLD (use today's resume / tomorrow).
-//   4. WEEKLY CAP      MAX_PER_RECIPIENT_PER_WEEK sends to this address since Monday 00:00 → HOLD (next week).
+//   3. WEEKLY CAP      MAX_PER_RECIPIENT_PER_WEEK sends to this address since Monday 00:00 → HOLD (next week).
+//   4. DAILY CAP       MAX_PER_RECIPIENT_PER_DAY sends to this address today → HOLD (tomorrow, or send anyway).
 import { domainToASCII } from 'node:url';
 import { config } from './config.js';
 import { db, fmtLocal, today } from './db.js';
@@ -225,6 +225,11 @@ function todaysFolder(address) {
     .get(v.address, today())?.resume_folder ?? null;
 }
 
+function dailyCount(address) {
+  const v = parseVendor(address); if (!v) return 0;
+  return db.prepare(`SELECT COUNT(*) n FROM applications WHERE status = 'sent' AND lower(to_email) = ? AND sent_at >= ?`).get(v.address, today()).n;
+}
+
 function weeklyCount(address) {
   const v = parseVendor(address); if (!v) return 0;
   return db.prepare(`SELECT COUNT(*) n FROM applications WHERE status = 'sent' AND lower(to_email) = ? AND sent_at >= ?`)
@@ -329,7 +334,7 @@ export function noticeFacts(app, job) {
                   WHERE j.jd_hash = ? AND a.status = 'sent' AND a.job_id != ? AND lower(a.to_email) != lower(?) ORDER BY a.sent_at DESC LIMIT 5`)
       .all(job.jd_hash, job.id, app.to_email).map(r => r.id)
     : [];
-  return { week: weeklySends(app.to_email), rp, tf: todaysFolder(app.to_email), mm: job.source !== 'manual' && manualMatch(job),
+  return { week: weeklySends(app.to_email), rp, mm: job.source !== 'manual' && manualMatch(job),
     prior: sameJdAtVendor(app.to_email, job), dups, lock: lockFor(app.to_email) };
 }
 
@@ -339,20 +344,21 @@ export function draftNotices(app, job, facts = noticeFacts(app, job)) {
   const claim = (rows) => rows.filter(r => !used.has(r.id) && used.add(r.id));
   const draftFolder = app.resume_folder;
   const sameTag = (r) => r.folder && r.folder === draftFolder ? 'same resume' : '';
-  const { week, rp, tf, mm, prior, dups, lock } = facts;
+  const { week, rp, mm, prior, dups, lock } = facts;
 
-  // 1. This address, this week (also carries the same-day and in-week repost checks).
-  const limit = config.maxPerRecipientPerWeek;
+  // 1. This address, this week (also carries the daily limit and the in-week repost check).
+  const limit = config.maxPerRecipientPerWeek, perDay = config.maxPerRecipientPerDay;
   const rpInWeek = Boolean(rp && week.some(w => w.id === rp.id));
-  const sameDay = Boolean(tf && tf !== draftFolder && !app.override_same_day);
-  const repostNote = (r) => `${r.why}.${r.folder && r.folder !== draftFolder ? ` This email uses ${draftFolder}; pick ${r.folder} in the Resume menu to resend the same one.` : ''}${held === 'repost' ? '' : app.override_repost ? ' You chose to send it again, so approving sends it.' : ' If you approve it, it goes to Needs attention instead of sending.'}`;
+  const todayN = week.filter(r => r.day === 'today').length;
+  const dayFull = todayN >= perDay && !app.override_same_day;
+  const repostNote = (r) => `${r.why}.${r.folder && r.folder !== draftFolder ? ` This email uses ${draftFolder}; pick ${r.folder} in the Resume menu to resend the same one.` : ''}${held === 'repost' ? '' : app.override_repost ? ' You chose to send it again, so approving sends it.' : ' If you approve it, it goes to Needs attention so you can choose.'}`;
   if (week.length) {
     const notes = [];
-    if (sameDay) notes.push(`Got your ${tf} resume today, and this email uses ${draftFolder}. ${held === 'same_day' ? 'Choose' : 'If you approve it, it goes to Needs attention so you can choose'}: Send Anyway, Use Same Resume, or Send Tomorrow.`);
-    if (rpInWeek) notes.push(`Marked “same job”: ${repostNote(rp)}`);
     if (week.length >= limit) notes.push(`Weekly limit reached. ${held === 'weekly_cap' ? 'Choose Send Next Week to send it on Monday.' : 'If you approve it, it goes to Needs attention, where Send Next Week sends it on Monday.'}`);
+    else if (dayFull) notes.push(`Daily limit reached: they already got ${todayN === 1 ? 'an email' : `${todayN} emails`} from you today. ${held === 'same_day' ? 'Choose Send Tomorrow, or Send Anyway to send it now.' : 'If you approve it, it goes to Needs attention, where Send Tomorrow sends it tomorrow.'}`);
+    if (rpInWeek) notes.push(`Marked “same job”: ${repostNote(rp)}`);
     out.push({ key: 'week', tone: notes.length ? 'bad' : 'info', title: 'Sent to this address this week', meter: { n: week.length, limit },
-      status: `${week.length} of ${limit}${week.length >= limit ? ' · full' : ''}`, notes,
+      status: `${todayN} of ${perDay} today · ${week.length} of ${limit} this week`, notes,
       rows: claim(week).map(r => ({ ...r, tag: rpInWeek && r.id === rp.id ? 'same job' : sameTag(r) })),
       held: held === 'same_day' || held === 'weekly_cap' || (held === 'repost' && rpInWeek) });
   }
@@ -393,10 +399,16 @@ export function draftNotices(app, job, facts = noticeFacts(app, job)) {
   const notes = JSON.parse(app.flags_json || '[]').filter(f => !REUSED_FLAG.test(f));
   if (app.thin) notes.push(`Thin posting: the job description names fewer than ${config.minJdSkills} known skills, so the resume picked is a guess. Check the Resume menu.`);
   if (notes.length) out.push({ key: 'post', tone: 'warn', title: 'Check the posting', status: `${notes.length} ${notes.length === 1 ? 'note' : 'notes'}`, notes });
-  return out.sort((a, b) => Number(b.held) - Number(a.held));   // the box that explains a hold comes first
+  // A personal mailbox (Gmail and the like) is where most "profile marketing" comes from: they ask for your details,
+  // book a "screening call", and the call is a pitch to market your profile. First box, right under a hold's.
+  const pv = parseVendor(app.to_email);
+  if (pv && FREE_MAIL.has(pv.domain) && pv.domain !== 'googlegroups.com') out.unshift({ key: 'personal', tone: 'warn',
+    title: 'Personal email address: may be profile marketing', status: pv.domain,
+    notes: [`${pv.address} is a personal ${pv.domain} address, not a company one. Posters on personal addresses often ask for your details and book a “screening call” that turns out to be a pitch to market your profile.`,
+      'Before you send details or take the call, ask which client the role is for and which company they work for.'] });
+  return out.sort((a, b) => Number(b.held) - Number(a.held));   // the box that explains a hold comes first (stable: the rest keep their order)
 }
 
-export function weeklyLimit() { return config.maxPerRecipientPerWeek; }
 
 export function resolveForSend(app, job) {
   let folder = app.resume_folder;
@@ -433,15 +445,16 @@ export function resolveForSend(app, job) {
     }
   }
 
-  const tf = todaysFolder(app.to_email);
-  if (tf && tf !== folder && !app.override_same_day) {
-    return { action: 'hold', kind: 'same_day', todays_folder: tf,
-      reason: `${app.to_email} already got your ${tf} resume today. Send Anyway sends this one with ${folder} (for a different job), Use Same Resume sends ${tf} again, or Send Tomorrow.` };
-  }
-
   const wk = weeklyCount(app.to_email);
   if (wk >= config.maxPerRecipientPerWeek) {
     return { action: 'hold', kind: 'weekly_cap', reason: `${app.to_email} already got ${wk} emails from you this week (your limit is ${config.maxPerRecipientPerWeek}). Send Next Week sends it on Monday${weeklyLine(app.to_email)}` };
+  }
+
+  const day = dailyCount(app.to_email);
+  if (day >= config.maxPerRecipientPerDay && !app.override_same_day) {
+    const tf = todaysFolder(app.to_email);
+    return { action: 'hold', kind: 'same_day', todays_folder: tf,
+      reason: `${app.to_email} already got ${day === 1 ? 'an email' : `${day} emails`} from you today${tf ? ` (with your ${tf} resume)` : ''}, and your limit is ${config.maxPerRecipientPerDay} a day. Send Tomorrow sends this one tomorrow; Send Anyway sends it now.` };
   }
 
   return { action: 'send', folder, path, rebuild };

@@ -76,5 +76,6 @@ if (process.env.RUNNER_SERVICE === '1') {
   for (const dir of ['src', 'public', 'templates']) {
     try { watch(join(ROOT, dir), { recursive: true }, changed(dir)); } catch (e) { logEvent('warn', 'reload', null, `Can't watch ${dir}: ${e.message}`); }
   }
-  try { watch(join(ROOT, '.env'), changed('.env')); } catch { /* no .env */ }
+  // .env is watched through its folder: editors and sed save by replacing the file, which a watch on the file itself misses.
+  try { watch(ROOT, (event, file) => { if (String(file) === '.env') changed('.env')(event, ''); }); } catch (e) { logEvent('warn', 'reload', null, `Can't watch .env: ${e.message}`); }
 }

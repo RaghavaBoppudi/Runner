@@ -170,7 +170,7 @@ export function unskip(id) {
 export function resolveHold(id, decision, folder) {
   let app = mustGet(id);
   if (app.status !== 'held') throw new Error(`This email is ${whereIs(app.status)}, not in Needs attention.`);
-  if (folder && folder !== app.resume_folder && !['use_today', 'use_lock', 'send_same_resume'].includes(decision)) {
+  if (folder && folder !== app.resume_folder && !['use_lock', 'send_same_resume'].includes(decision)) {
     const lock = lockFor(app.to_email);
     if (lock && lock.resume_folder !== folder) throw new Error(`This recruiter is locked to the ${lock.resume_folder} resume (Settings → Resume locks).`);
     app = switchResume(app, folder);
@@ -183,11 +183,6 @@ export function resolveHold(id, decision, folder) {
     logEvent('info', 'hold_resolved', app.job_id, `Held email (${app.hold_kind}): ${why}`);
   };
   switch (decision) {
-    case 'use_today': {
-      if (!app.todays_folder) throw new Error('No resume was sent to this recruiter today.');
-      switchResume(app, app.todays_folder);
-      return requeue({}, `use today's resume (folder ${app.todays_folder})`);
-    }
     case 'use_lock': {
       const lock = lockFor(app.to_email);
       if (!lock) throw new Error('This recruiter is not locked any more.');
@@ -207,7 +202,7 @@ export function resolveHold(id, decision, folder) {
       return requeue({ override_repost: 1 }, `send anyway with the same resume they already got (folder ${prev})`);
     }
     case 'send_anyway':  return requeue({ override_repost: 1 }, 'send anyway (you confirmed it is not a repost)');
-    case 'send_anyway_today': return requeue({ override_same_day: 1 }, `send anyway: a second resume (${app.resume_folder}) to this vendor today`);
+    case 'send_anyway_today': return requeue({ override_same_day: 1 }, 'send anyway: over the daily limit for this recruiter');
     case 'retry':        return requeue({}, 'retry');
     case 'to_draft': {   // back to an editable draft (e.g. to remove a job ID/location you typed in)
       updateApp(app.id, { status: 'draft', queued_at: null, hold_kind: null, hold_reason: null, todays_folder: null });

@@ -533,6 +533,10 @@ body:not(.drawer-open) .drawer { transition: transform .5s var(--spring), visibi
 .srow .s { grid-column: 1; color: var(--ink-2); font-size: 0.8125rem; overflow-wrap: anywhere; }
 .srow .s b { color: var(--ink); }
 .srow .rst { grid-column: 2; color: var(--ink-2); font-size: 0.8125rem; text-align: right; }
+div.srow { cursor: pointer; }
+div.srow a.t { color: var(--ink); }
+@media (hover: hover) and (pointer: fine) { div.srow a.t:hover { text-decoration: none; } }
+.srow .rst:has(button) { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
 .sdetail { margin: 6px 0 14px; padding: 0 14px 14px; border-radius: 10px; background: var(--paper); animation: rv-drop var(--spring-d) var(--spring); }
 .sdetail .d-head { padding-top: 22px; }
 .sdetail .d-head h1 { display: none; }   /* the row above already names the job */

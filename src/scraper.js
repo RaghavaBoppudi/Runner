@@ -266,11 +266,14 @@ export function parseJobDetail(html) {
 }
 
 // Posts without a "From:" block are signed at the bottom: "Thanks & Regards\nMaya Rao\nTechnical Recruiter".
+const NOT_A_NAME = /\b(?:company|logo|profile|photo|picture|image|icon|banner|linkedin|signature|verified|premium|view|follow)\b/i;
 export function signatureName(jd) {
   const lines = jd.split('\n').map(l => l.trim());
   for (let i = lines.length - 1; i >= 0; i--) {
     if (!/^(?:thanks?(?:\s*(?:&|and)\s*regards?)?|(?:best|warm|kind)\s+regards|regards|thank\s+you|sincerely)\s*[,.!:-]*$/i.test(lines[i])) continue;
-    const next = lines.slice(i + 1).find(Boolean) ?? '';
+    // The name is the first name-shaped line after the sign-off. Pasted posts carry image captions there ("Company
+    // Logo", "Profile Photo"), so lines with those words are passed over, up to three lines down.
+    const next = lines.slice(i + 1).filter(Boolean).slice(0, 3).find(l => !NOT_A_NAME.test(l)) ?? '';
     if (/^[A-Z][a-z'-]+(?:\s+[A-Z][a-z'-]+){0,2}$/.test(next)) return next;
   }
   return '';

@@ -7,9 +7,13 @@
 //               2. In between, every 30 min, what you've sent since the last read to each recruiter with an email
 //                  waiting on you, so a city you mention at noon shows on their draft before the evening sweep.
 //               Quoted replies are cut off; the newest such line wins; the draft links to that email in Gmail.
-//   By hand     for what you said on a call or WhatsApp: the "You told them" box on the draft. A city you set by
+//   By hand     for what you said on a call or WhatsApp: the "Location mentioned" box on the draft. A city you set by
 //               hand beats Gmail until you clear it.
 // Runner's own emails never say where you live, so this only ever reflects what you wrote or typed yourself.
+//
+// The same per-recruiter read also asks Gmail whether that recruiter has written to you directly (you in To or Cc,
+// auto-replies left out), so a draft to someone you're already talking with says so: a fresh email about another job
+// does little there. A requirement blast you were BCC'd on doesn't count.
 import { ImapFlow } from 'imapflow';
 import { config, emailConfigured } from './config.js';
 import { db, now, fmtLocal, logEvent, getState, setState } from './db.js';
@@ -25,6 +29,15 @@ CREATE TABLE IF NOT EXISTS told_locations (
   quote       TEXT,                               -- the sentence it came from (gmail)
   subject     TEXT,
   updated_at  TEXT NOT NULL
+);
+-- Recruiters who have written to you directly (from the per-recruiter read). count 0 = checked, nothing found.
+CREATE TABLE IF NOT EXISTS conversations (
+  address     TEXT PRIMARY KEY,                   -- recruiter address, lowercase
+  count       INTEGER NOT NULL,                   -- emails from them to you
+  last_at     TEXT,                               -- local time of the newest
+  subject     TEXT,
+  message_id  TEXT,                               -- the newest one's Message-ID, for the Gmail link
+  checked_at  TEXT NOT NULL
 );
 -- Every time you said it, not just the newest: the recruiter page lists them, and the Recruiters column shows each
 -- city once. One row per email and city (a typed city gets 'manual:<time>' as its key).
@@ -70,6 +83,17 @@ const READER_VERSION = '3';   // 3: keeps every statement (told_history), not ju
 const TICK_SECONDS = 120;
 const MAX_MESSAGES = 25;       // newest emails read per recruiter
 
+export const conversationWith = (address) => db.prepare(`SELECT * FROM conversations WHERE address = ?`).get(String(address ?? '').trim().toLowerCase()) ?? null;
+const CONVO_QUERY = (a) => `from:${a} to:me -subject:"automatic reply" -subject:"out of office" -subject:autoreply -subject:"auto reply"`;
+async function readConversation(client, a) {
+  const uids = (await client.search({ gmraw: CONVO_QUERY(a) }, { uid: true })) || [];
+  let last = null;
+  if (uids.length) [last] = await client.fetchAll([Math.max(...uids)], { uid: true, envelope: true, internalDate: true }, { uid: true });
+  db.prepare(`INSERT INTO conversations (address, count, last_at, subject, message_id, checked_at) VALUES (?, ?, ?, ?, ?, ?)
+              ON CONFLICT(address) DO UPDATE SET count = excluded.count, last_at = excluded.last_at, subject = excluded.subject,
+              message_id = excluded.message_id, checked_at = excluded.checked_at`)
+    .run(a, uids.length, last?.internalDate ? fmtLocal(new Date(last.internalDate)) : null, last?.envelope?.subject ?? null, last?.envelope?.messageId ?? null, now());
+}
 export const toldFor = (address) => db.prepare(`SELECT * FROM told_locations WHERE address = ?`).get(String(address ?? '').trim().toLowerCase()) ?? null;
 
 export function setToldManually(address, place) {
@@ -307,6 +331,7 @@ async function scanAddresses(addresses) {
           }
         }
         if (hit) found++;
+        await readConversation(client, a);
         setState(`told_scan:${a}`, now());
       }
     } finally { lock.release(); }
@@ -388,16 +413,17 @@ export function sweepNow() {
   runSweep(!getState('told_sweep_at', '') || getState('told_reader', '') !== READER_VERSION);
 }
 
-// Recruiters with an email still waiting on you (Ready, Needs attention, Queued), not read in the last 30 min.
+// Recruiters with an email still waiting on you (Ready, Needs attention, Queued), not read in the last 30 min, or
+// never checked for a conversation (so the conversation check reaches every waiting recruiter on its first tick).
 function staleAddresses() {
   const cutoff = fmtLocal(new Date(Date.now() - SCAN_EVERY_MIN * 60_000));
   return db.prepare(`SELECT DISTINCT lower(to_email) a FROM applications WHERE status IN ('draft','held','queued','failed')`).all()
-    .map(r => r.a).filter(a => a && getState(`told_scan:${a}`, '') < cutoff);
+    .map(r => r.a).filter(a => a && (getState(`told_scan:${a}`, '') < cutoff || !conversationWith(a)));
 }
 
 export function startToldScanner() {
   // It searches with Gmail's own search syntax (X-GM-RAW), so it only runs for Gmail.
-  if (config.mail.id !== 'gmail') { logEvent('info', 'told', null, `"You told them you're in…" reads Gmail only; off for ${config.mail.name}`); return () => {}; }
+  if (config.mail.id !== 'gmail') { logEvent('info', 'told', null, `"Location mentioned" reads Gmail only; off for ${config.mail.name}`); return () => {}; }
   let timer, busy = false, stopped = false;
   const tick = async () => {
     if (busy || stopped) return;
