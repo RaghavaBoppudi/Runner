@@ -8,7 +8,7 @@ yourself instead. Sending is paced like a person and re-checked against your rul
 Runner runs on your own Mac. Your resumes, your email login and everything it finds stay there: there is no Runner
 server, account or tracking. See [Privacy](#privacy).
 
-<p align="center"><img src="docs/screenshots/start-dark.png" width="49%" alt="Runner's Start screen at night"> <img src="docs/screenshots/start-light.png" width="49%" alt="Runner's Start screen by day"></p>
+<p align="center"><img src="docs/screenshots/start-dark.png" width="49%" alt="Runner's Start screen in Dark"> <img src="docs/screenshots/start-light.png" width="49%" alt="Runner's Start screen in Light"></p>
 
 ## Install
 
@@ -88,8 +88,8 @@ send a test, export, switch theme, or search everything (emails, names, phone nu
 The top bar shows what needs you (Gmail not connected, a failed check, failed sends, dry run), whether the watcher and
 sending are on, the countdown to the next send and today's count.
 
-Look: Archivo (bundled in `public/fonts` under the SIL Open Font License), cream and ink with one orange accent,
-1px rules and no boxes (`public/runner.css`); light by default, the sun/moon button switches to dark. Page code is
+Look: Apple's system font and neutrals with one blue accent (`public/runner.css`); dark by default, Settings →
+Appearance switches to light and the choice stays. Page code is
 in `public/app.js` (shared: actions, ⌘K, paste screen), `queue.js`, `sent.js` and `settings.js`; messages,
 confirmations and drop-down menus are drawn by `public/dialogs.js` and `public/menus.js`.
 

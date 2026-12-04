@@ -371,7 +371,7 @@ export function draftNotices(app, job, facts = noticeFacts(app, job)) {
     out.push({ key: 'manual', tone: sameRecruiter ? 'bad' : 'warn',
       title: sameRecruiter ? 'Already sent this job to this recruiter (pasted JD)' : 'Same role pasted earlier, different recruiter',
       notes: sameRecruiter ? [] : ['Two vendors submitting you to the same end client can cause a double submission. Ask this recruiter who the client is before approving.'],
-      status: mm.how, rows: claim(sendsById([mm.id])).map(r => ({ ...r, tag: r.status === 'sent' ? 'manual' : 'queued' })), showTo: true });
+      status: mm.how, rows: claim(sendsById([mm.id])).map(r => ({ ...r, tag: r.status === 'sent' ? 'manual' : 'queued' })) });
   }
   // 4. Others at the same company: the same job (resume reused) and a different resume recently.
   const cc = companyConflict(app.to_email, draftFolder);
@@ -380,12 +380,12 @@ export function draftNotices(app, job, facts = noticeFacts(app, job)) {
     const notes = [];
     if (prior && coRows.some(r => r.id === prior.id)) notes.push(`Same job (${prior.how}) went out with ${prior.folder}${prior.folder === draftFolder ? ', and this email uses it too' : `; this email uses ${draftFolder}`}.`);
     if (cc && coRows.some(r => r.id === cc.id)) notes.push(`A colleague got ${cc.resume_folder}, a different resume from this email's ${draftFolder}.`);
-    out.push({ key: 'company', tone: 'warn', title: 'Sent to someone else at this company', notes, rows: coRows, showTo: true, held: held === 'same_jd_edited' });
+    out.push({ key: 'company', tone: 'warn', title: 'Sent to someone else at this company', notes, rows: coRows, held: held === 'same_jd_edited' });
   }
   // 5. The same JD through another vendor.
   if (dups.length) {
     const rows = claim(sendsById(dups)).map(r => ({ ...r, tag: 'same JD' }));
-    if (rows.length) out.push({ key: 'jd', tone: 'warn', title: 'Same job description sent through another recruiter', notes: ['Two recruiting firms submitting you to the same job can cause a double submission. Ask this recruiter who the client is before approving.'], rows, showTo: true });
+    if (rows.length) out.push({ key: 'jd', tone: 'warn', title: 'Same job description sent through another recruiter', notes: ['Two recruiting firms submitting you to the same job can cause a double submission. Ask this recruiter who the client is before approving.'], rows });
   }
   // 6. Lock.
   if (lock) out.push({ key: 'lock', tone: 'warn', title: `Locked to ${lock.resume_folder} (Settings → Resume locks)`, status: lockLabel(lock), notes: lock.reason ? [lock.reason] : [], held: ['lock_missing', 'lock_edited', 'lock_low_fit'].includes(held) });

@@ -32,6 +32,9 @@ export const config = {
 
   pollSeconds:     Math.max(60, num(process.env.POLL_SECONDS, 60)),
   maxCatchupPages: num(process.env.MAX_CATCHUP_PAGES, 3),
+  // Dice: read today's Third Party AI/ML searches every DICE_POLL_MINUTES (logged out). DICE_WATCH=0 turns it off.
+  diceWatch:       bool(process.env.DICE_WATCH, true),
+  dicePollMinutes: Math.max(10, num(process.env.DICE_POLL_MINUTES, 20)),
   // nvoids stamps posting times in India time (IST, UTC+5:30) with no zone in the string.
   nvoidsUtcOffsetMinutes: num(process.env.NVOIDS_UTC_OFFSET_MINUTES, 330),
 

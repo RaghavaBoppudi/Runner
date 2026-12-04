@@ -550,7 +550,7 @@ export function appendHistory(app, job) {
 - **Resume folder:** ${app.resume_folder} (${app.match_score ?? '?'}% match) — \`${app.resume_path}\`
 - **Location:** ${app.location || job.location_listed || 'unknown'}
 - **Approved:** ${app.approved_at ?? ''} · **Sent:** ${app.sent_at ?? ''}
-- **Posting:** ${job.source === 'manual' ? `MANUAL #${job.id} (pasted by you${job.ref_id ? `, their job ID ${job.ref_id}` : ''})` : `${job.url} (nvoids #${job.id}, posted ${job.posted_raw ?? ''})`}
+- **Posting:** ${job.source === 'manual' ? `MANUAL #${job.id} (pasted by you${job.ref_id ? `, their job ID ${job.ref_id}` : ''})` : job.source === 'dice' ? `${job.url} (Dice #${job.id}${job.posted_utc ? `, posted ${job.posted_utc}` : ''})` : `${job.url} (nvoids #${job.id}, posted ${job.posted_raw ?? ''})`}
 - **Subject:** ${app.subject}
 
 \`\`\`

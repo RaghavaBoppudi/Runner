@@ -82,7 +82,7 @@ function page(env, template, { base = '/setup', preview = false } = {}) {
   const v = (k, d = '') => esc(env[k] ?? d);
   const field = (id, label, input, hint = '') => `<label class="sf" for="${id}"><span>${label}</span>${input}${hint ? `<small>${hint}</small>` : ''}</label>`;
   return `<!doctype html>
-<html lang="en" data-theme="dunes">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">

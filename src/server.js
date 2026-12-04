@@ -18,8 +18,9 @@ import { db, getState, setState, logEvent, getApp, getJob, setDryRun, today, set
 import { sendTestToSelf, verifyEmail, setCcEmails, HISTORY_PATH } from './email.js';
 import { listResumeFiles, saveLane } from './resumes.js';
 import { pollOnce, rescue, rematchLowMatch, applyAnyway } from './pipeline.js';
+import { markDice, openDiceJob, revealDiceResume } from './dice.js';
 import { queueStatus, setSendingPaused, setRunner, runnerRunning } from './mailer.js';
-import { approve, setResume, cancelQueued, skip, unskip, resolveHold, setLock, removeLock, rematch, rematchAll, rematchSome, rematchStatus, stopRematch, editQueued, setVendorStatus, addBlacklist, removeBlacklist } from './actions.js';
+import { approve, setResume, stopQueued, skip, unskip, resolveHold, setLock, removeLock, rematch, rematchAll, rematchSome, rematchStatus, stopRematch, setVendorStatus, addBlacklist, removeBlacklist } from './actions.js';
 import { addManualJob, previewManualJob } from './manual.js';
 import { viaCloudflare, verifyAccessToken, remoteProblems } from './access.js';
 import { mountSetupPreview } from './setup.js';
@@ -65,7 +66,11 @@ function guard(req, res, next) {
   if (!remote) return rest();
 
   req.remote = true;
-  res.setHeader('Cache-Control', 'private, no-store');   // nothing from the dashboard is kept in shared caches
+  // private, no-store: nothing from the dashboard is kept in shared caches. no-transform: Cloudflare must deliver the page
+  // byte for byte. Without it, zone features (Rocket Loader, Email Obfuscation, the Web Analytics beacon) rewrite the HTML:
+  // Rocket Loader defers the head script that sets the theme before the first paint, so every load flashed Dark then
+  // Light, and Email Obfuscation swaps recruiter addresses for placeholders whose decoder the CSP (rightly) blocks.
+  res.setHeader('Cache-Control', 'private, no-store, no-transform');
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('X-Frame-Options', 'DENY');
   verifyAccessToken(req.headers['cf-access-jwt-assertion']).then((email) => { req.user = email; rest(); }, (e) => {
@@ -96,7 +101,7 @@ export function startServer() {
   mountSetupPreview(app);   // /setup/preview: the first-run setup page as a new user sees it; saves nothing
   app.get(/^(?!\/(?:api|static|export|setup)\/|\/manifest\.webmanifest$)/, (req, res, next) => {
     if (runnerRunning()) return next();
-    res.set('Cache-Control', 'no-store').send(startPage());
+    res.set('Cache-Control', 'private, no-store, no-transform').send(startPage());
   });
 
   // Pages
@@ -198,6 +203,16 @@ export function startServer() {
     catch { throw new Error('Could not open Firefox. Is it installed in Applications?'); }
   }));
   app.post('/api/poll', ok(() => pollOnce({ force: true })));
+  // Apply on Dice (Boards): open the job in Firefox, show the picked resume in Finder, mark applied / skip / undo.
+  app.post('/api/dice/:id/:what', ok(async req => {
+    const what = req.params.what;
+    if (what === 'open' || what === 'resume') {
+      if (req.remote) throw new Error(what === 'open' ? 'Opens Firefox on the Mac only' : 'Shows the file in Finder on the Mac only');
+      return what === 'open' ? openDiceJob(req.params.id) : revealDiceResume(req.params.id);
+    }
+    if (!['applied', 'skip', 'undo'].includes(what)) throw new Error('Unknown action');
+    markDice(req.params.id, what);
+  }));
   app.post('/api/rescue', ok(req => rescue(Number(req.body?.hours ?? 6))));
   app.post('/api/rematch-low/:id', ok(req => rematchLowMatch(req.params.id)));
   app.post('/api/apply-anyway/:id', ok(req => applyAnyway(req.params.id)));
@@ -225,8 +240,7 @@ export function startServer() {
     logEvent('info', 'bulk', null, `Bulk ${action}: ${done} of ${ids.length} done${errors.length ? `, ${errors.length} failed` : ''}`);
     return { done, errors };
   }));
-  app.post('/api/cancel/:id', ok(req => { cancelQueued(req.params.id); }));
-  app.post('/api/edit-queued/:id', ok(req => { editQueued(req.params.id, req.body ?? {}); }));
+  app.post('/api/stop/:id', ok(req => { stopQueued(req.params.id); }));
   app.post('/api/hold/:id', ok(req => { resolveHold(req.params.id, String(req.body?.decision ?? ''), req.body?.resume_folder ? String(req.body.resume_folder) : undefined); }));
   app.post('/api/locks', ok(req => { setLock(req.body ?? {}); }));
   app.post('/api/locks/:id/delete', ok(req => { removeLock(req.params.id); }));

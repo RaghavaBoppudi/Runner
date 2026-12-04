@@ -132,9 +132,9 @@ if (document.querySelector('[data-countdown]')) { setInterval(tick, 1000); tick(
 // data-do='["cardAction", "/api/skip/5", 5, "@el", "Skipped"]'. "@el" is the control itself, "@event" the event.
 // Only the page functions listed here can be called, and nothing in the page is ever run as code, so the server can
 // forbid inline script entirely.
-const ACTIONS = new Set(['flip', 'stopRematch', 'pollNow', 'syncResumes', 'testSend', 'applyAnyway', 'simple', 'copyText', 'openBoard',
+const ACTIONS = new Set(['flip', 'stopRematch', 'stopQueued', 'pollNow', 'syncResumes', 'testSend', 'applyAnyway', 'simple', 'copyText', 'openBoard', 'openDice',
   // Queue (queue.js)
-  'toggleSelect', 'selectAllShown', 'bulk', 'saveTold', 'addToldLine', 'cardAction', 'holdAction', 'approveCard', 'pullBack', 'saveQueued',
+  'toggleSelect', 'selectAllShown', 'bulk', 'saveTold', 'addToldLine', 'cardAction', 'holdAction', 'approveCard',
   // Settings and a recruiter's page (settings.js)
   'addLock', 'blrm', 'bladd', 'verify', 'saveCc', 'saveLane', 'doRescue', 'rtold', 'rsave', 'rlock', 'blockAddr']);
 function runAction(el, e, attr) {
@@ -153,6 +153,15 @@ document.addEventListener('change', (e) => {
   const el = e.target instanceof Element ? e.target.closest('[data-change]') : null;
   if (el) runAction(el, e, 'data-change');
 });
+// Stop an approved email before it goes out (Queue's Queued list, or a waiting email on Sent): it leaves the send line
+// and opens in Ready to edit. Approving it again puts it back in its old place in line.
+async function stopQueued(id, btn) {
+  if (btn) btn.disabled = true;
+  let j; try { j = await post(`/api/stop/${id}`); } catch (e) { j = { ok: false, error: e.message }; }
+  if (j.ok) { location.href = `/?open=${id}`; return; }
+  rvAlert(j.error || 'Could not stop it');
+  if (btn) btn.disabled = false;
+}
 // Copy a value (a recruiter's phone) and say so on the button for a moment.
 async function copyText(b, text) {
   try { await navigator.clipboard.writeText(text); } catch { rvAlert('Could not copy. Select the number and copy it instead.'); return; }
@@ -355,6 +364,16 @@ function openBoard(e, i) {
   if (!/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) return true;   // away from the Mac: open it right here
   const href = e.currentTarget.href;
   post('/api/open-board', { i }).then(j => { if (!j.ok) { rvAlert(j.error || 'Could not open Firefox'); window.open(href, '_blank', 'noopener'); } })
+    .catch(() => window.open(href, '_blank', 'noopener'));
+  return false;
+}
+
+// A Dice job from Apply on Dice: Firefox on the Mac, like the board searches.
+function openDice(e, id) {
+  if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return true;
+  if (!/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) return true;
+  const href = e.currentTarget.href;
+  post(`/api/dice/${id}/open`, {}).then(j => { if (!j.ok) { rvAlert(j.error || 'Could not open Firefox'); window.open(href, '_blank', 'noopener'); } })
     .catch(() => window.open(href, '_blank', 'noopener'));
   return false;
 }

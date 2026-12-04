@@ -167,6 +167,69 @@ export async function fetchJobDetail(url) {
   return parsed;
 }
 
+// The job page's table is: "<title> at <location>", "Email: …", the post, "<email> View All", the posted time.
+// Only the post is the JD. nvoids wraps it in its own header (short link, permalink, From:/Reply to:) and
+// trailer ("Keywords: …", title, email, links); both are cut so the JD is exactly what the recruiter wrote,
+// starting at its first line (Role / Location / Contract …). Headings inside the post, such as a
+// "Job Description:" section, are kept as written.
+const URL_LINE = /^(?:https?:\/\/|www\.)\S+$/i;
+const TIME_ONLY = new RegExp(`^\\s*${TIME_RE.source}\\s*$`, 'i');
+function isChromeCell(c, i) {
+  const t = c.replace(/\s+/g, ' ').trim();
+  if (!t) return true;
+  if (/^Email:\s*\S+@\S+$/i.test(t)) return true;                     // "Email: recruiter@…"
+  if (/^\S+@\S+\s*View All$/i.test(t) || /^View All$/i.test(t)) return true; // poster link row
+  if (TIME_ONLY.test(t)) return true;                                    // "04:56 PM 04-Dec-26"
+  if (i === 0 && / at /.test(t) && t.length < 200 && !/\n/.test(c.trim())) return true; // title row
+  return false;
+}
+export function postBody(cells) {
+  const lines = cells.filter((c, i) => !isChromeCell(c, i)).join('\n')
+    .split('\n').map(l => l.replace(/[ \t]+/g, ' ').trim());
+
+  // Header: everything up to "Reply to:" (or the From: block's end) when it opens the post.
+  let start = 0;
+  const head = lines.slice(0, 30);
+  const reply = head.findIndex(l => /^Reply to:/i.test(l));
+  const from = head.findIndex(l => /^From:/i.test(l));
+  if (reply >= 0) start = reply + 1;
+  else if (from >= 0) {
+    // From:, then name/company/email lines up to the first blank line after some content.
+    let i = from + 1, seen = false;
+    while (i < lines.length && !(seen && !lines[i])) { if (lines[i]) seen = true; i++; }
+    start = i;
+  }
+  while (start < lines.length && (!lines[start] || URL_LINE.test(lines[start]))) start++;
+  // A page-level "Job Description -" heading right at the top: drop the heading, keep any text on its line.
+  if (start < lines.length && /^Job Description\s*[-:–]/i.test(lines[start])) {
+    const rest = lines[start].replace(/^Job Description\s*[-:–]\s*/i, '');
+    if (rest) lines[start] = rest; else start++;
+  }
+
+  // Trailer: nvoids appends "Keywords: …" then the title, email and links. Cut from the last one.
+  let end = lines.length;
+  for (let i = lines.length - 1; i > start; i--) if (/^Keywords:/i.test(lines[i])) { end = i; break; }
+  while (end > start && (!lines[end - 1] || URL_LINE.test(lines[end - 1]))) end--;
+
+  return lines.slice(start, end).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+// Re-reads an old posting for the JD backfill. Unlike fetchJobDetail it doesn't feed the "nvoids changed its
+// job pages" alarm, since old posts are often taken down. Gone → null.
+export async function rereadJobDetail(url) {
+  let html;
+  try { html = await fetchText(url); }
+  catch (e) {
+    if (!/HTTP (404|410)/.test(e.message)) {
+      const alt = otherDetailUrl(url);
+      if (!alt) throw e;
+      try { html = await fetchText(alt); } catch (e2) { if (/HTTP (404|410)/.test(e2.message)) return null; throw e2; }
+    } else return null;
+  }
+  const d = parseJobDetail(html);
+  return d.jd_text && d.jd_text.length >= 40 ? d : null;
+}
+
 export function parseJobDetail(html) {
   const $ = cheerio.load(html);
   // "View All" links carry the poster's address in plain text (old layout): read them before decoding.
@@ -175,7 +238,7 @@ export function parseJobDetail(html) {
   const scope = $('#outer table').length ? $('#outer table') : $('table').length ? $('table') : $('body');
   const cells = scope.find('td').toArray().map(td => {
     $(td).find('br').replaceWith('\n');
-    return $(td).text().replace(/ /g, ' ');
+    return $(td).text().replace(/\u00a0/g, ' ');
   });
   const all = cells.join('\n');
 
@@ -185,17 +248,17 @@ export function parseJobDetail(html) {
   const recruiterEmail = ([replyTo, emailCell.match(EMAIL_RE)?.[0], ...linkEmails, ...(all.match(new RegExp(EMAIL_RE.source, 'gi')) ?? [])]
     .find(ok) ?? '').trim().toLowerCase();
 
-  // Posts with a From:/Job Description header (new layout's richer posts) → the text after the heading.
-  // Plain posts (every post in the old layout, and some today) → all cells, as the bot has always read them.
   const fromBlock = /From:\s*([\s\S]*?)(?:Reply to:|Job Description)/i.exec(all)?.[1] ?? '';
   const fromLines = fromBlock.split('\n').map(l => l.trim().replace(/,$/, '')).filter(l => l && !EMAIL_RE.test(l));
-  const jdIdx = all.search(/Job Description\s*-?/i);
-  const jd = (jdIdx >= 0 ? all.slice(jdIdx).replace(/^Job Description\s*-?\s*/i, '') : all)
-    .split('\n').map(l => l.trim()).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  const jd = postBody(cells);
+  // "From:" often carries only a handle ("maya"); the signature has the full name ("Maya Rao").
+  const signed = signatureName(jd);
+  const fromName = fromLines[0] ?? '';
+  const name = signed && fromName && signed.toLowerCase().startsWith(fromName.toLowerCase()) ? signed : (fromName || signed);
 
   return {
     recruiter_email: recruiterEmail,
-    recruiter_name: fromLines[0] || signatureName(jd),
+    recruiter_name: name,
     company: fromLines[1] ?? '',
     jd_text: jd,
     location_jd: extractLocation(jd),

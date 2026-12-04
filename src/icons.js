@@ -1,7 +1,7 @@
 // Runner dashboard icons, imported by src/ui.js.
 //
 // Outline icons from Lucide (https://lucide.dev, ISC licence): a 24×24 grid, 2px round-capped strokes,
-// no fills. Drawn at 16px they render with a ~1.33px stroke, close to the stem weight of Archivo at
+// no fills. Drawn at 16px they render with a ~1.33px stroke, close to the system font's stem weight at
 // 13px/500, so icons sit with the text instead of shouting over it. Colour comes from currentcolor.
 // Keep to one family: add new icons from Lucide, unmodified, rather than drawing them by hand.
 

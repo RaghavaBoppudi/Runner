@@ -235,7 +235,7 @@ async function approveCard(id, btn) {
   btn.disabled = true;
   const el = list.querySelector(`.item[data-id="${id}"]`);
   let j; try { j = await post(`/api/approve/${id}`, data); } catch (e) { j = { ok: false, error: `Could not reach Runner: ${e.message}` }; }
-  if (j.ok) { markDone(el, 'Queued'); watchApproved(id); return; }
+  if (j.ok) { const title = el?.querySelector('.t')?.textContent ?? ''; markDone(el, 'Queued'); watchApproved(id); offerUndo(el, id, title, 'approve'); return; }
   const m = c.isConnected && c.querySelector('.msg');
   if (m) m.textContent = j.error; else rvAlert(j.error || 'Approve failed');
   btn.disabled = false;
@@ -252,26 +252,28 @@ async function cardAction(url, id, btn, doneText, confirmText) {
 }
 
 // Skipping asks nothing: it happens at once and offers Undo for a few seconds (⌘Z works too). Undo puts the email
-// back in Ready and opens it again.
+// back in Ready and opens it again. Approving offers Stop the same way, for a typo spotted right after: the email
+// leaves the send line and opens in Ready to fix (it can still be stopped later from Queued, until it goes out).
 let undoTimer = 0;
-function offerUndo(el, id, title) {
+function offerUndo(el, id, title, kind = 'skip') {
+  const skip = kind === 'skip';
   let t = document.getElementById('rv-undo');
   if (!t) { t = document.createElement('div'); t.id = 'rv-undo'; t.className = 'undo'; t.setAttribute('role', 'status'); document.body.append(t); }
   const hide = () => { t.classList.remove('on'); clearTimeout(undoTimer); };
-  const label = document.createElement('span'); label.textContent = title ? `Skipped “${title}”` : 'Skipped';
-  const b = document.createElement('button'); b.type = 'button'; b.className = 'small'; b.textContent = 'Undo'; b.dataset.undo = '';
+  const label = document.createElement('span'); label.textContent = `${skip ? 'Skipped' : 'Approved'}${title ? ` “${title}”` : ''}`;
+  const b = document.createElement('button'); b.type = 'button'; b.className = 'small'; b.textContent = skip ? 'Undo' : 'Stop'; b.dataset.undo = '';
   b.onclick = async () => {
     b.disabled = true;
-    let j; try { j = await post(`/api/unskip/${id}`); } catch (e) { j = { ok: false, error: e.message }; }
+    let j; try { j = await post(skip ? `/api/unskip/${id}` : `/api/stop/${id}`); } catch (e) { j = { ok: false, error: e.message }; }
     hide();
-    if (!j.ok) { rvAlert(j.error || 'Could not undo the skip'); return; }
+    if (!j.ok) { rvAlert(j.error || (skip ? 'Could not undo the skip' : 'Could not stop it')); return; }
     if (!el) { location.href = `/?open=${id}`; return; }
     el.classList.remove('gone'); applyFilter(); recount();
     openItem(el, false, true);
   };
   t.replaceChildren(label, b);
   requestAnimationFrame(() => t.classList.add('on'));
-  clearTimeout(undoTimer); undoTimer = setTimeout(hide, 6000);
+  clearTimeout(undoTimer); undoTimer = setTimeout(hide, skip ? 6000 : 10000);
 }
 async function holdAction(id, decision, btn) {
   const sel = btn.closest('.draft')?.querySelector('select[name=resume_folder]');
@@ -305,17 +307,6 @@ async function saveTold(input) {
   if (current) openItem(current, false, true);
 }
 
-// A queued email: edit it in place (it keeps its place in line) or pull it back to drafts.
-async function saveQueued(id, btn) {
-  const c = document.getElementById(`app-${id}`); const data = {};
-  for (const el of c.querySelectorAll('[name]')) data[el.name] = el.value;
-  btn.disabled = true; const j = await post(`/api/edit-queued/${id}`, data); btn.disabled = false;
-  const m = c.querySelector('.msg'); m.textContent = j.ok ? 'Saved, still in line.' : j.error; m.classList.toggle('ok', j.ok);
-}
-async function pullBack(id, btn) {
-  btn.disabled = true; const j = await post(`/api/cancel/${id}`);
-  if (j.ok) location.href = `/?open=${id}`; else { rvAlert(j.error); btn.disabled = false; }
-}
 // Switching the resume updates the whole card at once: match details, warning boxes, buttons and the message, all
 // built for every resume when the card was drawn (the .kw-data JSON, see draftView in src/ui.js). So what you see is
 // what Approve sends. A message you edited stays as you wrote it. The choice is saved straight away, so a reload

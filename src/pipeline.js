@@ -2,7 +2,7 @@
 // processJob returns true when it made a draft.
 import { createHash } from 'node:crypto';
 import { config } from './config.js';
-import { fetchNewListings, fetchJobDetail, fetchListingPage, extractPhone } from './scraper.js';
+import { fetchNewListings, fetchJobDetail, fetchListingPage, extractPhone, rereadJobDetail } from './scraper.js';
 import { classify, isAdvert, blacklistHit } from './filters.js';
 import { rankResumes } from './resumes.js';
 import { buildDraft } from './email.js';
@@ -256,5 +256,52 @@ export async function rescue(hours = 6, maxPages = 25) {
     return { pages, found, drafted };
   } finally {
     rescuing = false;
+  }
+}
+
+// One-time backfill (Dec 2026): postings read before the JD parser fix lost everything above a "Job Description:"
+// section (Role, Location, Contract, Technical Skills…) and kept nvoids' page chrome. Re-read each from nvoids
+// with today's parser: open drafts first, then sent/skipped/low-fit, then filtered-out postings, newest first.
+// Gentle on nvoids (a few pages at a time) and resumable: each posting is marked once done, so a restart
+// carries on where it stopped. A post nvoids has taken down keeps its old text. Postings are not re-filtered
+// or re-matched, so nothing old reappears in the Queue; open drafts get their subject/location refreshed.
+const REREAD_WORKERS = 3, REREAD_DELAY_MS = 400;
+export async function rereadOldJds({ shouldStop = () => false, refresh = () => 0 } = {}) {
+  const groups = [
+    [`status = 'pending_approval'`, 'open drafts'],
+    [`status IN ('sent','skipped','low_match','expired','no_email')`, 'sent, skipped and low-fit postings'],
+    [`status = 'filtered_out'`, 'filtered-out postings'],
+  ];
+  const save = db.prepare(`UPDATE jobs SET recruiter_name = coalesce(nullif(?, ''), recruiter_name), company = coalesce(nullif(?, ''), company),
+                             jd_text = ?, jd_hash = ?, location_jd = ?, recruiter_phone = coalesce(nullif(?, ''), recruiter_phone),
+                             jd_reread = 1, updated_at = ? WHERE id = ?`);
+  const done = db.prepare(`UPDATE jobs SET jd_reread = 1 WHERE id = ?`);
+  for (const [where, label] of groups) {
+    const ids = db.prepare(`SELECT id FROM jobs WHERE source = 'nvoids' AND jd_reread IS NULL AND jd_text IS NOT NULL AND url IS NOT NULL AND ${where} ORDER BY id DESC`).all().map(r => r.id);
+    if (!ids.length) continue;
+    logEvent('info', 'jd_reread', null, `Re-reading ${ids.length} ${label} from nvoids with the fixed JD parser`);
+    let updated = 0, gone = 0, failed = 0, next = 0;
+    const worker = async () => {
+      while (next < ids.length && !shouldStop()) {
+        const job = getJob(ids[next++]);
+        try {
+          const d = await rereadJobDetail(job.url);
+          if (shouldStop()) return;
+          if (!d) { done.run(job.id); gone++; }
+          else {
+            save.run(d.recruiter_name, d.company, d.jd_text, jdHash(d.jd_text), d.location_jd || job.location_jd || '',
+                     extractPhone(d.jd_text, job.recruiter_email || d.recruiter_email), now(), job.id);
+            updated++;
+          }
+        } catch { failed++; }   // network trouble: left unmarked, tried again next start
+        const n = updated + gone + failed;
+        if (n % 500 === 0) logEvent('info', 'jd_reread', null, `Re-read ${n} of ${ids.length} ${label}`);
+        await sleep(REREAD_DELAY_MS);
+      }
+    };
+    await Promise.all(Array.from({ length: REREAD_WORKERS }, worker));
+    if (shouldStop()) return;
+    if (label === 'open drafts') refresh();
+    logEvent('info', 'jd_reread', null, `Finished ${label}: ${updated} re-read, ${gone} no longer on nvoids (kept as they were)${failed ? `, ${failed} couldn't be reached (retried next start)` : ''}`);
   }
 }

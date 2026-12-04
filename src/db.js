@@ -27,7 +27,7 @@ PRAGMA journal_mode = WAL;
 PRAGMA busy_timeout = 5000;
 
 CREATE TABLE IF NOT EXISTS jobs (
-  id               INTEGER PRIMARY KEY,           -- nvoids job id; manual JDs are 1001, 1002, …
+  id               INTEGER PRIMARY KEY,           -- nvoids job id; manual JDs are 1001, 1002, …; Dice from 100000000
   uid              TEXT,
   url              TEXT NOT NULL,
   title            TEXT NOT NULL,
@@ -44,9 +44,9 @@ CREATE TABLE IF NOT EXISTS jobs (
   match_score      INTEGER,
   match_method     TEXT,
   ranking_json     TEXT,
-  status           TEXT NOT NULL DEFAULT 'new',   -- new | filtered_out | low_match | no_email | no_resume | pending_approval | queued | held | sent | skipped | failed | expired | error
+  status           TEXT NOT NULL DEFAULT 'new',   -- new | filtered_out | low_match | no_email | no_resume | pending_approval | queued | held | sent | skipped | failed | expired | error | dice_apply | applied_site
   status_reason    TEXT,
-  source           TEXT NOT NULL DEFAULT 'nvoids', -- nvoids | manual
+  source           TEXT NOT NULL DEFAULT 'nvoids', -- nvoids | manual | dice
   ref_id           TEXT,                          -- the poster's own job number (manual JDs)
   scraped_at       TEXT NOT NULL,
   updated_at       TEXT NOT NULL
@@ -148,6 +148,7 @@ CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT);
 const hasColumn = (table, col) => db.prepare(`PRAGMA table_info(${table})`).all().some(r => r.name === col);
 // recruiter_phone: from the posting's signature. NULL = not read yet (filled at startup), '' = the posting has none.
 if (!hasColumn('jobs', 'recruiter_phone')) db.exec(`ALTER TABLE jobs ADD COLUMN recruiter_phone TEXT`);
+if (!hasColumn('jobs', 'jd_reread')) db.exec(`ALTER TABLE jobs ADD COLUMN jd_reread INTEGER`);   // 1 once re-read with the Dec 2026 JD parser
 if (!hasColumn('applications', 'delivered_as')) db.exec(`ALTER TABLE applications ADD COLUMN delivered_as TEXT`);   // 'draft' when saved to Drafts instead of sent
 db.exec(`CREATE INDEX IF NOT EXISTS idx_jobs_phone ON jobs(recruiter_phone, recruiter_email, id) WHERE recruiter_phone != ''`);
 

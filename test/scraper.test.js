@@ -45,3 +45,27 @@ test('detail: recruiter email, name, company and the JD', () => {
 test('detail: no email found gives an empty email, not a crash', () => {
   assert.equal(parseJobDetail(fixture('detail-no-email.html')).recruiter_email, '');
 });
+
+test('detail: keeps the header above a "Job Description:" section (role, location, contract, skills)', () => {
+  const d = parseJobDetail(fixture('detail-sections.html'));
+  assert.match(d.jd_text, /^Hi\nI hope you are doing well\./);
+  assert.match(d.jd_text, /Role: Machine Learning Lead\nLocation: Sunnyvale, CA\/ Austin TX- Onsite\nContract role/);
+  assert.match(d.jd_text, /Technical Skills: Python, Machine Learning, Pytorch/);
+  assert.match(d.jd_text, /Job Description:\nWe are looking for/);
+  assert.equal(d.location_jd, 'Sunnyvale, CA/ Austin TX- Onsite');
+  assert.equal(d.recruiter_email, 'maya@northwind-talent.com');
+  assert.equal(d.recruiter_name, 'Maya Rao');
+  assert.equal(d.company, 'northwindtalent');
+});
+
+test('detail: drops nvoids wrapping (links, From/Reply to, Keywords trailer, View All, post time)', () => {
+  const { jd_text } = parseJobDetail(fixture('detail-sections.html'));
+  assert.doesNotMatch(jd_text, /bit\.ly|nvoids|Reply to:|From:|Keywords:|View All|04:56 PM/);
+  assert.match(jd_text, /Northwind Talent Inc\.\nwww\.northwind-talent\.com\nEmail: maya@northwind-talent\.com$/);
+});
+
+test('detail: a repost with a new id and time gives the same JD (so the duplicate check catches it)', () => {
+  const html = fixture('detail-sections.html');
+  const repost = html.replaceAll('3867715', '3999999').replace('04:56 PM 04-Dec-26', '09:12 AM 05-Dec-26');
+  assert.equal(parseJobDetail(repost).jd_text, parseJobDetail(html).jd_text);
+});

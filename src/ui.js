@@ -19,6 +19,7 @@ import { icon } from './icons.js';
 import { updateStatus } from './updates.js';
 import { toldCheck, toldLine, sweepStatus, toldHistory, toldPlaces, toldFor, gmailLink } from './told.js';
 import { blockedAddress } from './filters.js';
+import { DICE_SEARCHES, diceSearchUrl, diceApplyList, DICE_PROBLEM } from './dice.js';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
@@ -119,10 +120,10 @@ const TITLES = { queue: 'Queue', sent: 'Sent', boards: 'Boards', settings: 'Sett
 // This function is never called here: its source text is sent inside a <script> tag.
 function headTheme() {
   const r = document.documentElement;
-  let m = 'dunes';
-  try { if (localStorage.getItem('rv-theme') === 'light') m = 'light'; } catch { /* storage blocked: Dunes */ }
+  let m = 'dark';
+  try { if (localStorage.getItem('rv-theme') === 'light') m = 'light'; } catch { /* storage blocked: Dark */ }
   r.dataset.themeMode = m;
-  if (m === 'light') { delete r.dataset.theme; document.querySelector('meta[name="theme-color"]').content = '#99afcb'; }
+  if (m === 'light') { delete r.dataset.theme; document.querySelector('meta[name="theme-color"]').content = '#f5f5f7'; }
 }
 const HEAD_THEME = `(${headTheme})();`;
 const cspHash = (js) => `'sha256-${createHash('sha256').update(js).digest('base64')}'`;
@@ -135,6 +136,9 @@ function statusLine(c, watcherPaused, pollOk) {
   if (!pollOk) bits.push('<a class="bad" href="/logs">The last nvoids check failed</a>');
   const sourceProblem = getState('source_problem', '');
   if (sourceProblem) bits.push(`<a class="bad" href="/logs">${esc(sourceProblem)}</a>`);
+  const diceProblem = getState(DICE_PROBLEM, '');
+  if (diceProblem) bits.push(`<a class="bad" href="/logs">${esc(diceProblem)}</a>`);
+  else if (config.diceWatch && !watcherPaused && getState('dice_last_poll_ok') === '0') bits.push('<a class="bad" href="/logs">The last Dice check failed</a>');
   if (c.failed) bits.push(`<a class="bad" href="/">${c.failed} email${c.failed === 1 ? '' : 's'} failed to send</a>`);
   // Both off is just Runner stopped: the Start button says so. Only one off is worth a line.
   if (watcherPaused && !q.paused) bits.push('<a href="/settings">The nvoids watcher is paused</a>');
@@ -145,12 +149,12 @@ function statusLine(c, watcherPaused, pollOk) {
 }
 
 const docHead = (title) => `<!doctype html>
-<html lang="en" data-theme="dunes">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <meta name="color-scheme" content="dark light">
-<meta name="theme-color" content="#05080f">
+<meta name="theme-color" content="#000000">
 <script>${HEAD_THEME}</script>
 <title>${title}</title>
 <link rel="stylesheet" href="${ASSETS.css}">
@@ -454,19 +458,13 @@ export function draftView(app, job) {
 </article>`;
 }
 
-// A queued email: still editable (it keeps its place in line) until it goes out.
+// A queued email: shown as it will go out. To change anything, Stop and Edit takes it out of the line and opens it in
+// Ready; approving it again puts it back in the same place.
 export function queuedView(app, job) {
   const pos = queuedInOrder().findIndex(r => r.id === app.id) + 1;
   return `<article class="draft" id="app-${app.id}">
- ${head(job, `<span class="tag accent">Queued${pos ? ` · #${pos}` : ''}</span>${manualTag(job)}<span>${esc(app.resume_folder)} · ${app.match_score ?? '?'}%</span>`)}
- <section class="card form">
-  <div class="f"><label for="to-${app.id}">To</label><input id="to-${app.id}" name="to_email" type="email" value="${esc(app.to_email)}"></div>
-  <div class="f"><label for="cc-${app.id}">Cc</label><input id="cc-${app.id}" name="cc_emails" type="email" multiple value="${esc(app.cc_emails ?? ccFor(app.to_email).join(', '))}" placeholder="None"></div>
-  <div class="f"><label for="su-${app.id}">Subject</label><input id="su-${app.id}" type="text" name="subject" value="${esc(app.subject)}"></div>
- </section>
- <details class="card fold" open><summary><span class="ft">Message</span><span class="fsub">Still editable until it goes out</span>${chev()}</summary><textarea name="body" aria-label="Message">${esc(app.body)}</textarea></details>
- ${jdBlock(job)}
- <div class="d-actions"><button type="button" ${act('pullBack', app.id, EL)} title="Move it back to Ready to change it or skip it">Pull Back to Ready</button><span class="msg"></span><span class="sp"></span><button type="button" class="primary" ${act('saveQueued', app.id, EL)}>Save</button></div>
+ ${emailView(app, job)}
+ <div class="d-actions"><span class="msg">Waiting to send${pos ? ` · #${pos} in line` : ''}</span><span class="sp"></span><button type="button" class="primary" ${act('stopQueued', app.id, EL)} title="Take it out of the line and open it in Ready to edit">Stop and Edit</button></div>
 </article>`;
 }
 
@@ -587,7 +585,8 @@ function sendChart() {
 
 // ── Notices on a draft ─────────────────────────────────────────────────────
 // Every warning uses one pattern: a header (title, optional pips, status, Held), then its notes, then the earlier
-// emails it is about, one per row (day · place / role · resume · address). Rows open that email on the Sent page.
+// emails it is about, one per row: the recruiter's address and the resume they got, with the location and role
+// underneath. Rows open that email on the Sent page.
 // Tone: bad = red edge, warn = orange edge, info = plain.
 function noticeBox(n) {
   const pips = n.meter ? `<span class="wk-pips" title="${n.meter.n} of ${n.meter.limit} this week">${Array.from({ length: Math.max(n.meter.limit, n.meter.n + 1) }, (_, i) =>
@@ -595,11 +594,11 @@ function noticeBox(n) {
   const head = `<div class="wk-head"><b>${esc(n.title)}</b>${pips}<span class="sp"></span>${n.status ? `<span class="sub">${esc(n.status)}</span>` : ''}${n.held && !n.plain ? '<span class="wk-held">Held</span>' : ''}</div>`;
   const notes = (n.notes ?? []).filter(Boolean).map(t => `<div class="wk-note">${esc(t)}</div>`).join('');
   const rows = (n.rows ?? []).map(r => {
-    const sub = [r.role, r.folder ? `<span class="wk-folder${r.tag === 'same resume' ? ' same' : ''}">${esc(r.folder)}</span>` : '', n.showTo ? `<span class="wk-to">${esc(r.to)}</span>` : '']
-      .map((x, i) => i ? x : `<span class="wk-r">${esc(x)}</span>`).filter(Boolean).join('');
+    const head = `<span class="wk-to">${esc(r.to || 'No address')}</span>${r.folder ? `<span class="wk-folder${r.tag === 'same resume' ? ' same' : ''}">${esc(r.folder)}</span>` : ''}`;
+    const sub = [r.place || 'No location', r.role].filter(Boolean).map(esc).join(' · ');
     return `<a class="wk-row" href="/sent?open=${r.id}" title="Open this email${r.sent_at ? ` (${esc(r.sent_at.slice(0, 16))})` : ''}">
 <span class="wk-day${r.day === 'today' ? ' now' : ''}">${esc(r.day ? r.day[0].toUpperCase() + r.day.slice(1) : '–')}</span>
-<span class="wk-what"><span class="wk-place${r.place ? '' : ' none'}">${esc(r.place || 'No location')}</span><span class="wk-role">${sub}</span></span>
+<span class="wk-what"><span class="wk-main">${head}</span><span class="wk-sub">${sub}</span></span>
 <span class="wk-mark">${r.tag ? `<span>${esc(r.tag)}</span>` : ''}</span></a>`;
   }).join('');
   return `<div class="wk ${n.tone ?? 'info'}${n.held ? ' held' : ''}" data-notice="${esc(n.key)}">${head}${notes}${n.actions ?? ''}${rows}</div>`;
@@ -624,7 +623,7 @@ export function sentPage({ q = '', rowsOnly = false, open = 0 } = {}) {
     const snip = terms.length ? sentSnippet(r, terms) : '';
     const st = r.status === 'sent' ? (r.delivered_as === 'draft' ? 'In your Drafts' : '') : r.status === 'failed' ? '<span class="bad">Send failed</span>' : r.status === 'expired' ? 'Expired, never sent' : r.status === 'queued' ? 'Waiting to send' : esc(r.status[0].toUpperCase() + r.status.slice(1));
     const isOpen = r.id === open;
-    const detail = isOpen ? (() => { const a = getApp(r.id); return a ? `<div class="sdetail" data-for="${r.id}">${emailView(a, getJob(a.job_id))}</div>` : ''; })() : '';
+    const detail = isOpen ? (() => { const a = getApp(r.id); return a ? `<div class="sdetail" data-for="${r.id}">${a.status === 'queued' ? `<div class="filterbar"><span class="muted">Waiting to send</span><span class="sp"></span><button type="button" class="small" ${act('stopQueued', a.id, EL)} title="Take it out of the line and open it in Ready to edit">Stop and Edit</button></div>` : ''}${emailView(a, getJob(a.job_id))}</div>` : ''; })() : '';
     return `<a class="srow${isOpen ? ' active' : ''}" href="/app/${r.id}" data-id="${r.id}"><span class="t">${esc(cleanTitle(r.title ?? ''))}</span><span class="when">${esc(shortWhen(r.sent_at ?? r.updated_at))}</span>
 <span class="s${snip ? ' clamp' : ''}">${snip || `${esc(r.recruiter_name || r.to_email)}${r.company ? ` · ${esc(r.company)}` : ''} · ${esc(r.resume_folder)}`}</span><span class="rst">${st}</span></a>${detail}`;
   }).join('') || `<div class="empty small">${terms.length ? `No email matches “${esc(q)}”.` : 'Nothing has been sent yet.'}</div>`;
@@ -761,7 +760,7 @@ export function settingsPage() {
  <div class="row"><span class="lbl"><span>Sync resumes</span><span class="sub">Re-reads your resume folder and re-matches everything in Ready. Emails you edited keep their text.</span></span><button type="button" class="small" data-sync ${act('syncResumes', EL)}>${twoLabel('Sync Resumes', 'Syncing…')}</button></div>
  <div class="row"><span class="lbl"><span>Notify me about new jobs</span><span class="sub" id="notify-msg">A notification when new drafts are ready, while Runner is open in this browser (on a phone: added to the Home Screen).</span></span><label class="switch"><input type="checkbox" id="notify-on" aria-label="Notify me about new jobs"><span></span></label></div>
  <div class="row"><span class="lbl"><span>Single-key shortcuts</span><span class="sub">a approves, s skips, n starts a new email, j / k move… Turn off if a stray key press worries you; ⌘K and Esc still work.</span></span><label class="switch"><input type="checkbox" id="keys-on" checked aria-label="Single-key shortcuts"><span></span></label></div>
- <div class="row"><span class="lbl"><span>Appearance</span><span class="sub">The desert by day, or at night.</span></span><div class="seg" role="radiogroup" aria-label="Appearance"><span class="seg-thumb" aria-hidden="true"></span><button type="button" role="radio" data-theme-set="light" aria-checked="false">Light</button><button type="button" role="radio" data-theme-set="dunes" aria-checked="false">Dark</button></div></div>
+ <div class="row"><span class="lbl"><span>Appearance</span><span class="sub">Stays as you set it.</span></span><div class="seg" role="radiogroup" aria-label="Appearance"><span class="seg-thumb" aria-hidden="true"></span><button type="button" role="radio" data-theme-set="light" aria-checked="false">Light</button><button type="button" role="radio" data-theme-set="dark" aria-checked="false">Dark</button></div></div>
 </section>
 <section><div class="sec">Sending</div>
  ${check(true, 'Send approved emails', q.paused ? 'Paused: approved emails wait in the queue.' : 'One at a time, paced like a person.', toggle(!q.paused, '/api/pause-sending', true, 'Send approved emails'))}
@@ -821,7 +820,7 @@ export function logsPage({ limit = 0 } = {}) {
 
 // Boards: pre-filtered job-board searches, one link per role, opened in Firefox by the server (see /api/open-board).
 // Links only: nothing is fetched from the boards.
-const diceUrl = (q) => `https://www.dice.com/jobs?${new URLSearchParams({ q, countryCode: 'US', 'filters.postedDate': 'ONE', 'filters.employmentType': 'THIRD_PARTY' })}`;
+const diceUrl = (q) => diceSearchUrl(q);
 // Insight Global has no date filter and its keyword search is loose (multi-word terms match any "engineer"),
 // so: single terms, Contract only, newest first. Today's posts sit at the top.
 const igUrl = (slug) => `https://insightglobal.com/jobs/search/all/${slug}?${new URLSearchParams({ jobTypes: 'Contract', sortBy: 'mostRecent', page: '1', size: '50' })}`;
@@ -833,19 +832,9 @@ const BOARD_TERMS = [['Machine Learning Engineer', '"machine learning engineer"'
 const BOARDS = [
   { name: 'Dice', sub: 'Posted today · Third Party',
     foot: 'Machine Learning Engineer also covers AI/ML Engineer and ML Engineer (Dice returns the same jobs). Most Third Party posts are Easy Apply, so Apply happens on Dice; postings that link out show “Apply on company site” there.',
-    // Dice's OR search is unreliable, so each role gets its own link. "AI/ML Engineer", "ML Engineer" and
-    // "Machine Learning Engineer" return the same results on Dice, so they share one.
-    searches: [
-      ['Machine Learning Engineer', diceUrl('Machine Learning Engineer')],
-      ['AI Engineer', diceUrl('AI Engineer')],
-      ['Agentic AI', diceUrl('Agentic AI')],
-      ['Generative AI', diceUrl('Generative AI')],
-      ['GenAI Engineer', diceUrl('GenAI Engineer')],
-      ['LLM Engineer', diceUrl('LLM Engineer')],
-      ['RAG / LangChain', diceUrl('RAG LangChain')],
-      ['MLOps', diceUrl('MLOps')],
-      ['NLP Engineer', diceUrl('NLP Engineer')],
-    ] },
+    // One link per search Runner reads (src/dice.js).
+    searches: DICE_SEARCHES.map(([label, q]) => [label, diceUrl(q)]),
+  },
   { name: 'InsightGlobal', sub: 'Contract · newest first (no date filter)',
     foot: 'No date filter on Insight Global: stop at the first post that isn’t today. Includes INTL / India / LATAM roles. Apply goes to Insight Global’s own form.',
     searches: [
@@ -865,9 +854,34 @@ const BOARD_LINKS = BOARDS.flatMap(b => b.searches.map(([, url]) => url));
 // The server opens a link by its place in this list, so a request can only ever open one of these searches.
 export const boardLink = (i) => Number.isInteger(i) && BOARD_LINKS[i] ? BOARD_LINKS[i] : null;
 
+// Apply on Dice: Dice jobs Runner read and matched that have no recruiter email (those go to the Queue as emails).
+// Each row: the job, the resume to attach, and Open / Applied / Skip. Newest first, up to 3 days old.
+// done: 'applied' (Undo) or 'skipped' (Restore): a finished row, with its one way back.
+function diceRow(j, done = false) {
+  const best = JSON.parse(j.ranking_json ?? '[]')[0];
+  const when = postedWhen(j);
+  const meta = [j.company, j.location_jd || j.location_listed, when, j.apply_kind === 'easy' ? 'Easy Apply' : 'Apply on company site'].filter(Boolean).map(esc).join(' · ');
+  const resume = best ? `<span class="dj-fit"><button type="button" class="small ghost" title="Show this resume in Finder" ${act('simple', `/api/dice/${j.id}/resume`, {}, EL)}>${esc(best.folder)}</button><span class="sub">${best.score}% match</span></span>` : '';
+  const actions = done
+    ? `<button type="button" class="small ghost" title="${done === 'skipped' ? 'Put it back in Apply on Dice' : 'Not applied after all: back in Apply on Dice'}" ${act('simple', `/api/dice/${j.id}/undo`, {}, EL)}>${done === 'skipped' ? 'Restore' : 'Undo'}</button>`
+    : `<button type="button" class="small" ${act('simple', `/api/dice/${j.id}/skip`, {}, EL)}>Skip</button><button type="button" class="small primary" ${act('simple', `/api/dice/${j.id}/applied`, {}, EL)}>Applied</button>`;
+  return `<div class="row dj"><span class="lbl"><a href="${esc(j.url)}" target="_blank" rel="noopener noreferrer" ${act('openDice', '@event', j.id)} title="Opens in Firefox (⌘-click: default browser)">${esc(cleanTitle(j.title))}</a><span class="sub">${meta}</span></span>${done ? '' : resume}<span class="dj-act">${actions}</span></div>`;
+}
+function diceSection() {
+  if (!config.diceWatch) return '';
+  const { rows, applied, skipped } = diceApplyList();
+  const last = getState('dice_last_poll_at');
+  const sub = last ? `Checked ${esc(last.slice(11, 16))} · jobs with a recruiter email go to the Queue instead` : 'First check runs a minute after Runner starts';
+  return `<section class="card dice" aria-labelledby="dice-h"><header><h2 id="dice-h">Apply on Dice</h2><span class="sub">${sub}</span></header>`
+    + (rows.length ? rows.map(j => diceRow(j)).join('') : '<p class="muted">Nothing to apply to right now.</p>')
+    + (applied.length ? `<details class="dj-done"><summary class="sub">Applied today (${applied.length})</summary>${applied.map(j => diceRow(j, 'applied')).join('')}</details>` : '')
+    + (skipped.length ? `<details class="dj-done"><summary class="sub">Skipped (${skipped.length})</summary>${skipped.map(j => diceRow(j, 'skipped')).join('')}</details>` : '')
+    + '</section>';
+}
+
 export function boardsPage() {
   let i = 0;
-  return '<h1 class="ptitle">Boards</h1><p class="lede">Today’s searches on each board. Opens in Firefox; ⌘-click opens your default browser.</p>'
+  return '<h1 class="ptitle">Boards</h1>' + diceSection() + '<p class="lede">Today’s searches on each board. Opens in Firefox; ⌘-click opens your default browser.</p>'
     + '<div class="boards">' + BOARDS.map(b => `<section class="board card" aria-labelledby="bd-${i}"><header><h2 id="bd-${i}">${esc(b.name)}</h2><span class="sub">${esc(b.sub)}</span></header>`
       + b.searches.map(([label, url, note]) => `<a class="row" href="${esc(url)}" target="_blank" rel="noopener noreferrer" ${act('openBoard', '@event', i++)} title="Opens in Firefox (⌘-click: default browser)"><span class="lbl"><span>${esc(label)}</span>${note ? `<span class="sub">${esc(note)}</span>` : ''}</span>${icon('external')}</a>`).join('')
       + `<p class="foot">${esc(b.foot)}</p></section>`).join('') + '</div>';
@@ -889,7 +903,7 @@ export function historyPage({ limit = 0 } = {}) {
 // Postings: every posting the bot has read, with what it decided.
 const SCRAPE_GROUPS = {
   drafted: ['In Queue or sent', ['pending_approval', 'queued', 'sent', 'held', 'sending', 'failed', 'expired', 'approved']],
-  filtered: ['Filtered out', ['filtered_out']], low: ['Low resume fit', ['low_match']], noemail: ['No email', ['no_email']],
+  dice: ['Apply on Dice', ['dice_apply', 'applied_site']], filtered: ['Filtered out', ['filtered_out']], low: ['Low resume fit', ['low_match']], noemail: ['No email', ['no_email']],
   skipped: ['Skipped by you', ['skipped']], error: ['Errors', ['error', 'no_resume']], waiting: ['Not read yet', ['new']],
 };
 export function scrapedPage({ show = '', day = 'today', q = '', limit = 0 } = {}) {

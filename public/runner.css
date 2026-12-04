@@ -8,42 +8,31 @@
  *     problem, ochre means "check this", and both arrive as soft tints, never thick borders.
  *   - Type does the organising: a large title, quiet gray detail, generous space instead of rules and boxes.
  * Apple's system font (SF Pro on a Mac), Apple-style neutrals: Light is a light gray page with white cards and black text;
- * Dunes is the desert wallpaper with white text on frosted glass.
+ * Dark is a black page with dark-gray cards and light text.
  */
 
 :root {
   color-scheme: light;
-  --paper: #f5f5f7;                       /* solid stand-in: text on dark chips, reduced-transparency fallbacks */
-  --card: rgb(255 255 255 / .66);
+  --paper: #f5f5f7;
+  --card: #ffffff;
   --fill: rgb(0 0 0 / .05);
-  --fill-2: rgb(0 0 0 / .09);
+  --fill-2: rgb(0 0 0 / .08);
   --ink: #1d1d1f;
-  --ink-2: #3a3a3f;                       /* darker than Apple's usual gray: it sits on glass over a photo, not on white */
-  --ink-3: #55555b;
-  --rule: rgb(0 0 0 / .09);
-  --rule-2: rgb(0 0 0 / .16);
+  --ink-2: #424245;
+  --ink-3: #6e6e73;
+  --rule: rgb(0 0 0 / .08);
+  --rule-2: rgb(0 0 0 / .15);
   --accent: #0071e3;
   --accent-hover: #0077ed;
   --on-accent: #ffffff;
-  --accent-text: #0055aa;                 /* small text on glass over the brightest part of the photo: ≥ 4.5:1 */
-  --accent-soft: rgb(0 113 227 / .09);
-  --bad: #a61d14;
-  --bad-soft: rgb(215 0 21 / .065);
+  --accent-text: #0066cc;
+  --accent-soft: rgb(0 113 227 / .08);
+  --bad: #b3261e;
+  --bad-soft: rgb(215 0 21 / .06);
   --warn: #7d4500;
-  --warn-soft: rgb(255 159 10 / .13);
+  --warn-soft: rgb(255 159 10 / .12);
   --ok: #146428;
-  --shadow: inset 0 .5px 0 rgb(255 255 255 / .7), inset 0 0 0 .5px rgb(0 0 0 / .06), 0 10px 30px rgb(0 0 0 / .08);
-  /* The wallpaper. Light: the daytime dunes under a white veil, strongest where text sits right on the photo (the deep
-   * sky at the top, the shadowed dunes at the bottom), so dark text stays at 4.5:1 or better there. Dunes (dark):
-   * the night photo, no veil. Both photos are debanded and dithered (tools/deband-wallpaper.py); the ?v= changes
-   * whenever a photo is re-exported, because /static is cached for a week. The CSS veil is an 8-bit gradient of its
-   * own, so Light lays a faint 1-device-pixel grain over it (grain.png, 256 px drawn at 128 px) to dither the veil's
-   * steps the same way in every browser. */
-  --wall-base: #98b0d0;                   /* the veiled sky's average: what shows before the photo decodes, and what text is checked against */
-  --accent-on-wall: #00387a;              /* accent text sitting right on the photo (Back): ≥ 4.5:1 on the veiled sky */
-  --wall-img: url("dunes-day.jpg?v=2");
-  --grain: url("grain.png");
-  --veil: linear-gradient(rgb(255 255 255 / .46), rgb(255 255 255 / .3) 35%, rgb(255 255 255 / .22) 55%, rgb(255 255 255 / .36));
+  --shadow: 0 1px 2px rgb(0 0 0 / .04), 0 4px 16px rgb(0 0 0 / .04);
   --tint: linear-gradient(transparent, transparent);
   --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Helvetica Neue", system-ui, sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, monospace;
@@ -76,73 +65,50 @@
   --glass-rim: inset 0 .5px 0 rgb(255 255 255 / .75), inset 0 0 0 .5px rgb(0 0 0 / .07);
   --glass-lift: 0 1px 2px rgb(0 0 0 / .05), 0 12px 36px rgb(0 0 0 / .13);
 }
-/* Dunes: the desert-at-night wallpaper behind everything, white text, and frosted glass for every box. The glass
- * is tinted toward the night sky so white text stays well above 7:1 even where a box sits over the lit dune crest. */
-[data-theme="dunes"] {
+/* Dark: black page, dark-gray cards, light text. */
+[data-theme="dark"] {
   color-scheme: dark;
-  --paper: #070a12;                       /* solid stand-in: text on white chips, reduced-transparency fallbacks */
-  --card: rgb(16 19 28 / .62);
-  --fill: rgb(255 255 255 / .09);
-  --fill-2: rgb(255 255 255 / .15);
-  --ink: #ffffff;
-  --ink-2: rgb(255 255 255 / .74);
-  --ink-3: rgb(255 255 255 / .66);       /* .66 keeps 13 px detail at 4.5:1 on glass over the lit dune crest */
-  --rule: rgb(255 255 255 / .12);
-  --rule-2: rgb(255 255 255 / .22);
-  --accent: #0071e3;                      /* white on it is 4.7:1 (system blue #0a84ff is 3.6:1 at this text size) */
-  --accent-hover: #0077ed;
-  --on-accent: #ffffff;
-  --accent-text: #a6d2ff;
-  --accent-soft: rgb(10 132 255 / .26);
-  --bad: #ffb3ad;
-  --bad-soft: rgb(255 69 58 / .2);
+  --paper: #000000;
+  --card: #1c1c1e;
+  --fill: rgb(255 255 255 / .08);
+  --fill-2: rgb(255 255 255 / .14);
+  --ink: #f5f5f7;
+  --ink-2: #c7c7cc;
+  --ink-3: #98989d;
+  --rule: rgb(255 255 255 / .1);
+  --rule-2: rgb(255 255 255 / .2);
+  --accent-text: #2997ff;
+  --accent-soft: rgb(10 132 255 / .2);
+  --bad: #ff8a80;
+  --bad-soft: rgb(255 69 58 / .16);
   --warn: #ffc56b;
-  --warn-soft: rgb(255 159 10 / .18);
+  --warn-soft: rgb(255 159 10 / .16);
   --ok: #72e28f;
-  --shadow: inset 0 .5px 0 rgb(255 255 255 / .16), inset 0 0 0 .5px rgb(255 255 255 / .09), 0 12px 32px rgb(0 0 0 / .28);
-  --glass: rgb(12 15 23 / .48);
-  --glass-dense: rgb(20 23 32 / .74);
-  --glass-rim: inset 0 .5px 0 rgb(255 255 255 / .18), inset 0 0 0 .5px rgb(255 255 255 / .1);
+  --shadow: inset 0 0 0 .5px rgb(255 255 255 / .06);
+  --glass: rgb(22 22 24 / .72);
+  --glass-dense: rgb(36 36 38 / .84);
+  --glass-rim: inset 0 .5px 0 rgb(255 255 255 / .12), inset 0 0 0 .5px rgb(255 255 255 / .08);
   --glass-lift: 0 1px 2px rgb(0 0 0 / .3), 0 16px 44px rgb(0 0 0 / .5);
-  --wall-base: #05080f;
-  --accent-on-wall: var(--accent-text);
-  --wall-img: url("dunes.jpg?v=2");
-  --veil: linear-gradient(transparent, transparent);
-  --grain: linear-gradient(transparent, transparent);   /* no veil to dither */
 }
-:root { --frost: saturate(150%) blur(28px); }
-/* The wallpaper is one fixed layer behind everything, so the page can scroll over it (the document scrolls, not a box
- * inside it). The fade above the Queue's buttons (body::after) is the same layer again, so the two always line up. */
-html { background-color: var(--wall-base); }
-body::before, body:has(.d-actions)::after, .nav::before {
-  content: ''; position: fixed; inset: 0; pointer-events: none;
-  background-color: var(--wall-base);
-  background-image: var(--grain), var(--veil), var(--wall-img); background-position: 0 0, center 60%, center 60%; background-size: 128px, cover, cover; background-repeat: repeat, no-repeat, no-repeat;
-}
-body::before { z-index: -1; }
-/* The page's own scrollbar is hidden, as macOS does by default: a reserved scrollbar strip can't show the fixed
- * wallpaper (it'd be a flat bar at each edge), and with no scrollbar there's nothing to shift between pages either.
+html { background-color: var(--paper); }
+/* The fades under the top bar and above the Queue's buttons: a page-coloured layer, masked to a soft edge
+ * (.nav::before and body:has(.d-actions)::after below), so content dissolves into the page instead of
+ * running under the controls. */
+body:has(.d-actions)::after, .nav::before { content: ''; position: fixed; inset: 0; pointer-events: none; background: var(--paper); }
+/* The page's own scrollbar is hidden, as macOS does by default, so nothing shifts sideways between pages.
  * Trackpad, wheel and keys scroll as usual; scrolling areas inside the page keep theirs. */
 html::-webkit-scrollbar { display: none; }
-/* Content boxes are smoked glass: a plain tint over the wallpaper, no blur. The tint is set so secondary text stays at
- * 4.5:1 or better even over the brightest part of the photo (the lit dune crest by night, the deep sky and shadowed
- * dunes by day). No blur means nothing to compute: no late frost on load, nothing to redo while scrolling, and no
- * Safari quirks (it drops backdrop blur on very tall boxes like the Sent list). Things that float over moving content
- * (top bar, drawer, menus, ⌘K, dialogs, the action buttons) keep the blur, because text passes under them.
- * html:root lifts this above the per-component rules further down (.wk.warn and friends set their own background). */
+/* Content boxes: solid cards. Warnings lay their tone over the card. html:root lifts this above the
+ * per-component rules further down (.wk.warn and friends set their own background). */
 html:root :is(.card, .wk, .settings > section, .resume-doc, .dupwarn, .callout) {
   --tint: linear-gradient(transparent, transparent);   /* reset here, so a box inside a warning doesn't inherit its tone */
-  background: var(--tint), linear-gradient(var(--card), var(--card));
+  background: var(--tint), var(--card);
   box-shadow: var(--shadow);
 }
-/* Warnings carry their tone on top of the same glass, so their text holds up over the bright dune crest too. */
 html:root .wk.warn { --tint: linear-gradient(var(--warn-soft), var(--warn-soft)); }
 html:root :is(.wk.bad, .dupwarn, .callout) { --tint: linear-gradient(var(--bad-soft), var(--bad-soft)); }
-html :is(.drawer, dialog, .group) { -webkit-backdrop-filter: var(--frost); backdrop-filter: var(--frost); }
-html :is(.drawer, .group) { background: rgb(250 250 252 / .72); }
-[data-theme="dunes"] :is(.drawer, .group) { background: rgb(14 17 26 / .62); }
-html .sdetail { background: rgb(0 0 0 / .04); }
-[data-theme="dunes"] .sdetail { background: rgb(0 0 0 / .2); }
+html :is(.drawer, .group) { background: var(--card); }
+html .sdetail { background: var(--fill); }
 html .wk-held { color: #fff; }
 
 /* ── Base ───────────────────────────────────────────────────────────────── */
@@ -186,8 +152,8 @@ summary::-webkit-details-marker { display: none; }
   background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / .12), 0 2px 8px rgb(0 0 0 / .08), var(--glass-rim);
   transition: translate var(--snappy-d) var(--spring-snappy), background-color .35s var(--ease);
 }
-[data-theme="dunes"] .seg-thumb { background: rgb(255 255 255 / .22); }
-[data-theme-mode="dunes"] .seg-thumb { translate: 100% 0; }
+[data-theme="dark"] .seg-thumb { background: #636366; }
+[data-theme-mode="dark"] .seg-thumb { translate: 100% 0; }
 .seg button { position: relative; z-index: 1; height: 30px; min-width: 68px; padding: 0 14px; background: none; color: var(--ink-2); font-size: 0.8125rem; transition: color .2s; }
 @media (hover: hover) and (pointer: fine) { .seg button:hover:not(:disabled) { background: none; color: var(--ink); } }
 .seg button[aria-checked="true"] { color: var(--ink); }
@@ -277,9 +243,9 @@ textarea {
 
 /* ── Frame ──────────────────────────────────────────────────────────────── */
 .nav { position: fixed; z-index: 20; top: 0; left: 0; right: 0; padding-top: env(safe-area-inset-top, 0px); }
-/* No bar: the brand, tabs and buttons sit right on the wallpaper. Content scrolling up dissolves into the wallpaper
-   just under them, the same way it does above the Queue's buttons: a copy of the wallpaper layer, solid behind the
-   controls and fading out over 28 px below them. */
+/* No bar: the brand, tabs and buttons sit right on the page. Content scrolling up dissolves into the page just under
+   them, the same way it does above the Queue's buttons: a page-coloured layer, solid behind the controls and fading
+   out over 28 px below them. */
 .nav::before {
   z-index: -1;
   -webkit-mask-image: linear-gradient(to bottom, #000 calc(var(--nav) + env(safe-area-inset-top, 0px)), transparent calc(var(--nav) + env(safe-area-inset-top, 0px) + 28px));
@@ -408,11 +374,9 @@ details.closing > summary .chev { transform: none; }   /* the chevron turns back
    the accent), so whatever scrolls underneath only shows between them, the way iOS floats its toolbars. */
 .d-actions { pointer-events: none; }
 .d-actions > * { pointer-events: auto; }
-/* Content dissolves into the wallpaper as it reaches the buttons instead of running under them. A layer the size of
-   the window, painted with the page's own wallpaper (so it lines up exactly, in every browser, with nothing pinned),
-   is masked to show only its bottom strip: clear 136 px above the window's bottom edge, solid from 80 px. It sits
-   above the page's content and below the buttons (.d-actions is z-index 5). When the email is short and the buttons
-   sit higher up, the strip only covers empty wallpaper, so it can't be seen. No blur: one still layer. */
+/* Content dissolves into the page as it reaches the buttons instead of running under them. A page-coloured layer the
+   size of the window is masked to show only its bottom strip: clear 136 px above the window's bottom edge, solid from
+   80 px. It sits above the page's content and below the buttons (.d-actions is z-index 5). No blur: one still layer. */
 body:has(.d-actions)::after {
   z-index: 4;
   /* Solid from 80 px above the buttons' bar down to the window's bottom edge, under the tab bar too, so nothing reads
@@ -504,14 +468,12 @@ body:not(.drawer-open) .drawer { transition: transform .5s var(--spring), visibi
 .wk-day { color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .wk-day.now { color: var(--ink); font-weight: 600; }
 .wk-what { display: flex; flex-direction: column; min-width: 0; }
-.wk-place { font-weight: 500; overflow-wrap: anywhere; }
-.wk-place.none { font-weight: 400; color: var(--ink-3); }
-.wk-role { display: flex; flex-wrap: wrap; min-width: 0; color: var(--ink-2); }
-.wk-r { min-width: 0; overflow-wrap: anywhere; }
-.wk-folder { flex: none; color: var(--ink-2); }
-.wk-folder::before, .wk-to::before { content: "·"; margin: 0 6px; color: var(--ink-3); }
-.wk-folder.same { color: var(--ink); font-weight: 600; }
-.wk-to { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; color: var(--ink-3); }
+.wk-main { display: flex; flex-wrap: wrap; align-items: baseline; min-width: 0; font-weight: 500; }
+.wk-to { min-width: 0; overflow-wrap: anywhere; }
+.wk-folder { flex: none; }
+.wk-folder::before { content: "·"; margin: 0 6px; color: var(--ink-3); font-weight: 400; }
+.wk-folder.same { font-weight: 700; }
+.wk-sub { min-width: 0; overflow-wrap: anywhere; font-size: 0.75rem; color: var(--ink-2); }
 .wk-mark span { padding: 2px 8px; border-radius: 980px; background: var(--fill); font-size: 0.6875rem; color: var(--ink-2); white-space: nowrap; }
 
 /* An approved email the send-time rules held (or that failed): said once, under the bar, until dismissed. */
@@ -560,7 +522,7 @@ body:not(.drawer-open) .drawer { transition: transform .5s var(--spring), visibi
 .search { position: relative; flex: 1; display: block; }
 .search svg.i { position: absolute; left: 15px; top: 50%; translate: 0 -50%; color: var(--ink-3); pointer-events: none; }
 .search input { width: 100%; height: 46px; padding-left: 44px; border-radius: 14px; font-size: 1rem; border-color: transparent; box-shadow: var(--shadow); }
-[data-theme="dunes"] .search input { border-color: var(--rule); }
+[data-theme="dark"] .search input { border-color: var(--rule); }
 .searchrow .btn { height: 46px; padding: 0 20px; }
 .listcard .srows { margin: 0 8px 8px !important; }   /* inset 8 → rows 18 − 8 = 10 */
 .srow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 16px; padding: 12px 14px; border-radius: 10px; color: var(--ink); }
@@ -645,6 +607,18 @@ summary.sec { cursor: pointer; }
 @media (hover: hover) and (pointer: fine) { .board .row:hover { background: var(--fill); text-decoration: none; } .board .row:hover svg.i { color: var(--accent-text); } }
 .board .row svg.i { width: 16px; height: 16px; color: var(--ink-3); }
 .board .foot { padding: 12px 0 0; }
+/* Apply on Dice (Boards): one row per job — title and details, the resume to attach, then Skip / Applied */
+.dice { padding: 22px 22px 12px; margin-top: 30px; }
+.dice header { display: flex; flex-direction: column; gap: 3px; margin-bottom: 6px; }
+.dice h2 { font: 600 1.3125rem/1.2 var(--font); letter-spacing: -.02em; }
+.dice .muted { padding: 10px 0 8px; }
+.dj { flex-wrap: wrap; }
+.dj .lbl a { font-weight: 600; overflow-wrap: anywhere; }
+.dj-fit { display: flex; align-items: center; gap: 8px; }
+.dj-fit svg.i { width: 14px; height: 14px; }
+.dj-act { display: flex; gap: 8px; }
+.dj-done summary { padding: 12px 0 4px; cursor: pointer; }
+@media (width < 760px) { .dj-fit, .dj-act { width: 100%; } .dj-act button { flex: 1; } }
 
 /* ── Dialogs, command bar, paste sheet ──────────────────────────────────── */
 dialog { padding: 0; border: 0; border-radius: 22px; background: var(--card); color: var(--ink); box-shadow: 0 30px 90px rgb(0 0 0 / .32), inset 0 0 0 1px var(--rule); }
@@ -763,19 +737,15 @@ button, .btn, .tabs a, .tabbar a, .item, .srow, summary, .switch, kbd { -webkit-
   .d-actions > button:not(.primary), .d-actions .msg:not(:empty) { background: var(--card); -webkit-backdrop-filter: none; backdrop-filter: none; }
   dialog::backdrop { -webkit-backdrop-filter: none; backdrop-filter: none; }
   .menu, .toast, .undo, .dlg, .palette { background: var(--card); -webkit-backdrop-filter: none; backdrop-filter: none; }
-  :root { --card: #fff; }
-  [data-theme="dunes"] { --card: #141822; }
-  html:root :is(.card, .wk, .settings > section, .resume-doc, .dupwarn, .callout, .drawer, dialog, .group, .tabbar, .menu, .toast, .undo, .dlg, .palette) { background: var(--tint, none), #fff; -webkit-backdrop-filter: none; backdrop-filter: none; }
-  html[data-theme="dunes"]:root :is(.card, .wk, .settings > section, .resume-doc, .dupwarn, .callout, .drawer, dialog, .group, .tabbar, .menu, .toast, .undo, .dlg, .palette) { background: var(--tint, none), #141822; -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
 /* Increased contrast: defined edges, stronger secondary text. */
 @media (prefers-contrast: more) {
-  :root { --ink-2: #3a3a3c; --ink-3: #545458; --rule: rgb(0 0 0 / .22); --rule-2: rgb(0 0 0 / .4); }
-  [data-theme="dunes"] { --ink-2: rgb(255 255 255 / .88); --ink-3: rgb(255 255 255 / .72); --rule: rgb(255 255 255 / .28); --rule-2: rgb(255 255 255 / .45); }
-  /* html:root matches the glass rule above, so this border actually shows on cards and warnings. */
+  :root { --ink-2: #1d1d1f; --ink-3: #3a3a3c; --rule: rgb(0 0 0 / .22); --rule-2: rgb(0 0 0 / .4); }
+  [data-theme="dark"] { --ink-2: #e5e5ea; --ink-3: #c7c7cc; --rule: rgb(255 255 255 / .28); --rule-2: rgb(255 255 255 / .45); }
+  /* html:root matches the card rule above, so this border actually shows on cards and warnings. */
   html:root :is(.card, .wk, .settings > section, .resume-doc, .dupwarn, .callout, .item, .srow) { box-shadow: inset 0 0 0 1px var(--rule-2); }
 }
-/* ── Light ↔ Dunes ────────────────────────────────────────────────────────
+/* ── Light ↔ Dark ────────────────────────────────────────────────────────
  * theme.js flips the theme inside a view transition: the whole page cross-fades once, on one clock. While it runs,
  * html.rv-theming stops every element's own transition so nothing eases on its own timing underneath the fade.
  * The Appearance switch is the exception: it's lifted out of the snapshot and stays live, so its thumb springs to
@@ -802,7 +772,7 @@ button, .btn, .tabs a, .tabbar a, .item, .srow, summary, .switch, kbd { -webkit-
 /* ── Back: top-left above the large title, like iOS / macOS. Accent chevron + the previous page's title. ── */
 .navbar { display: flex; align-items: center; min-height: 44px; max-width: var(--col); margin: -34px auto 4px; }
 .navbar .navback { margin-left: -12px; }
-.navback { display: inline-flex; align-items: center; height: 44px; padding: 0 12px 0 4px; border-radius: 10px; color: var(--accent-on-wall); font-size: 1.0625rem; letter-spacing: -.016em; -webkit-tap-highlight-color: transparent; transition: opacity .2s; }
+.navback { display: inline-flex; align-items: center; height: 44px; padding: 0 12px 0 4px; border-radius: 10px; color: var(--accent-text); font-size: 1.0625rem; letter-spacing: -.016em; -webkit-tap-highlight-color: transparent; transition: opacity .2s; }
 .navback svg.i { width: 26px; height: 26px; stroke-width: 2.3; margin-right: -2px; }
 .navback span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
 @media (hover: hover) and (pointer: fine) { .navback:hover { text-decoration: none; opacity: .7; } }

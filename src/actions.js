@@ -71,7 +71,8 @@ export function approve(id, edits = {}) {
   }
   if (wanted !== app.resume_folder) app = switchResume(app, wanted);
 
-  const fields = { to_email: to, status: 'queued', queued_at: now(), approved_at: now(), hold_kind: null, hold_reason: null, todays_folder: null, error: null };
+  // A stopped email keeps its old queue time (stopQueued), so approving it again puts it back in its place in line.
+  const fields = { to_email: to, status: 'queued', queued_at: app.status === 'draft' && app.queued_at ? app.queued_at : now(), approved_at: now(), hold_kind: null, hold_reason: null, todays_folder: null, error: null };
   if (edits.subject !== undefined) fields.subject = String(edits.subject);
   fields.cc_emails = ccToStore(edits.cc_emails !== undefined ? String(edits.cc_emails) : app.cc_emails, to);
   if (edits.body !== undefined) fields.body = String(edits.body);
@@ -81,26 +82,6 @@ export function approve(id, edits = {}) {
   setJobStatus(app.job_id, 'queued', `resume folder ${getApp(app.id).resume_folder}`);
   logEvent('info', 'approved', app.job_id, `Approved and queued: ${to} with resume folder ${getApp(app.id).resume_folder}`);
   return getApp(app.id);
-}
-
-// Edit an email that is already approved and waiting in the queue, keeping its place in line.
-// The same checks as approval apply (no nvoids, no job ID or location, valid recipient, vendor lock).
-export function editQueued(id, edits = {}) {
-  const app = mustGet(id);
-  if (app.status !== 'queued') throw new Error(`This email is ${whereIs(app.status)}, so it can't be edited here. It may have just been sent.`);
-  const to = String(edits.to_email ?? app.to_email).trim();
-  if (!parseVendor(to)) throw new Error(`“${to}” isn't a valid email address.`);
-  if (blockedAddress(to)) throw new Error(`${to} is on your Blocked list.`);
-  const fields = { to_email: to };
-  if (edits.subject !== undefined) fields.subject = String(edits.subject);
-  if (edits.cc_emails !== undefined) fields.cc_emails = ccToStore(String(edits.cc_emails), to);
-  if (edits.body !== undefined) fields.body = String(edits.body);
-  assertNoSourceMention(fields.subject ?? app.subject, fields.body ?? app.body);
-  assertNoJobDetails(jobOf(app), fields.subject ?? app.subject, fields.body ?? app.body);
-  const lock = lockFor(to);
-  if (lock && lock.resume_folder !== app.resume_folder) throw new Error(`${lockLabel(lock)} is locked to the ${lock.resume_folder} resume. To change the resume, click Pull Back to Ready first.`);
-  updateApp(app.id, fields);
-  logEvent('info', 'edited_queued', app.job_id, `Edited a queued email (still in line) → ${to}`);
 }
 
 // Your status with a vendor: RTR given, submitted, interview, offer, placed, not interested.
@@ -150,12 +131,15 @@ export function removeBlacklist(id) {
   logEvent('info', 'blacklist', null, `Removed “${row.term}” from the blacklist`);
 }
 
-export function cancelQueued(id) {
+// Stop an approved email before it goes out: it leaves the send line and goes back to Ready, where everything can be
+// edited. Its queue time is kept, so approving it again puts it back in its old place in line. The sender claims an
+// email in one synchronous step, so a Stop either lands before that or is refused here.
+export function stopQueued(id) {
   const app = mustGet(id);
-  if (app.status !== 'queued') throw new Error(`This email is ${whereIs(app.status)}, so it can't be pulled back.`);
-  updateApp(app.id, { status: 'draft', queued_at: null, send_after: null });
-  setJobStatus(app.job_id, 'pending_approval', 'pulled back from the queue');
-  logEvent('info', 'unqueued', app.job_id, 'You pulled this email back from the queue');
+  if (app.status !== 'queued') throw new Error(app.status === 'sending' || app.status === 'sent' ? 'Too late: this email has already gone out.' : `This email is ${whereIs(app.status)}, so there's nothing to stop.`);
+  updateApp(app.id, { status: 'draft', send_after: null });
+  setJobStatus(app.job_id, 'pending_approval', 'stopped by you');
+  logEvent('info', 'stopped', app.job_id, 'You stopped this email before it went out; it is back in Ready');
 }
 
 // Only an open email (draft, held, failed) can be skipped. An approved one waiting in the queue is pulled back
@@ -163,7 +147,7 @@ export function cancelQueued(id) {
 export function skip(id) {
   const app = mustGet(id);
   if (app.status === 'skipped') return;
-  if (app.status === 'queued') throw new Error('This email is approved and in Queued, waiting to send. Click Pull Back to Ready first if you want to skip it.');
+  if (app.status === 'queued') throw new Error('This email is approved and in Queued, waiting to send. Click Stop and Edit first if you want to skip it.');
   if (!['draft', 'held', 'failed'].includes(app.status)) throw new Error(`Can't skip: this email is ${whereIs(app.status)}.`);
   updateApp(app.id, { status: 'skipped' });
   setJobStatus(app.job_id, 'skipped', 'skipped by you');

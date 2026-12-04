@@ -1,13 +1,14 @@
-// Runner itself: dashboard + watcher (polls nvoids every POLL_SECONDS, with jitter) + paced mailer.
+// Runner itself: dashboard + watchers (nvoids every POLL_SECONDS, Dice every DICE_POLL_MINUTES, with jitter) + paced mailer.
 // Started by src/index.js once setup is done.
 import { config, emailConfigured, ROOT } from './config.js';
 import { db, logEvent, now, isDryRun } from './db.js';
-import { pollOnce, backfillPhones } from './pipeline.js';
+import { pollOnce, backfillPhones, rereadOldJds } from './pipeline.js';
 import { listResumeFiles } from './resumes.js';
 import { startServer } from './server.js';
 import { startMailer, stopIfNewDay } from './mailer.js';
 import { startToldScanner } from './told.js';
 import { startUpdateChecks } from './updates.js';
+import { startDiceWatcher } from './dice.js';
 import { refreshDrafts, clearStaleRematch, purgeOffTargetDrafts } from './actions.js';
 import { collapseOpenReposts } from './rules.js';
 import { watch } from 'node:fs';
@@ -36,9 +37,12 @@ if (once) {
 }
 
 await startServer();
+let stopping = false;
 backfillPhones().catch(e => logEvent('error', 'phones', null, `Could not read phone numbers: ${e.message}`));
+rereadOldJds({ shouldStop: () => stopping, refresh: refreshDrafts }).catch(e => logEvent('error', 'jd_reread', null, `Could not re-read old postings: ${e.message}`));
 const stopMailer = startMailer();
 const stopToldScanner = startToldScanner();
+const stopDice = startDiceWatcher();
 startUpdateChecks();
 
 let timer;
@@ -49,11 +53,10 @@ const loop = async () => {
 };
 loop();
 
-let stopping = false;
 const stop = async () => {
   if (stopping) return;
   stopping = true;
-  clearTimeout(timer); stopToldScanner();
+  clearTimeout(timer); stopToldScanner(); stopDice();
   await stopMailer();
   logEvent('info', 'shutdown', null, 'Stopped'); db.close(); process.exit(0);
 };
