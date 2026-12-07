@@ -133,12 +133,12 @@ export const CSP = `default-src 'self'; script-src 'self' ${cspHash(HEAD_THEME)}
 function statusLine(c, watcherPaused, pollOk) {
   const q = c.q, bits = [];
   if (!emailConfigured()) bits.push(`<a class="bad" href="/settings">${esc(config.mail.name)} is not connected</a>`);
-  if (!pollOk) bits.push('<a class="bad" href="/logs">The last nvoids check failed</a>');
+  if (!pollOk) bits.push('<a class="bad" href="/logs?level=error">The last nvoids check failed</a>');
   const sourceProblem = getState('source_problem', '');
-  if (sourceProblem) bits.push(`<a class="bad" href="/logs">${esc(sourceProblem)}</a>`);
+  if (sourceProblem) bits.push(`<a class="bad" href="/logs?level=error">${esc(sourceProblem)}</a>`);
   const diceProblem = getState(DICE_PROBLEM, '');
-  if (diceProblem) bits.push(`<a class="bad" href="/logs">${esc(diceProblem)}</a>`);
-  else if (config.diceWatch && !watcherPaused && getState('dice_last_poll_ok') === '0') bits.push('<a class="bad" href="/logs">The last Dice check failed</a>');
+  if (diceProblem) bits.push(`<a class="bad" href="/logs?level=error">${esc(diceProblem)}</a>`);
+  else if (config.diceWatch && !watcherPaused && getState('dice_last_poll_ok') === '0') bits.push('<a class="bad" href="/logs?level=error">The last Dice check failed</a>');
   if (c.failed) bits.push(`<a class="bad" href="/">${c.failed} email${c.failed === 1 ? '' : 's'} failed to send</a>`);
   // Both off is just Runner stopped: the Start button says so. Only one off is worth a line.
   if (watcherPaused && !q.paused) bits.push('<a href="/settings">The nvoids watcher is paused</a>');
@@ -211,8 +211,9 @@ export function layout(active, body, { searchText = '', script = '', full = fals
  <nav class="tabs" aria-label="Main">${tabs}</nav>
  <div class="nav-r">
   ${c.q.dryRun ? '<a class="pill-dry" href="/settings" title="Dry run is on: approved emails go through every step, but nothing is really sent. Turn it off in Settings.">Dry run</a>' : ''}
-  <button type="button" class="icon" data-palette aria-label="Search and commands" title="Search and commands  ⌘K">${icon('search')}</button>
-  <button type="button" class="icon" data-paste aria-label="New email from a job description" title="New email from a job description  (n, or paste anywhere)">${icon('manual')}</button>
+  <button type="button" class="navsearch" data-palette aria-label="Search and commands" title="Search and commands  ⌘K">${icon('search')}<span class="ns-label">Search…</span></button>
+  <a class="icon" href="/settings#recruiters" aria-label="Recruiters" title="Recruiters — who you've told where you live">${icon('people')}</a>
+  <button type="button" class="icon" data-paste aria-label="New email from a job description" title="New email from a job description  (n, or paste anywhere)">${icon('pen')}</button>
   ${runButton(!(watcherPaused && c.q.paused))}
  </div>
 </div></header>
@@ -318,7 +319,7 @@ export function queuePage({ open = 0 } = {}) {
   <button type="button" class="small" ${act('toggleSelect', EL)}>${twoLabel('Select', 'Cancel')}</button></div>
  <div class="bar bulk" id="bulk"><b id="bulk-n">0</b> selected<span class="sp"></span><button type="button" class="small" ${act('selectAllShown', true)}>All</button><button type="button" class="small" ${act('bulk', 'rematch', EL)}>${twoLabel('Re-match', 'Re-matching…')}</button><button type="button" class="small danger" ${act('bulk', 'skip', EL)}>${twoLabel('Skip', 'Skipping…')}</button></div>
  <div class="list" id="list" role="listbox" aria-label="Drafts" data-prio-ms="${config.priorityWindowMinutes * 60_000}">${groups.map(group).join('')}</div>
- <div class="dr-foot"><button type="button" class="small" data-scan ${act('pollNow', EL)} title="Check nvoids for new postings now">${icon('refresh')}${twoLabel('Scan', 'Scanning…')}</button><button type="button" class="small" data-sync ${act('syncResumes', EL)} title="Re-read your resume folder and re-match everything in Ready (emails you edited keep their text)">${icon('sync')}${twoLabel('Sync Resumes', 'Syncing…')}</button><span id="scan-msg" class="scan-msg" role="status"></span></div>
+ <div class="dr-foot"><button type="button" class="small" data-scan ${act('refreshListings', EL)} title="Check nvoids and Dice for new postings now">${icon('refresh')}${twoLabel('Refresh', 'Refreshing…')}</button><button type="button" class="small" data-sync ${act('syncResumes', EL)} title="Re-read your resume folder and re-match everything in Ready (emails you edited keep their text)">${icon('sync')}${twoLabel('Sync Resumes', 'Syncing…')}</button><span id="scan-msg" class="scan-msg" role="status"></span></div>
 </aside>`;
 }
 
@@ -631,12 +632,15 @@ export function sentPage({ q = '', rowsOnly = false, open = 0 } = {}) {
   // their status) but never count as sent.
   const total = n(`SELECT COUNT(*) n FROM applications WHERE status = 'sent'`);
   const shownSent = rows.filter(r => r.status === 'sent').length;
+  const told = toldPlaces();
   const list = rows.map(r => {
     const snip = terms.length ? sentSnippet(r, terms) : '';
     const st = r.status === 'sent' ? (r.delivered_as === 'draft' ? 'In your Drafts' : '') : r.status === 'failed' ? '<span class="bad">Send failed</span>' : r.status === 'expired' ? 'Expired, never sent' : r.status === 'queued' ? 'Waiting to send' : esc(r.status[0].toUpperCase() + r.status.slice(1));
     const isOpen = r.id === open;
     const detail = isOpen ? (() => { const a = getApp(r.id); return a ? `<div class="sdetail" data-for="${r.id}">${emailView(a, getJob(a.job_id))}</div>` : ''; })() : '';
-    const sub = `<span class="s${snip ? ' clamp' : ''}">${snip || `${esc(r.recruiter_name || r.to_email)}${r.company ? ` · ${esc(r.company)}` : ''} · ${esc(r.resume_folder)}`}</span>`;
+    const places = told.get(String(r.to_email ?? '').toLowerCase()) ?? [];
+    const loc = places.length ? `<span class="sloc" title="Location mentioned: ${esc(places.join(' · '))}">${esc(places[0])}</span>` : '';
+    const sub = `<span class="s${snip ? ' clamp' : ''}">${snip || `${esc(r.recruiter_name || r.to_email)}${r.company ? ` · ${esc(r.company)}` : ''} · ${esc(r.resume_folder)}`}</span>${loc}`;
     const when = `<span class="when">${esc(shortWhen(r.sent_at ?? r.updated_at))}</span>`;
     // An email still waiting to send carries Stop and Edit right on its row, for as long as it waits. A button can't
     // sit inside a link, so this row is a box whose title is the link (⌘-click still opens it in a new tab).
@@ -651,7 +655,7 @@ ${sub}<span class="rst">${st}</span></a>${detail}`;
 <h1 class="ptitle">Sent</h1>
 ${sendChart()}
 <div class="searchrow"><label class="search">${icon('search')}<input type="search" id="st-q" value="${esc(q)}" placeholder="Search sent emails" title="Recruiter, address, company, subject, message or JD" aria-label="Search sent emails" autocomplete="off"></label><a class="btn" href="/export/applications.csv">Export CSV</a></div>
-<details class="card fold listcard" id="st-card"${terms.length || rows.some(r => r.id === open) ? ' open' : ''}>
+<details class="card fold listcard" id="st-card" open>
  <summary><span class="ft">${terms.length ? 'Results' : 'All sent emails'}</span><span class="fsub" id="st-count">${count}</span>${chev()}</summary>
  <div class="srows" id="st">${list}</div>
 </details>
@@ -758,6 +762,11 @@ export function settingsPage() {
   const watcherPaused = getState('watcher_paused', '0') === '1';
   const lastPoll = getState('last_poll_at', ''), pollOk = getState('last_poll_ok', '1') === '1';
   const pollAgeMin = lastPoll ? Math.round((Date.now() - Date.parse(lastPoll.replace(' ', 'T'))) / 60000) : null;
+  // Refresh listings covers both sources at once, so "last refreshed" is whichever of the two ran more recently
+  // (also true when the background watchers did it, not just the button).
+  const lastDicePoll = config.diceWatch ? getState('dice_last_poll_at', '') : '';
+  const lastRefresh = [lastPoll, lastDicePoll].filter(Boolean).sort().at(-1) ?? '';
+  const refreshAgeMin = lastRefresh ? Math.round((Date.now() - Date.parse(lastRefresh.replace(' ', 'T'))) / 60000) : null;
   const resumes = listResumeFiles();
   const errors24 = n(`SELECT COUNT(*) n FROM events WHERE level = 'error' AND ts >= datetime('now','localtime','-1 day')`);
   const stuck = n(`SELECT COUNT(*) n FROM applications WHERE status = 'sending'`);
@@ -771,10 +780,17 @@ export function settingsPage() {
   let dbSize = '';
   try { dbSize = `${(statSync(DB_PATH).size / 1e6).toFixed(1)} MB`; } catch { /* unknown */ }
   const b = breakerState();
+  // One line covers health: schedule + last check, and (only when something's actually wrong) why — the
+  // circuit breaker's own state and a layout change nvoids made. Nothing to show here when all is well.
+  const watchDetail = watcherPaused ? 'Paused: no new postings are read.'
+    : !lastPoll ? 'Never checked.'
+    : `Every ${config.pollSeconds}s · last check ${esc(lastPoll.slice(11, 16))} (${pollAgeMin} min ago)`
+      + (pollOk ? '' : b.until > Date.now() ? `, failed — backing off after ${b.failures} failed check(s), retrying ${new Date(b.until).toLocaleTimeString()}` : `, failed (${b.failures || 1} in a row)`)
+      + (getState('nvoids_layout', '') === 'old' ? ' · nvoids is on its old page layout, handled' : '');
   return `<h1 class="ptitle narrow">Settings</h1>
 <div class="settings">
 <section><div class="sec">Quick actions</div>
- <div class="row"><span class="lbl"><span>Check nvoids now</span><span class="sub">Looks for new postings right away. <span id="scan-msg" class="scan-msg" role="status"></span></span></span><button type="button" class="small" data-scan ${act('pollNow', EL)}>${twoLabel('Scan', 'Scanning…')}</button></div>
+ <div class="row"><span class="lbl"><span>Refresh listings</span><span class="sub">Checks nvoids and Dice for new postings right away. ${lastRefresh ? `Last refreshed ${shortWhen(lastRefresh)} (${refreshAgeMin} min ago).` : 'Never refreshed.'} <span id="scan-msg" class="scan-msg" role="status"></span></span></span><button type="button" class="small" data-scan ${act('refreshListings', EL)}>${twoLabel('Refresh', 'Refreshing…')}</button></div>
  <div class="row"><span class="lbl"><span>Sync resumes</span><span class="sub">Re-reads your resume folder and re-matches everything in Ready. Emails you edited keep their text.</span></span><button type="button" class="small" data-sync ${act('syncResumes', EL)}>${twoLabel('Sync Resumes', 'Syncing…')}</button></div>
  <div class="row"><span class="lbl"><span>Notify me about new jobs</span><span class="sub" id="notify-msg">A notification when new drafts are ready, while Runner is open in this browser (on a phone: added to the Home Screen).</span></span><label class="switch"><input type="checkbox" id="notify-on" aria-label="Notify me about new jobs"><span></span></label></div>
  <div class="row"><span class="lbl"><span>Single-key shortcuts</span><span class="sub">a approves, s skips, n starts a new email, j / k move… Turn off if a stray key press worries you; ⌘K and Esc still work.</span></span><label class="switch"><input type="checkbox" id="keys-on" checked aria-label="Single-key shortcuts"><span></span></label></div>
@@ -793,27 +809,24 @@ export function settingsPage() {
  <p class="foot" style="padding-left:0"><span id="cc-msg">Comma-separated. Overrides CC_EMAILS in .env.</span></p>
 </section>
 <section id="watcher"><div class="sec">Watcher</div>
- ${check(watcherPaused ? true : pollAgeMin !== null && pollAgeMin < 10 && pollOk, 'Watch nvoids', watcherPaused ? 'Paused: no new postings are read.' : lastPoll ? `Every ${config.pollSeconds}s · last check ${esc(lastPoll.slice(11, 16))} (${pollAgeMin} min ago)${pollOk ? '' : ', failed'}` : 'Never checked', toggle(!watcherPaused, '/api/pause-watcher', true, 'Watch nvoids'))}
- ${check(b.until > Date.now() ? false : b.failures ? null : true, 'Circuit breaker', b.until > Date.now() ? `Open after ${b.failures} failed checks; retrying at ${new Date(b.until).toLocaleTimeString()}` : b.failures ? `${b.failures} failed check(s) in a row` : 'Closed: nvoids is reachable')}
- ${check(true, 'nvoids layout', getState('nvoids_layout', '') === 'old' ? 'Old site (job_details.jsp), handled' : getState('nvoids_layout', '') ? 'New site (j_details.jsp)' : 'Not checked yet')}
- ${check(true, 'Rescue missed postings', 'Read back the listing after the Mac slept. <span id="rmsg"></span>', `<input id="rh" type="number" min="1" max="48" value="6" style="width:46px" aria-label="Hours"><span class="sub">h</span><button type="button" class="small" ${act('doRescue', EL)}>Rescue</button>`)}
+ ${check(watcherPaused ? true : pollAgeMin !== null && pollAgeMin < 10 && pollOk, 'Watch nvoids', watchDetail, toggle(!watcherPaused, '/api/pause-watcher', true, 'Watch nvoids'))}
 </section>
 ${toldSettings()}
 ${updatesSection()}
-<section id="lanes"><div class="sec">Which resume for which jobs</div>
+<section><details class="fold-sec" id="lanes"><summary class="sec">Which resume for which jobs<span class="aside">${resumes.length}</span>${icon('down', 'chev')}</summary>
  <p class="foot" style="padding-left:0">Words that, when they appear in a job title, point to that resume. Runner still checks every resume’s skills against the job; these settle close calls. Separate with commas.</p>
  ${resumes.length ? resumes.map(r => `<div class="row lane"><span class="lbl"><span>${esc(r.name)}</span><input type="text" data-lane="${esc(r.folder)}" value="${esc(laneFor(r.folder).join(', '))}" placeholder="e.g. ml engineer, mlops, applied ml" aria-label="Title words for ${esc(r.name)}"><span class="sub" data-lane-msg="${esc(r.folder)}"></span></span><button type="button" class="small" ${act('saveLane', r.folder, EL)}>Save</button></div>`).join('') : '<p class="foot" style="padding-left:0">No resumes found yet.</p>'}
-</section>
+</details></section>
+${recruiters()}
 <section><div class="sec">Data</div>
  ${check(resumes.length > 0, 'Resumes', resumes.length ? `${resumes.length}: ${resumes.map(r => esc(r.name)).join(', ')}` : `None found in ${esc(config.resumesDir)}`)}
  ${check(true, 'Resume lanes', existsSync(join(ROOT, 'resume-lanes.json')) ? 'resume-lanes.json (yours)' : 'resume-lanes.example.json (copy it to resume-lanes.json to tune it)')}
- ${check(errors24 ? null : true, 'Errors in the last 24 hours', `${errors24}`, '<a class="btn small" href="/logs">Log</a>')}
+ ${check(errors24 ? null : true, 'Errors in the last 24 hours', `${errors24}`, '<a class="btn small" href="/logs?level=error">Log</a>')}
  ${check(true, 'Postings', `Today: ${today.scraped} read · ${today.drafted} drafted · ${today.skipped} skipped${today.expired ? ` · ${today.expired} expired` : ''}`, '<a class="btn small" href="/scraped">Open</a>')}
  ${check(true, 'Database', `${dbSize} · ${n('SELECT COUNT(*) n FROM jobs')} postings · ${n('SELECT COUNT(*) n FROM applications')} emails`)}
  ${check(existsSync(HISTORY_PATH), 'Sent_History.md', existsSync(HISTORY_PATH) ? esc(HISTORY_PATH) : 'Not created yet', '<a class="btn small" href="/history">Open</a>')}
  <div class="row"><span class="lbl"><span>Export (CSV)</span><span class="chips exports"><a href="/export/applications.csv">Emails</a><a href="/export/jobs.csv">Postings</a><a href="/export/events.csv">Log</a><a href="/export/locks.csv">Locks</a><a href="/export/vendors.csv">Recruiter statuses</a></span></span></div>
 </section>
-${recruiters()}
 </div>`;
 }
 
@@ -827,13 +840,22 @@ const pageSize = (v, step, cap) => Math.min(cap, Math.max(step, Math.round(Numbe
 const showOlder = (href, shown, step, noun) => `<p class="more"><a class="btn small" href="${esc(href)}#at-${shown}">Show ${step} older ${noun}</a></p>`;
 const rowsCard = (id, rows, empty) => `<div class="card rows"${id ? ` id="${id}"` : ''}>${rows || `<p class="muted">${empty}</p>`}</div>`;
 
-export function logsPage({ limit = 0 } = {}) {
+export function logsPage({ limit = 0, level = '' } = {}) {
   const STEP = 300, max = pageSize(limit, STEP, 6000);
-  const rows = db.prepare(`SELECT * FROM events ORDER BY id DESC LIMIT ?`).all(max + 1);
+  const lvl = level === 'warn' || level === 'error' ? level : '';
+  const rows = lvl
+    ? db.prepare(`SELECT * FROM events WHERE level = ? ORDER BY id DESC LIMIT ?`).all(lvl, max + 1)
+    : db.prepare(`SELECT * FROM events ORDER BY id DESC LIMIT ?`).all(max + 1);
   const more = rows.length > max; if (more) rows.pop();
+  // All / Warnings / Errors: a routine check only logs when something happened, but a quiet day's "All" view
+  // can still be mostly info noise (sent/skipped/etc.), so the two levels that actually need attention get
+  // their own one-tap view instead of making you hunt through everything for them.
+  const tab = (q, label, active) => `<a href="/logs${q}"${active ? ' class="on"' : ''}>${label}</a>`;
+  const tabs = `<div class="chips">${tab('', 'All', !lvl)}${tab('?level=warn', 'Warnings', lvl === 'warn')}${tab('?level=error', 'Errors', lvl === 'error')}</div>`;
   return ptitle('Log', `<input type="search" class="grow" placeholder="Filter the entries shown" aria-label="Filter the log" data-filter="#lg > .row"><a class="btn small" href="/export/events.csv">Export</a>`)
-    + rowsCard('lg', rows.map((e, i) => eventRow(e, i)).join(''), 'Nothing logged yet.')
-    + (more ? showOlder(`/logs?limit=${max + STEP}`, max, STEP, 'entries') : '');
+    + tabs
+    + rowsCard('lg', rows.map((e, i) => eventRow(e, i)).join(''), lvl ? `No ${lvl === 'error' ? 'errors' : 'warnings'} logged.` : 'Nothing logged yet.')
+    + (more ? showOlder(`/logs?limit=${max + STEP}${lvl ? `&level=${lvl}` : ''}`, max, STEP, 'entries') : '');
 }
 
 // Boards: pre-filtered job-board searches, one link per role, opened in Firefox by the server (see /api/open-board).

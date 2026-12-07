@@ -17,8 +17,8 @@ import { config, ROOT } from './config.js';
 import { db, getState, setState, logEvent, getApp, getJob, setDryRun, today, setDeliveryMode } from './db.js';
 import { sendTestToSelf, verifyEmail, setCcEmails, HISTORY_PATH } from './email.js';
 import { listResumeFiles, saveLane } from './resumes.js';
-import { pollOnce, rescue, rematchLowMatch, applyAnyway } from './pipeline.js';
-import { markDice, openDiceJob, revealDiceResume } from './dice.js';
+import { pollOnce, rematchLowMatch, applyAnyway } from './pipeline.js';
+import { markDice, openDiceJob, revealDiceResume, pollDice } from './dice.js';
 import { queueStatus, setSendingPaused, setRunner, runnerRunning } from './mailer.js';
 import { approve, setResume, stopQueued, skip, unskip, resolveHold, setLock, removeLock, rematch, rematchAll, rematchSome, rematchStatus, stopRematch, setVendorStatus, addBlacklist, removeBlacklist } from './actions.js';
 import { addManualJob, previewManualJob } from './manual.js';
@@ -120,7 +120,7 @@ export function startServer() {
     res.send(layout('settings', back(req, ['/settings', 'Settings']) + recruiterPage(addr), { script: SCRIPTS.settings }));
   });
   app.get('/scraped', (req, res) => res.send(layout('scraped', back(req, ['/settings', 'Settings']) + scrapedPage({ show: String(req.query.show ?? ''), day: String(req.query.day ?? 'today'), q: String(req.query.q ?? '').slice(0, 200), limit: Number(req.query.limit) || 0 }))));
-  app.get('/logs', (req, res) => res.send(layout('logs', back(req, ['/settings', 'Settings']) + logsPage({ limit: Number(req.query.limit) || 0 }))));
+  app.get('/logs', (req, res) => res.send(layout('logs', back(req, ['/settings', 'Settings']) + logsPage({ limit: Number(req.query.limit) || 0, level: String(req.query.level ?? '') }))));
   app.get('/history', (req, res) => res.send(layout('history', back(req, ['/settings', 'Settings']) + historyPage({ limit: Number(req.query.limit) || 0 }))));
   app.get('/history/raw', (_req, res) => (existsSync(HISTORY_PATH) ? res.type('text/markdown').download(HISTORY_PATH, 'Sent_History.md') : res.status(404).end()));
   app.get('/search', (req, res) => res.send(layout('search', back(req, ['/', 'Queue']) + searchPage(req.query.q), { searchText: String(req.query.q ?? '') })));
@@ -202,7 +202,14 @@ export function startServer() {
     try { await promisify(execFile)('open', ['-a', 'Firefox', url], { timeout: 10_000 }); }
     catch { throw new Error('Could not open Firefox. Is it installed in Applications?'); }
   }));
-  app.post('/api/poll', ok(() => pollOnce({ force: true })));
+  // Refresh listings: checks nvoids and Dice together, so one button covers every source.
+  app.post('/api/poll', ok(async () => {
+    const [nvoids, dice] = await Promise.all([
+      pollOnce({ force: true }),
+      config.diceWatch ? pollDice({ force: true }) : Promise.resolve({ off: true }),
+    ]);
+    return { nvoids, dice };
+  }));
   // Apply on Dice (Boards): open the job in Firefox, show the picked resume in Finder, mark applied / skip / undo.
   app.post('/api/dice/:id/:what', ok(async req => {
     const what = req.params.what;
@@ -213,7 +220,6 @@ export function startServer() {
     if (!['applied', 'skip', 'undo'].includes(what)) throw new Error('Unknown action');
     markDice(req.params.id, what);
   }));
-  app.post('/api/rescue', ok(req => rescue(Number(req.body?.hours ?? 6))));
   app.post('/api/rematch-low/:id', ok(req => rematchLowMatch(req.params.id)));
   app.post('/api/apply-anyway/:id', ok(req => applyAnyway(req.params.id)));
   app.post('/api/manual', ok(req => addManualJob(req.body ?? {})));

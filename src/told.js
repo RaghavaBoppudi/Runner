@@ -304,13 +304,29 @@ async function allMailPath(client) {
   return boxes.find(b => b.specialUse === '\\All')?.path ?? '[Gmail]/All Mail';
 }
 
+// One IMAP connection, reused across the per-recruiter scan (every couple of minutes) and the twice-daily
+// sweep, instead of opening and closing a fresh TLS+login every time either one runs. Opening a new
+// connection that often was unreliable in practice (frequent "Connection not available" / "Socket timeout"
+// at the next tick) — Gmail does not love a new IMAP login every couple of minutes, and nothing here needs
+// a new one: the same read-only mailbox lock works for both. `usable` is ImapFlow's own flag for "still
+// good"; on a drop or error we just let the next caller open a fresh one.
+let shared = null;
+async function imapClient() {
+  if (shared?.usable) return shared;
+  if (shared) { try { await shared.logout(); } catch { /* already gone */ } }
+  const client = new ImapFlow({ host: 'imap.gmail.com', port: 993, secure: true, auth: { user: config.gmailUser, pass: config.gmailAppPassword }, logger: false });
+  client.on('error', () => { if (shared === client) shared = null; });
+  client.on('close', () => { if (shared === client) shared = null; });
+  await client.connect();
+  shared = client;
+  return client;
+}
+
 // Read your sent mail to each address; store the newest statement. Returns how many addresses got a city.
 async function scanAddresses(addresses) {
   if (!addresses.length || !emailConfigured()) return 0;
-  const client = new ImapFlow({ host: 'imap.gmail.com', port: 993, secure: true, auth: { user: config.gmailUser, pass: config.gmailAppPassword }, logger: false });
-  client.on('error', () => {});
+  const client = await imapClient();
   let found = 0;
-  await client.connect();
   try {
     const lock = await client.getMailboxLock(await allMailPath(client), { readOnly: true });
     try {
@@ -335,7 +351,7 @@ async function scanAddresses(addresses) {
         setState(`told_scan:${a}`, now());
       }
     } finally { lock.release(); }
-  } finally { await client.logout().catch(() => client.close()); }
+  } catch (e) { shared = null; throw e; }
   return found;
 }
 
@@ -350,10 +366,8 @@ async function sweep({ full = false } = {}) {
   const since = full ? '' : getState('told_sweep_at', '');
   const query = `from:me (${PHRASES.map(p => `"${p}"`).join(' OR ')})${since ? ` after:${unix(Date.parse(since.replace(' ', 'T'))) - 86_400}` : ''}`;
   const mine = MINE();
-  const client = new ImapFlow({ host: 'imap.gmail.com', port: 993, secure: true, auth: { user: config.gmailUser, pass: config.gmailAppPassword }, logger: false });
-  client.on('error', () => {});
+  const client = await imapClient();
   let read = 0, saved = 0;
-  await client.connect();
   try {
     const lock = await client.getMailboxLock(await allMailPath(client), { readOnly: true });
     try {
@@ -369,13 +383,17 @@ async function sweep({ full = false } = {}) {
         for (const a of to) if (record(a, hitOf(st, m))) saved++;
       }
     } finally { lock.release(); }
-  } finally { await client.logout().catch(() => client.close()); }
+  } catch (e) { shared = null; throw e; }
   setState('told_sweep_at', now());
   if (full) {
     setState('told_reader', READER_VERSION);
     db.prepare(`UPDATE state SET value = '' WHERE key LIKE 'told_scan:%'`).run();
   }
-  setState('told_sweep_result', `${read} email${read === 1 ? '' : 's'} read${full ? ' (all of your history)' : ''}`);
+  // "0 emails read" reads like the check failed; it actually means the search found no new mentions of
+  // your location since last time, which is the normal case.
+  setState('told_sweep_result', read
+    ? `${read} email${read === 1 ? '' : 's'} read${full ? ' (all of your history)' : ''}`
+    : `no new mentions of your location${full ? ' in your sent history' : ''}`);
   logEvent('info', 'told_sweep', null, `Location sweep${full ? ' of all your sent mail' : ''}: ${read} email(s) mentioning where you are, ${saved} recruiter(s) updated`);
   return { read, saved };
 }

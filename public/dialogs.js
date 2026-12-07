@@ -37,6 +37,11 @@
     e.preventDefault();
     window.rvClose(e.target);
   }, true);
+  // A click on the dimmed backdrop (every dialog has zero padding of its own, so a click whose target is the
+  // <dialog> itself — not something inside it — can only have landed there) closes it the same way Esc does.
+  document.addEventListener('click', (e) => {
+    if (e.target instanceof HTMLDialogElement && e.target.open) window.rvClose(e.target);
+  });
 
   function open({ message, ok = 'OK', cancel = null, choices = null, selected = '' }) {
     return new Promise((resolve) => {

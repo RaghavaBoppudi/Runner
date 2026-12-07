@@ -235,8 +235,11 @@ export async function pollDice({ force = false } = {}) {
     if (!ids.length && unreadable < DICE_SEARCHES.length) diceProblem('');
 
     setState('dice_last_poll_at', now()); setState('dice_last_poll_ok', '1'); setState('dice_failures', '0'); setState('dice_breaker_until', '0');
-    logEvent('info', 'dice_poll', null, `Checked Dice: ${cards.size} job(s) posted today, ${ids.length} new · ${tally.drafted} email draft(s) for the Queue, ${tally.apply} to apply on Dice (${((Date.now() - started) / 1000).toFixed(0)}s)`,
-      { seen: cards.size, new: ids.length, ...tally });
+    // Same reasoning as nvoids: a check that found nothing new isn't worth a log line.
+    if (ids.length) {
+      logEvent('info', 'dice_poll', null, `Checked Dice: ${cards.size} job(s) posted today, ${ids.length} new · ${tally.drafted} email draft(s) for the Queue, ${tally.apply} to apply on Dice (${((Date.now() - started) / 1000).toFixed(0)}s)`,
+        { seen: cards.size, new: ids.length, ...tally });
+    }
     return { seen: cards.size, new: ids.length, ...tally };
   } catch (e) {
     const failures = Number(getState('dice_failures', '0')) + 1;

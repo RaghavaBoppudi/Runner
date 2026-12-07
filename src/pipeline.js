@@ -2,7 +2,7 @@
 // processJob returns true when it made a draft.
 import { createHash } from 'node:crypto';
 import { config } from './config.js';
-import { fetchNewListings, fetchJobDetail, fetchListingPage, extractPhone, rereadJobDetail } from './scraper.js';
+import { fetchNewListings, fetchJobDetail, extractPhone, rereadJobDetail } from './scraper.js';
 import { classify, isAdvert, blacklistHit } from './filters.js';
 import { rankResumes } from './resumes.js';
 import { buildDraft } from './email.js';
@@ -180,9 +180,21 @@ export async function pollOnce({ force = false } = {}) {
     const rows = await fetchNewListings(sinceId);
     const fresh = rows.filter(insertListing).sort((a, b) => a.id - b.id);
 
+    // Stale postings (older than maxListingAgeHours by nvoids' own posted time) don't help, so they're
+    // marked filtered out before ever fetching their detail page. A posted time we couldn't parse is kept —
+    // better to still look at it than silently drop a posting we can't date.
+    const ageCutoff = Date.now() - config.maxListingAgeHours * 3_600_000;
+    let stale = 0;
+    const recent = fresh.filter(r => {
+      if (!r.posted_utc || Date.parse(r.posted_utc) >= ageCutoff) return true;
+      setJobStatus(r.id, 'filtered_out', `posted more than ${config.maxListingAgeHours}h ago`);
+      stale++;
+      return false;
+    });
+
     // Retry recent detail failures (network blips) along with the new rows.
     const retry = db.prepare(`SELECT id FROM jobs WHERE status IN ('error', 'no_resume') AND scraped_at >= datetime('now', 'localtime', '-2 hours') ORDER BY id`).all().map(r => r.id);
-    const queue = [...new Set([...retry, ...fresh.map(r => r.id)])];
+    const queue = [...new Set([...retry, ...recent.map(r => r.id)])];
 
     // Newest first, DETAIL_CONCURRENCY pages at a time: nvoids takes 3-4s per page, so one-by-one
     // made a check take 3-5 minutes and posts went stale before you saw them.
@@ -208,8 +220,12 @@ export async function pollOnce({ force = false } = {}) {
     setState('last_poll_ok', '1');
     if (br.failures) logEvent('info', 'breaker_reset', null, `nvoids reachable again after ${br.failures} failed check(s)`);
     setState('poll_failures', '0'); setState('breaker_until', '0');
-    logEvent('info', 'poll', null, `Checked nvoids: ${fresh.length} new posting(s), ${drafted} new draft(s) awaiting approval (${((Date.now() - started) / 1000).toFixed(1)}s)`,
-      { new: fresh.length, retried: retry.length, drafted, last_seen_id: maxId });
+    // A routine "nothing new" check isn't worth a log line — Settings already shows the last check time,
+    // and logging every poll (every pollSeconds) buries real errors under thousands of identical entries.
+    if (fresh.length || drafted || retry.length) {
+      logEvent('info', 'poll', null, `Checked nvoids: ${fresh.length} new posting(s)${stale ? `, ${stale} older than ${config.maxListingAgeHours}h skipped` : ''}, ${drafted} new draft(s) awaiting approval (${((Date.now() - started) / 1000).toFixed(1)}s)`,
+        { new: fresh.length, stale, retried: retry.length, drafted, last_seen_id: maxId });
+    }
     return { new: fresh.length, drafted };
   } catch (e) {
     setState('last_poll_at', now());
@@ -224,38 +240,6 @@ export async function pollOnce({ force = false } = {}) {
     return { error: e.message };
   } finally {
     running = false;
-  }
-}
-
-// Rescue: read the listing back `hours` (nvoids' own posted time), newest first, and run every posting
-// the bot doesn't know yet through the normal path. For after the laptop slept or the bot was off.
-let rescuing = false;
-export async function rescue(hours = 6, maxPages = 25) {
-  if (rescuing || running) throw new Error('A check or rescue is already running — try again in a minute');
-  rescuing = true;
-  const cutoff = Date.now() - Math.min(48, Math.max(1, Number(hours) || 6)) * 3_600_000;
-  let pages = 0, found = 0, drafted = 0;
-  try {
-    logEvent('info', 'rescue', null, `Rescue started: reading back ${hours} h of postings`);
-    for (let p = 0; p < maxPages; p++) {
-      const rows = await fetchListingPage(p);
-      pages++;
-      if (!rows.length) break;
-      const inWindow = rows.filter(r => !r.posted_utc || Date.parse(r.posted_utc) >= cutoff);
-      const fresh = inWindow.filter(insertListing);
-      for (const r of fresh.sort((a, b) => b.id - a.id)) {
-        found++;
-        try { if (await processJob(r.id)) drafted++; }
-        catch (e) { setJobStatus(r.id, 'error', e.message); }
-        await sleep(DETAIL_DELAY_MS);
-      }
-      if (inWindow.length < rows.length) break;   // this page already reaches past the window
-      await sleep(2_000);
-    }
-    logEvent('info', 'rescue', null, `Rescue done: ${pages} page(s) read, ${found} missed posting(s) found, ${drafted} new draft(s)`);
-    return { pages, found, drafted };
-  } finally {
-    rescuing = false;
   }
 }
 

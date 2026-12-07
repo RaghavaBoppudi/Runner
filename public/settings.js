@@ -1,12 +1,5 @@
 // Settings: the forms and the recruiter list.
 'use strict';
-async function doRescue(b) {
-  const m = document.getElementById('rmsg');
-  b.disabled = true; m.textContent = 'Reading nvoids… (can take a few minutes)';
-  const j = await post('/api/rescue', { hours: Number(document.getElementById('rh').value) });
-  b.disabled = false;
-  m.textContent = j.ok ? `${j.found} missed posting(s), ${j.drafted} new draft(s).` : j.error; m.className = j.ok ? 'sub' : 'sub bad';
-}
 async function saveCc(b) {
   const input = document.getElementById('cc-emails'), msg = document.getElementById('cc-msg');
   b.disabled = true; const j = await post('/api/cc', { emails: input.value }); b.disabled = false;
@@ -98,14 +91,20 @@ function addLock(b) { simple('/api/locks', lockFields(), b); }
   const fold = document.getElementById('recruiters'), slot = fold?.querySelector('[data-src]');
   if (!slot) return;
   let loading = null;
+  const fromLink = location.hash === '#recruiters';
   const load = () => loading ||= fetch(slot.dataset.src).then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.text(); }).then((html) => {
     const h0 = fold.getBoundingClientRect().height;
     slot.innerHTML = html;
     if (fold.open && !fold.classList.contains('closing')) Motion.grow(fold, h0);
+    // Arrived via the nav shortcut: land right on the filter box, ready to type, instead of making you scroll to it.
+    if (fromLink) {
+      fold.scrollIntoView({ block: 'start' });
+      slot.querySelector('input[data-filter]')?.focus();
+    }
   }).catch(() => { slot.innerHTML = '<p class="muted">Could not load the recruiters. Reload the page to try again.</p>'; loading = null; });
   const summary = fold.querySelector('summary');
   summary.addEventListener('pointerenter', load, { once: true });
   summary.addEventListener('focus', load, { once: true });
   fold.addEventListener('toggle', () => { if (fold.open) load(); });
-  if (location.hash === '#recruiters') { fold.open = true; load(); }
+  if (fromLink) { fold.open = true; fold.scrollIntoView({ block: 'start' }); load(); }
 })();

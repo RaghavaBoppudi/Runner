@@ -532,6 +532,7 @@ body:not(.drawer-open) .drawer { transition: transform .5s var(--spring), visibi
 .srow .when { color: var(--ink-3); font-size: 0.8125rem; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .srow .s { grid-column: 1; color: var(--ink-2); font-size: 0.8125rem; overflow-wrap: anywhere; }
 .srow .s b { color: var(--ink); }
+.srow .sloc { grid-column: 1; display: inline-block; margin-left: 8px; padding: 1px 7px; border-radius: 6px; background: var(--fill); color: var(--ink-2); font-size: 0.75rem; }
 .srow .rst { grid-column: 2; color: var(--ink-2); font-size: 0.8125rem; text-align: right; }
 div.srow { cursor: pointer; }
 div.srow a.t { color: var(--ink); }
@@ -629,7 +630,7 @@ dialog { padding: 0; border: 0; border-radius: 22px; background: var(--card); co
 dialog[open] { animation: rv-pop var(--snappy-d) var(--spring-snappy); }
 dialog[open]::backdrop { animation: rv-fade .25s ease-out; }
 .dlg, .palette { background: var(--glass-dense); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); box-shadow: var(--glass-rim), 0 30px 90px rgb(0 0 0 / .3); }
-dialog::backdrop { background: rgb(0 0 0 / .32); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); }
+dialog::backdrop { background: rgb(0 0 0 / .4); -webkit-backdrop-filter: blur(16px) saturate(140%); backdrop-filter: blur(16px) saturate(140%); }
 .dlg { width: min(420px, 92vw); }
 .dlg form { margin: 0; }
 .dlg-body { display: flex; gap: 14px; padding: 26px 26px 20px; }
@@ -816,3 +817,13 @@ button, .btn, .tabs a, .tabbar a, .item, .srow, summary, .switch, kbd { -webkit-
 .recruiter .srows { margin: 2px -14px 6px; }
 .rstatus { flex-wrap: wrap; gap: 8px; }
 .navbar + .email { margin-top: -18px; }
+
+/* ── Top-nav search: a real visible bar, not just an icon, opening the same ⌘K palette ── */
+.nav-r .navsearch { display: inline-flex; align-items: center; gap: 8px; width: 190px; height: 32px; padding: 0 12px; margin: 0 6px 0 2px; border-radius: 980px; background: var(--fill); color: var(--ink-3); font-size: 0.8125rem; justify-content: flex-start; }
+.nav-r .navsearch svg.i { flex: none; width: 15px; height: 15px; }
+.nav-r .navsearch .ns-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (hover: hover) and (pointer: fine) { .nav-r .navsearch:hover { background: var(--fill-2); color: var(--ink); } }
+@media (width < 900px) {
+  .nav-r .navsearch { width: 36px; padding: 0; justify-content: center; margin: 0; }
+  .nav-r .navsearch .ns-label { display: none; }
+}

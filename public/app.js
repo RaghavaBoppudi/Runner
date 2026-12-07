@@ -28,20 +28,33 @@ async function flip(input, url, invert) {
   location.reload();
 }
 
-// Scan: checks nvoids now and says what happened, without reloading (Queue pulls new drafts in place).
-async function pollNow(b) {
+// Refresh listings: checks nvoids and Dice together and says what happened, without reloading
+// (Queue pulls new drafts in place).
+function describeSource(label, r) {
+  if (!r || r.off) return '';
+  if (r.error) {
+    return /HTTP 52\d/.test(r.error) ? `${label} is down (${r.error.match(/HTTP 52\d/)[0]})`
+      : /fetch failed|ENOTFOUND|ECONN|timed? ?out|abort/i.test(r.error) ? `Can’t reach ${label}`
+      : `${label}: ${r.error}`;
+  }
+  if (r.paused) return `${label} watcher paused`;
+  if (r.skipped) return `${label} check already running`;
+  if (r.breaker) return `${label} check backing off after failures`;
+  const drafted = r.drafted || 0, found = r.new ?? 0;
+  return found || drafted ? `${label}: ${found} new · ${drafted} drafted` : `${label}: nothing new`;
+}
+async function refreshListings(b) {
   const msg = document.getElementById('scan-msg');
   const say = (t, bad) => { if (msg) { msg.textContent = t; msg.title = t; msg.classList.toggle('bad', !!bad); } else if (bad && t) rvAlert(t); };
-  b.disabled = true; b.classList.add('busy'); setLabel(b, 'Scanning…');
+  b.disabled = true; b.classList.add('busy'); setLabel(b, 'Refreshing…');
   let j; try { j = await post('/api/poll'); } catch (e) { j = { ok: false, error: e.message }; }
-  b.classList.remove('busy'); setLabel(b, 'Scan'); b.disabled = false;
-  const err = !j.ok || j.error ? (j.error || 'Scan failed') : j.paused ? 'The watcher is paused.' : j.skipped ? 'A scan is already running.' : '';
-  if (err) {
-    say(/HTTP 52\d/.test(err) ? `nvoids is down (${err.match(/HTTP 52\d/)[0]})` : /fetch failed|ENOTFOUND|ECONN|timed? ?out|abort/i.test(err) ? 'Can’t reach nvoids' : err, true);
-    return;
-  }
-  say(j.new || j.drafted ? `${j.new} new · ${j.drafted} drafted` : 'No new postings');
-  if (j.drafted && typeof pullFresh === 'function') pullFresh();
+  b.classList.remove('busy'); setLabel(b, 'Refresh'); b.disabled = false;
+  if (!j.ok || j.error) { say(j.error || 'Refresh failed', true); return; }
+
+  const parts = [describeSource('nvoids', j.nvoids), describeSource('Dice', j.dice)].filter(Boolean);
+  const bad = Boolean(j.nvoids?.error || j.dice?.error);
+  say(parts.join(' · ') || 'No new postings', bad);
+  if ((j.nvoids?.drafted || j.dice?.drafted) && typeof pullFresh === 'function') pullFresh();
   refreshBadge();
   setTimeout(() => say(''), 6000);
 }
@@ -132,11 +145,11 @@ if (document.querySelector('[data-countdown]')) { setInterval(tick, 1000); tick(
 // data-do='["cardAction", "/api/skip/5", 5, "@el", "Skipped"]'. "@el" is the control itself, "@event" the event.
 // Only the page functions listed here can be called, and nothing in the page is ever run as code, so the server can
 // forbid inline script entirely.
-const ACTIONS = new Set(['flip', 'stopRematch', 'stopQueued', 'pollNow', 'syncResumes', 'testSend', 'applyAnyway', 'simple', 'copyText', 'openBoard', 'openDice',
+const ACTIONS = new Set(['flip', 'stopRematch', 'stopQueued', 'refreshListings', 'syncResumes', 'testSend', 'applyAnyway', 'simple', 'copyText', 'openBoard', 'openDice',
   // Queue (queue.js)
   'toggleSelect', 'selectAllShown', 'bulk', 'saveTold', 'addToldLine', 'cardAction', 'holdAction', 'approveCard',
   // Settings and a recruiter's page (settings.js)
-  'addLock', 'blrm', 'bladd', 'verify', 'saveCc', 'saveLane', 'doRescue', 'rtold', 'rsave', 'rlock', 'blockAddr']);
+  'addLock', 'blrm', 'bladd', 'verify', 'saveCc', 'saveLane', 'rtold', 'rsave', 'rlock', 'blockAddr']);
 function runAction(el, e, attr) {
   let call; try { call = JSON.parse(el.getAttribute(attr)); } catch { return; }
   const [name, ...args] = Array.isArray(call) ? call : [];
@@ -288,7 +301,7 @@ const Palette = (() => {
     ['New email from a job description', 'n', () => { dlg.close(); Paste.open(); }],   // straight from one sheet to the other
     ['Queue', 'g q', go('/')], ['Sent', 'g s', go('/sent')], ['Settings', 'g ,', go('/settings')],
     ['Log', '', go('/logs')], ['Postings read from nvoids', '', go('/scraped')], ['Sent_History.md', '', go('/history')],
-    ['Scan nvoids now', '', () => { rvClose(dlg); pollNow(document.querySelector('[data-scan]') || document.createElement('button')); }],
+    ['Refresh listings', '', () => { rvClose(dlg); refreshListings(document.querySelector('[data-scan]') || document.createElement('button')); }],
     [flag('sendPaused') && flag('watcherPaused') ? 'Start Runner' : 'Stop Runner', '', () => simple('/api/runner', { on: flag('sendPaused') && flag('watcherPaused') })],
     [flag('sendPaused') ? 'Resume sending' : 'Pause sending', '', () => simple('/api/pause-sending', { on: !flag('sendPaused') })],
     [flag('dryRun') ? 'Turn dry run off (really send)' : 'Turn dry run on (send nothing)', '', () => simple('/api/dry-run', { on: !flag('dryRun') })],
