@@ -58,8 +58,9 @@ async function refreshListings(b) {
   refreshBadge();
   setTimeout(() => say(''), 6000);
 }
-// Sync resumes: re-read the resume folder and re-match every draft against it. Edited drafts keep their text and
-// resume. The progress then runs in the top bar (with Stop), as for any re-match.
+// Sync resumes: re-read the resume folder, re-match every draft against it, and re-score every Apply on Dice /
+// Low resume fit posting the same way. Edited drafts keep their text and resume. The Queue's progress then runs
+// in the top bar (with Stop), as for any re-match; the Dice side is quick enough to just report when it's done.
 async function syncResumes(b) {
   const msg = document.getElementById('scan-msg');
   const say = (t, bad) => { if (msg) { msg.textContent = t; msg.title = t; msg.classList.toggle('bad', !!bad); } else if (t) rvAlert(t); };
@@ -68,8 +69,11 @@ async function syncResumes(b) {
   setLabel(b, 'Sync Resumes'); b.disabled = false;
   if (!j.ok) { say(j.error || 'Sync failed', true); return; }
   if (!j.resumes) { say('No resumes found in the resume folder', true); return; }
-  if (j.total) { location.reload(); return; }
-  say(`${j.resumes} resumes · nothing in Ready to re-match`); setTimeout(() => say(''), 6000);
+  const dice = j.dice || { rescored: 0, changed: 0 };
+  if (j.total || dice.changed) { location.reload(); return; }   // Queue re-matching in the background, or a Dice posting's pick/status moved
+  say(dice.rescored ? `${j.resumes} resumes · nothing in Ready to re-match · ${dice.rescored} Dice posting(s) re-scored, no change`
+                    : `${j.resumes} resumes · nothing in Ready to re-match`);
+  setTimeout(() => say(''), 6000);
 }
 // The bar no longer carries a live count (a number ticking up while you work is exactly what made the old
 // dashboard feel urgent). Kept as a no-op so the Queue's calls stay valid.

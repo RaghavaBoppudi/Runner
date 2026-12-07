@@ -200,6 +200,42 @@ async function processDiceJob(id) {
   return 'apply';
 }
 
+// Re-score every "Apply on Dice" / "Low resume fit" posting against the resumes in the folder right now — the
+// same decision processDiceJob makes when it first reads a posting. Refresh Listings never revisits a GUID it
+// already knows (see insertDice above), so a posting already sitting in one of these two lists keeps whatever
+// resume it was matched to when Runner first scraped it, however long ago that was. Sync Resumes calls this
+// too, alongside re-matching the Queue, so changing your resumes actually reaches these postings as well —
+// otherwise the only Dice jobs a resume change ever touched were ones that happened to have a recruiter email
+// and so became Queue drafts.
+const DICE_RESYNC_WINDOW_MS = 3 * 86_400_000;   // same window diceApplyList() shows in Apply on Dice
+export async function resyncDiceMatches() {
+  const cutoff = new Date(Date.now() - DICE_RESYNC_WINDOW_MS).toISOString().slice(0, 10);
+  // no_resume too: that status only means the folder was empty (or unreadable) at scrape time, which the
+  // n > 0 check in the /api/sync-resumes route means is no longer true.
+  const rows = db.prepare(`SELECT * FROM jobs WHERE source = 'dice' AND status IN ('dice_apply', 'low_match', 'no_resume')
+                           AND coalesce(posted_utc, scraped_at) >= ?`).all(cutoff);
+  let changed = 0;
+  for (const job of rows) {
+    // Filters may have changed since this was scraped too (same check rematchLowMatch does for a single posting).
+    const verdict = classify(job);
+    if (!verdict.keep) { setJobStatus(job.id, 'filtered_out', verdict.reason); changed++; continue; }
+    const { ranked, method, jdSkills } = await rankResumes(job.jd_text || job.title, job.title);
+    if (!ranked.length) { if (job.status !== 'no_resume') { setJobStatus(job.id, 'no_resume', 'no resumes found in RESUMES_DIR'); changed++; } continue; }
+    const best = ranked[0];
+    const fit = best.keyword ?? best.score;
+    const prevBest = JSON.parse(job.ranking_json ?? '[]')[0];
+    db.prepare(`UPDATE jobs SET match_score = ?, match_method = ?, ranking_json = ?, updated_at = ? WHERE id = ?`)
+      .run(best.score, method, JSON.stringify(ranked), now(), job.id);
+    const low = jdSkills.length >= config.minJdSkills && fit < config.minMatchScore;
+    if (low !== (job.status === 'low_match') || best.folder !== prevBest?.folder) changed++;
+    setJobStatus(job.id, low ? 'low_match' : 'dice_apply', low
+      ? `best resume (${best.folder}) matches ${fit}% (minimum ${config.minMatchScore}%)`
+      : `best resume: ${best.folder} (${best.score}%)${verdict.flags.length ? ` · ${verdict.flags.join(' · ')}` : ''}`);
+  }
+  if (rows.length) logEvent('info', 'dice_resync', null, `Sync Resumes: re-scored ${rows.length} Dice posting(s) in Apply on Dice / Low resume fit, ${changed} changed`);
+  return { rescored: rows.length, changed };
+}
+
 let running = false;
 export async function pollDice({ force = false } = {}) {
   if (running) return { skipped: true };

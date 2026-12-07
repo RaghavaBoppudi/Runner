@@ -18,7 +18,7 @@ import { db, getState, setState, logEvent, getApp, getJob, setDryRun, today, set
 import { sendTestToSelf, verifyEmail, setCcEmails, HISTORY_PATH } from './email.js';
 import { listResumeFiles, saveLane } from './resumes.js';
 import { pollOnce, rematchLowMatch, applyAnyway } from './pipeline.js';
-import { markDice, openDiceJob, revealDiceResume, pollDice } from './dice.js';
+import { markDice, openDiceJob, revealDiceResume, pollDice, resyncDiceMatches } from './dice.js';
 import { queueStatus, setSendingPaused, setRunner, runnerRunning } from './mailer.js';
 import { approve, setResume, stopQueued, skip, unskip, resolveHold, setLock, removeLock, rematch, rematchAll, rematchSome, rematchStatus, stopRematch, setVendorStatus, addBlacklist, removeBlacklist } from './actions.js';
 import { addManualJob, previewManualJob } from './manual.js';
@@ -230,8 +230,14 @@ export function startServer() {
   app.post('/api/rematch/:id', ok(req => rematch(req.params.id)));
   app.post('/api/resume/:id', ok(req => { setResume(req.params.id, String(req.body?.resume_folder ?? '')); }));
   app.post('/api/rematch-all', ok(req => rematchAll(String(req.body?.source ?? ''))));
-  // The top bar's Sync Resumes: what's in the resume folder now, then re-match every draft against it.
-  app.post('/api/sync-resumes', ok(() => { const n = listResumeFiles().length; return n ? { resumes: n, ...rematchAll() } : { resumes: 0 }; }));
+  // The top bar's Sync Resumes: what's in the resume folder now, then re-match every draft against it, plus
+  // every Apply on Dice / Low resume fit posting (those never go through the Queue, so rematchAll alone never
+  // reaches them — see resyncDiceMatches in dice.js).
+  app.post('/api/sync-resumes', ok(async () => {
+    const n = listResumeFiles().length;
+    if (!n) return { resumes: 0 };
+    return { resumes: n, ...rematchAll(), dice: await resyncDiceMatches() };
+  }));
   app.post('/api/rematch-stop', ok(() => { stopRematch(); }));
   app.get('/api/rematch-progress', (_req, res) => res.json(rematchStatus()));
   app.post('/api/bulk', ok(async req => {
