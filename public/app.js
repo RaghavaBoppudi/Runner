@@ -370,6 +370,18 @@ document.addEventListener('click', (e) => {
   if (t.matches('[data-palette]')) Palette.open(); else Paste.open();
 });
 
+// A pending update offers itself once per browser session, on whichever page is opened first — not buried in
+// Settings until you happen to look. Dismissing ("Later") or updating both count as having seen it; the same
+// pending change won't ask again until the tab/browser is closed and reopened. A newer change (different note)
+// asks again right away, since it's something you haven't been told about yet.
+(() => {
+  const note = document.body.dataset.update;
+  if (!note || document.body.dataset.page === 'start') return;
+  if (sessionStorage.getItem('rv-update-seen') === note) return;
+  sessionStorage.setItem('rv-update-seen', note);
+  simple('/api/update', {}, null, `An update is ready: ${note}. Update now? It restarts by itself in a few seconds.`);
+})();
+
 // Boards tab: a plain click asks the server to open the search in Firefox; ⌘/Ctrl/Shift/middle-click keep the
 // browser's own behaviour. If the server can't open Firefox, say why and open it here instead.
 function openBoard(e, i) {

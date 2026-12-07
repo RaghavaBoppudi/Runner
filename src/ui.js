@@ -205,7 +205,11 @@ export function layout(active, body, { searchText = '', script = '', full = fals
   const pollOk = getState('last_poll_ok', '1') === '1';
   const status = statusLine(c, watcherPaused, pollOk);
   const tabs = TABS.map(([href, k, label]) => `<a href="${href}"${active === k ? ' class="on" aria-current="page"' : ''}>${label}</a>`).join('');
-  return `${docHead(`${TITLES[active] ? `${TITLES[active]} · ` : ''}Runner`)}<body data-page="${esc(active)}" data-next-at="${c.q.paused ? 0 : (c.q.nextAt ?? 0)}" data-send-paused="${c.q.paused ? 1 : 0}" data-dry-run="${c.q.dryRun ? 1 : 0}" data-watcher-paused="${watcherPaused ? 1 : 0}">
+  // So the client can offer the update once, on whichever page is opened first, without a separate fetch: the
+  // update note (sessionStorage key below) is what stops it from popping up again every page nav this session.
+  const u = updateStatus();
+  const updateNote = u.state === 'available' ? `${u.behind} new change${u.behind === 1 ? '' : 's'}${u.latest ? `, latest: “${u.latest}”` : ''}` : '';
+  return `${docHead(`${TITLES[active] ? `${TITLES[active]} · ` : ''}Runner`)}<body data-page="${esc(active)}" data-next-at="${c.q.paused ? 0 : (c.q.nextAt ?? 0)}" data-send-paused="${c.q.paused ? 1 : 0}" data-dry-run="${c.q.dryRun ? 1 : 0}" data-watcher-paused="${watcherPaused ? 1 : 0}" data-update="${esc(updateNote)}">
 <header class="nav"><div class="nav-in">
  ${BRAND}
  <nav class="tabs" aria-label="Main">${tabs}</nav>
