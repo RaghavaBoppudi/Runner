@@ -170,7 +170,7 @@ const docHead = (title) => `<!doctype html>
 
 // Start / Stop: one control in one place. It's always the last thing in the top bar, on the Start screen too, so it
 // never moves when other items (Dry run, search) come and go, and it's the same size whichever label it shows.
-const BRAND = `<a class="brand" href="/"><svg viewBox="10 8 13.8 16" aria-hidden="true"><g class="mk-r"><rect x="10.0" y="8.0" width="3.4" height="16"/><path fill-rule="evenodd" d="M10.0 8.0H18.0A5.0 5.0 0 0 1 18.0 18.0H10.0Z M13.4 10.9H18.0A2.1 2.1 0 0 1 18.0 15.1H13.4Z"/><path d="M13.18 15.1H16.98L23.80 24H20.00Z"/></g></svg><span>Runner</span></a>`;
+const BRAND = `<a class="brand" href="/"><span>Runner</span></a>`;
 const runButton = (running) => running
   ? `<button type="button" class="run stop" title="Stop reading nvoids and sending. Approved emails wait in the queue." ${act('simple', '/api/runner', { on: false }, EL)}>${icon('square')}<span>Stop</span></button>`
   : `<button type="button" class="primary run" title="Start reading nvoids and sending approved emails" ${act('simple', '/api/runner', { on: true }, EL)}>${icon('play')}<span>Start</span></button>`;

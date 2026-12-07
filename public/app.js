@@ -306,7 +306,6 @@ const Palette = (() => {
     [flag('sendPaused') ? 'Resume sending' : 'Pause sending', '', () => simple('/api/pause-sending', { on: !flag('sendPaused') })],
     [flag('dryRun') ? 'Turn dry run off (really send)' : 'Turn dry run on (send nothing)', '', () => simple('/api/dry-run', { on: !flag('dryRun') })],
     [flag('watcherPaused') ? 'Resume the nvoids watcher' : 'Pause the nvoids watcher', '', () => simple('/api/pause-watcher', { on: !flag('watcherPaused') })],
-    ['Rescue missed postings…', '', go('/settings#watcher')],
     ['Send a test email to yourself…', '', () => { rvClose(dlg); testSend(document.createElement('button')); }],
     ['Sync resumes (re-read them and re-match everything in Ready)', '', () => { rvClose(dlg); syncResumes(document.querySelector('[data-sync]') || document.createElement('button')); }],
     ['Switch Light / Dark', '', () => { rvClose(dlg); window.rvFlipTheme?.(); }],
