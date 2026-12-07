@@ -529,7 +529,8 @@ body:not(.drawer-open) .drawer { transition: transform .5s var(--spring), visibi
 .srow .when { color: var(--ink-3); font-size: 0.8125rem; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .srow .s { grid-column: 1; color: var(--ink-2); font-size: 0.8125rem; overflow-wrap: anywhere; }
 .srow .s b { color: var(--ink); }
-.srow .sloc { grid-column: 1; display: inline-block; margin-left: 8px; padding: 1px 7px; border-radius: 6px; background: var(--fill); color: var(--ink-2); font-size: 0.75rem; }
+.sloc { display: inline-block; margin-left: 8px; padding: 1px 7px; border-radius: 6px; background: var(--fill); color: var(--ink-2); font-size: 0.75rem; font-weight: 400; vertical-align: middle; }
+.srow .sloc { grid-column: 1; }
 .srow .rst { grid-column: 2; color: var(--ink-2); font-size: 0.8125rem; text-align: right; }
 div.srow { cursor: pointer; }
 div.srow a.t { color: var(--ink); }

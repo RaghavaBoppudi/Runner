@@ -1029,11 +1029,14 @@ export function searchPage(qRaw) {
     : ['draft', 'held', 'failed', 'queued'].includes(j.app_status) ? `<a href="/?open=${j.app_id}">Open in Queue</a>` : `<a href="/sent?open=${j.app_id}">View Email</a>`;
   const how = isPhone ? 'phone number, any format' : matchMode || (terms.length > 1 ? 'all words' : '');
   const plus = (k, cap) => `${k}${k >= cap ? '+' : ''}`;
+  const told = jobRows.length ? toldPlaces() : null;
   return ptitle('Search', `<span class="muted">Results for <b>${esc(q)}</b>${how ? ` (${how})` : ''}</span>`)
     + (jobRows.length ? `<section class="card rows"><div class="sec">Jobs and emails <span class="aside">${plus(jobRows.length, 300)}</span></div>` + jobRows.map(j => {
       const who = [j.recruiter_name, j.to_email || j.recruiter_email, j.company].filter(Boolean).map(esc).join(' · ');
       const status = `${esc(SEARCH_STATUS[j.app_status] ?? String(j.status ?? '').replace(/_/g, ' '))}${j.sent_at ? ` · sent ${esc(j.sent_at)}` : ''}${j.resume_folder ? ` · ${esc(j.resume_folder)} (${j.match_score ?? '?'}%)` : ''} · scraped ${esc(j.scraped_at)}`;
-      return `<div class="row"><span class="lbl"><span class="ttl">${j.source === 'manual' ? '<span class="tag">Manual</span> ' : ''}${esc(j.title)}</span><span class="sub one">#${j.id}${who ? ` · ${who}` : ''}</span><span class="sub one">${status}</span>${snippet(j)}</span><span class="nw">${link(j)}</span></div>`;
+      const places = told.get(String(j.to_email || j.recruiter_email || '').toLowerCase()) ?? [];
+      const loc = places.length ? `<span class="sloc" title="Location mentioned: ${esc(places.join(' · '))}">${esc(places[0])}</span>` : '';
+      return `<div class="row"><span class="lbl"><span class="ttl">${j.source === 'manual' ? '<span class="tag">Manual</span> ' : ''}${esc(j.title)}${loc}</span><span class="sub one">#${j.id}${who ? ` · ${who}` : ''}</span><span class="sub one">${status}</span>${snippet(j)}</span><span class="nw">${link(j)}</span></div>`;
     }).join('') + '</section>' : '')
     + (locks.length ? `<section class="card rows"><div class="sec">Resume locks <span class="aside">${locks.length}</span></div>` + locks.map(l => `<div class="row"><span class="lbl"><span>${esc(lockLabel(l))}</span><span class="sub">${esc(l.resume_folder)}${l.reason ? ` · ${esc(l.reason)}` : ''}</span></span><a href="/settings">Manage</a></div>`).join('') + '</section>' : '')
     + (events.length ? `<section class="card rows"><div class="sec">Log entries <span class="aside">${plus(events.length, 50)}</span></div>` + events.map(e => eventRow(e)).join('') + '</section>' : '')

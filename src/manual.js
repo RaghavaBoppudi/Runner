@@ -123,12 +123,15 @@ export async function addManualJob(fields) {
   const same = sameJd(hash);
   if (same.length && !replace && !force) return duplicate('same', pickDup(same));
 
+  // No email is fine here — a JD pasted with nothing but the text still gets matched against your resumes
+  // (useful on its own, to just see the fit). What's never allowed is a typo'd/garbage address, and nothing
+  // with an email, valid or not, can be sent until Approve's own check (src/actions.js) passes a real one.
   const to = String(fields.to_email ?? '').trim().toLowerCase() || findRecruiterEmail(jd);
-  if (!parseVendor(to)) throw new Error(to ? `“${to}” is not a valid email address.` : 'No recruiter email found in the job description. Type it in the Recruiter box.');
-  const bl = blacklistHit({ recruiter_email: to, title: fields.title ?? '', jd_text: jd });
+  if (to && !parseVendor(to)) throw new Error(`“${to}” is not a valid email address.`);
+  const bl = to ? blacklistHit({ recruiter_email: to, title: fields.title ?? '', jd_text: jd }) : '';
   if (bl) throw new Error(`${to} is on your Blocked list (“${bl}”). Nothing was added.`);
 
-  const twins = twinJds(to, jd, same);
+  const twins = parseVendor(to) ? twinJds(to, jd, same) : [];
   if (twins.length && !replace && !force) return duplicate('twin', pickDup(twins), to);
   const dupOf = force && (twins.length || same.length) ? pickDup([...twins, ...same]) : null;
   const replaced = replace ? [...same, ...twins] : [];
