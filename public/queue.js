@@ -229,6 +229,17 @@ function hideToast(t) {
   a.finished.then(done, done);
 }
 
+// The Cc dropdown next to the Cc field: picking a saved address adds it instead of replacing the field (so more
+// than one can be Cc'd), then drops out of the list so it can't be picked twice.
+function addCc(id, sel) {
+  const pick = sel.value;
+  if (!pick) return;
+  const input = document.getElementById(id);
+  const have = input.value.split(',').map(s => s.trim()).filter(Boolean);
+  if (!have.some(c => c.toLowerCase() === pick.toLowerCase())) input.value = [...have, pick].join(', ');
+  sel.querySelector(`option[value="${CSS.escape(pick)}"]`)?.remove();
+  sel.value = '';
+}
 async function approveCard(id, btn) {
   const c = document.getElementById(`app-${id}`); const data = {};
   for (const el of c.querySelectorAll('[name]')) { if (el.name === 'body') { if (el.value !== el.defaultValue) data.body = el.value; } else data[el.name] = el.value; }

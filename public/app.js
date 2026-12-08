@@ -151,9 +151,9 @@ if (document.querySelector('[data-countdown]')) { setInterval(tick, 1000); tick(
 // forbid inline script entirely.
 const ACTIONS = new Set(['flip', 'stopRematch', 'stopQueued', 'refreshListings', 'syncResumes', 'testSend', 'applyAnyway', 'simple', 'copyText', 'openBoard', 'openDice',
   // Queue (queue.js)
-  'toggleSelect', 'selectAllShown', 'bulk', 'saveTold', 'addToldLine', 'cardAction', 'holdAction', 'approveCard',
+  'toggleSelect', 'selectAllShown', 'bulk', 'saveTold', 'addToldLine', 'cardAction', 'holdAction', 'approveCard', 'addCc',
   // Settings and a recruiter's page (settings.js)
-  'addLock', 'blrm', 'bladd', 'verify', 'saveCc', 'saveLane', 'rtold', 'rsave', 'rlock', 'blockAddr']);
+  'addLock', 'blrm', 'bladd', 'verify', 'saveLane', 'rtold', 'rsave', 'rlock', 'blockAddr']);
 function runAction(el, e, attr) {
   let call; try { call = JSON.parse(el.getAttribute(attr)); } catch { return; }
   const [name, ...args] = Array.isArray(call) ? call : [];

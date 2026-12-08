@@ -422,6 +422,10 @@ export function draftView(app, job) {
   }[app.hold_kind] ?? [['retry', 'Retry']]);
   const dis = held ? 'disabled' : '';
   const cc = app.cc_emails ?? ccFor(app.to_email).join(', ');
+  // Saved Cc addresses not already on this draft: offered as a quick-add dropdown next to the Cc field,
+  // the same way the Resume row offers a dropdown. Empty once every saved address is already on the draft.
+  const ccHave = new Set(cc.split(',').map(s => s.trim().toLowerCase()).filter(Boolean));
+  const savedCc = ccFor(app.to_email).filter(e => !ccHave.has(e.toLowerCase()));
   const edited = app.body !== app.auto_body;
   // Everything on the card that depends on the resume — warning boxes, buttons, message, match details — is built
   // for every resume up front, so the Resume menu swaps them instantly (public/queue.js) and the page always shows
@@ -461,7 +465,7 @@ export function draftView(app, job) {
  <section class="card form">
   <div class="f"><label>Resume</label><span class="popup"><select name="resume_folder" aria-label="Resume">${opts}</select></span></div>
   <div class="f"><label for="to-${app.id}">To</label><input id="to-${app.id}" name="to_email" type="email" value="${esc(app.to_email)}" ${dis}></div>
-  <div class="f"><label for="cc-${app.id}">Cc</label><input id="cc-${app.id}" name="cc_emails" type="email" multiple value="${esc(cc)}" placeholder="None" ${dis}></div>
+  <div class="f"><label for="cc-${app.id}">Cc</label><span class="ccrow"><input id="cc-${app.id}" name="cc_emails" type="email" multiple value="${esc(cc)}" placeholder="None" ${dis}>${savedCc.length ? `<span class="popup"><select aria-label="Add a saved Cc address" ${dis} ${onChange('addCc', `cc-${app.id}`, EL)}><option value="">+ Add…</option>${savedCc.map(e => `<option value="${esc(e)}">${esc(e)}</option>`).join('')}</select></span>` : ''}</span></div>
   <div class="f"><label for="su-${app.id}">Subject</label><input id="su-${app.id}" type="text" name="subject" value="${esc(app.subject)}" ${dis}></div>
   ${phoneField(job)}
   ${toldField(app)}
@@ -809,8 +813,8 @@ export function settingsPage() {
  ${check(true, 'Daily cap', `${q.dailyCapSentToday} of ${q.cap} today`)}
  ${check(true, 'Test email', 'A sample with a real resume, to your own address.', `<button type="button" class="small" ${act('testSend', EL)}>Send Test…</button>`)}
  <div class="sec">Cc on every email</div>
- <div class="row"><input id="cc-emails" type="text" value="${esc(getCcEmails().join(', '))}" placeholder="name@example.com, another@example.com" style="flex:1"><button type="button" class="small" ${act('saveCc', EL)}>Save</button></div>
- <p class="foot" style="padding-left:0"><span id="cc-msg">Comma-separated. Overrides CC_EMAILS in .env.</span></p>
+ <div class="row" style="align-items:flex-start"><span class="chipfield" id="cc-field">${getCcEmails().map(e => `<span class="chip" data-cc="${esc(e)}">${esc(e)}<button type="button" class="chip-x" data-cc-remove aria-label="Remove ${esc(e)}">${icon('close')}</button></span>`).join('')}<input type="text" id="cc-add" placeholder="${getCcEmails().length ? 'Add another\u2026' : 'name@example.com'}" aria-label="Add a Cc email" autocomplete="off"></span></div>
+ <p class="foot" style="padding-left:0"><span id="cc-msg">Press Return after each address. Overrides CC_EMAILS in .env.</span></p>
 </section>
 <section id="watcher"><div class="sec">Watcher</div>
  ${check(watcherPaused ? true : pollAgeMin !== null && pollAgeMin < 10 && pollOk, 'Watch nvoids', watchDetail, toggle(!watcherPaused, '/api/pause-watcher', true, 'Watch nvoids'))}

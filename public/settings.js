@@ -1,11 +1,49 @@
 // Settings: the forms and the recruiter list.
 'use strict';
-async function saveCc(b) {
-  const input = document.getElementById('cc-emails'), msg = document.getElementById('cc-msg');
-  b.disabled = true; const j = await post('/api/cc', { emails: input.value }); b.disabled = false;
-  if (j.ok) { input.value = j.emails.join(', '); msg.textContent = 'Saved. Applies to queued and future recruiter emails.'; msg.className = 'sub ok'; }
-  else { msg.textContent = j.error || 'Could not save CC recipients.'; msg.className = 'sub bad'; }
-}
+// Cc chip field: type an address and press Return (or comma) to add it, like adding a skill on LinkedIn — each
+// add or remove saves right away through the same /api/cc call the old comma box used, so nothing else changes.
+(() => {
+  const field = document.getElementById('cc-field');
+  if (!field) return;
+  const input = document.getElementById('cc-add'), msg = document.getElementById('cc-msg');
+  const say = (t, bad) => { msg.textContent = t; msg.className = t ? (bad ? 'sub bad' : 'sub ok') : ''; };
+  const current = () => [...field.querySelectorAll('[data-cc]')].map(c => c.dataset.cc);
+  function renderChip(email) {
+    const span = document.createElement('span'); span.className = 'chip'; span.dataset.cc = email; span.append(email);
+    const x = document.createElement('button');
+    x.type = 'button'; x.className = 'chip-x'; x.setAttribute('data-cc-remove', ''); x.setAttribute('aria-label', `Remove ${email}`);
+    x.innerHTML = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>';
+    span.append(x);
+    field.insertBefore(span, input);
+  }
+  async function save(list) {
+    input.disabled = true;
+    const j = await post('/api/cc', { emails: list.join(',') });
+    input.disabled = false;
+    if (!j.ok) { say(j.error || 'Could not save.', true); return false; }
+    for (const c of [...field.querySelectorAll('[data-cc]')]) c.remove();
+    for (const e of j.emails) renderChip(e);
+    input.placeholder = j.emails.length ? 'Add another\u2026' : 'name@example.com';
+    say('');
+    return true;
+  }
+  async function add(raw) {
+    const email = raw.trim().replace(/,+$/, '');
+    if (!email) return;
+    if (current().some(c => c.toLowerCase() === email.toLowerCase())) { input.value = ''; return; }
+    if (await save([...current(), email])) input.value = '';
+  }
+  function remove(email) { save(current().filter(c => c !== email)); }
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); add(input.value); }
+    else if (e.key === 'Backspace' && !input.value) { const last = current().at(-1); if (last) remove(last); }
+  });
+  input.addEventListener('blur', () => { if (input.value.trim()) add(input.value); });
+  field.addEventListener('click', (e) => {
+    const btn = e.target instanceof Element ? e.target.closest('[data-cc-remove]') : null;
+    if (btn) remove(btn.closest('[data-cc]').dataset.cc);
+  });
+})();
 async function saveLane(id, b) {
   const input = [...document.querySelectorAll('[data-lane]')].find(i => i.dataset.lane === id);
   const msg = [...document.querySelectorAll('[data-lane-msg]')].find(m => m.dataset.laneMsg === id);
