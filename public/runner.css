@@ -90,10 +90,9 @@
   --glass-lift: 0 1px 2px rgb(0 0 0 / .3), 0 16px 44px rgb(0 0 0 / .5);
 }
 html { background-color: var(--paper); }
-/* The fades under the top bar and above the Queue's buttons: a page-coloured layer, masked to a soft edge
- * (.nav::before and body:has(.d-actions)::after below), so content dissolves into the page instead of
- * running under the controls. */
-body:has(.d-actions)::after, .nav::before { content: ''; position: fixed; inset: 0; pointer-events: none; background: var(--paper); }
+/* The fade under the top bar: a page-coloured layer, masked to a soft edge, so content dissolves into the
+ * page instead of running under the nav. */
+.nav::before { content: ''; position: fixed; inset: 0; pointer-events: none; background: var(--paper); }
 /* The page's own scrollbar is hidden, as macOS does by default, so nothing shifts sideways between pages.
  * Trackpad, wheel and keys scroll as usual; scrolling areas inside the page keep theirs. */
 html::-webkit-scrollbar { display: none; }
@@ -362,24 +361,11 @@ details.closing > summary .chev { transform: none; }   /* the chevron turns back
 .form input:focus { background-color: var(--card); }
 .form.ro .f > span { overflow-wrap: anywhere; }
 .withbtn { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+/* In the page's normal flow, after the JD — not pinned — so Skip / Re-match / Approve only show once he's
+   scrolled past the resume fit and the posting. Skip and Re-match stay glass capsules, Approve stays accent. */
 .d-actions {
-  position: sticky; bottom: var(--tabbar-h); z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
-  margin: 10px calc(-1 * var(--gutter)) 0; padding: 16px var(--gutter) calc(18px + env(safe-area-inset-bottom, 0px));
-}
-/* No bar behind the buttons: each floats over the page on its own (Skip and Re-match as glass capsules, Approve in
-   the accent), so whatever scrolls underneath only shows between them, the way iOS floats its toolbars. */
-.d-actions { pointer-events: none; }
-.d-actions > * { pointer-events: auto; }
-/* Content dissolves into the page as it reaches the buttons instead of running under them. A page-coloured layer the
-   size of the window is masked to show only its bottom strip: clear 136 px above the window's bottom edge, solid from
-   80 px. It sits above the page's content and below the buttons (.d-actions is z-index 5). No blur: one still layer. */
-body:has(.d-actions)::after {
-  z-index: 4;
-  /* Solid from 80 px above the buttons' bar down to the window's bottom edge, under the tab bar too, so nothing reads
-     through between the buttons or behind the phone's tab bar. */
-  --fade-end: calc(100% - var(--tabbar-h) - 80px);
-  -webkit-mask-image: linear-gradient(to bottom, transparent calc(var(--fade-end) - 56px), #000 var(--fade-end));
-  mask-image: linear-gradient(to bottom, transparent calc(var(--fade-end) - 56px), #000 var(--fade-end));
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  margin: 24px calc(-1 * var(--gutter)) 0; padding: 16px var(--gutter) calc(18px + env(safe-area-inset-bottom, 0px));
 }
 .d-actions > button:not(.primary), .d-actions .msg:not(:empty) {
   background: var(--glass-dense);

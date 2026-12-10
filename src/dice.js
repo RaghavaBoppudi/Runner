@@ -16,7 +16,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { resolve, sep } from 'node:path';
 import { config } from './config.js';
-import { db, now, logEvent, getState, setState, setJobStatus, getJob } from './db.js';
+import { db, now, fmtLocal, logEvent, getState, setState, setJobStatus, getJob } from './db.js';
 import { classify } from './filters.js';
 import { rankResumes } from './resumes.js';
 import { signatureName, extractPhone, extractLocation } from './scraper.js';
@@ -200,6 +200,16 @@ async function processDiceJob(id) {
   return 'apply';
 }
 
+// How far back a Dice posting still counts as current, same window nvoids uses (MAX_LISTING_AGE_HOURS, 24h
+// by default): past it, a posting drops out of Apply on Dice / Low resume fit / the skipped list even though
+// it's still sitting in the database. posted_utc is stored in UTC and scraped_at in local wall-clock time, so
+// each gets its own cutoff rather than comparing both to one string.
+function diceCutoffs() {
+  const cutoffMs = Date.now() - config.maxListingAgeHours * 3_600_000;
+  return [new Date(cutoffMs).toISOString(), fmtLocal(new Date(cutoffMs))]; // [utc, local], in AFTER_CUTOFF's order
+}
+const AFTER_CUTOFF = `((posted_utc IS NOT NULL AND posted_utc >= ?) OR (posted_utc IS NULL AND scraped_at >= ?))`;
+
 // Re-score every "Apply on Dice" / "Low resume fit" posting against the resumes in the folder right now — the
 // same decision processDiceJob makes when it first reads a posting. Refresh Listings never revisits a GUID it
 // already knows (see insertDice above), so a posting already sitting in one of these two lists keeps whatever
@@ -207,13 +217,12 @@ async function processDiceJob(id) {
 // too, alongside re-matching the Queue, so changing your resumes actually reaches these postings as well —
 // otherwise the only Dice jobs a resume change ever touched were ones that happened to have a recruiter email
 // and so became Queue drafts.
-const DICE_RESYNC_WINDOW_MS = 3 * 86_400_000;   // same window diceApplyList() shows in Apply on Dice
 export async function resyncDiceMatches() {
-  const cutoff = new Date(Date.now() - DICE_RESYNC_WINDOW_MS).toISOString().slice(0, 10);
+  const cutoffs = diceCutoffs();
   // no_resume too: that status only means the folder was empty (or unreadable) at scrape time, which the
   // n > 0 check in the /api/sync-resumes route means is no longer true.
   const rows = db.prepare(`SELECT * FROM jobs WHERE source = 'dice' AND status IN ('dice_apply', 'low_match', 'no_resume')
-                           AND coalesce(posted_utc, scraped_at) >= ?`).all(cutoff);
+                           AND ${AFTER_CUTOFF}`).all(...cutoffs);
   let changed = 0;
   for (const job of rows) {
     // Filters may have changed since this was scraped too (same check rematchLowMatch does for a single posting).
@@ -342,13 +351,14 @@ export async function revealDiceResume(id) {
 }
 
 export function diceApplyList() {
+  const cutoffs = diceCutoffs();
   const rows = db.prepare(`SELECT * FROM jobs WHERE source = 'dice' AND status = 'dice_apply'
-                           AND coalesce(posted_utc, scraped_at) >= ? ORDER BY coalesce(posted_utc, scraped_at) DESC, id DESC`)
-    .all(new Date(Date.now() - 3 * 86_400_000).toISOString().slice(0, 10));
+                           AND ${AFTER_CUTOFF} ORDER BY coalesce(posted_utc, scraped_at) DESC, id DESC`)
+    .all(...cutoffs);
   const applied = db.prepare(`SELECT * FROM jobs WHERE source = 'dice' AND status = 'applied_site' AND updated_at >= date('now','localtime') ORDER BY updated_at DESC`).all();
-  // Jobs you skipped, in the same 3-day window as the list, so a Restore always lands back in it. Most recent skip first.
+  // Jobs you skipped, in the same window as the list, so a Restore always lands back in it. Most recent skip first.
   const skipped = db.prepare(`SELECT * FROM jobs WHERE source = 'dice' AND status = 'skipped' AND status_reason = 'Skipped by you'
-                              AND coalesce(posted_utc, scraped_at) >= ? ORDER BY updated_at DESC, id DESC`)
-    .all(new Date(Date.now() - 3 * 86_400_000).toISOString().slice(0, 10));
+                              AND ${AFTER_CUTOFF} ORDER BY updated_at DESC, id DESC`)
+    .all(...cutoffs);
   return { rows, applied, skipped };
 }

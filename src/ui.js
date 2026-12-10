@@ -12,7 +12,7 @@ import { buildDraft, ccFor, getCcEmails, HISTORY_PATH, sentBodyHtml, cityState }
 import { listResumeFiles, laneFor } from './resumes.js';
 import { draftNotices, noticeFacts, lockFor, lockLabel, parseVendor, repostedAs } from './rules.js';
 import { isPriority, queueStatus, queuedInOrder } from './mailer.js';
-import { breakerState } from './pipeline.js';
+import { breakerState, expireStaleDrafts } from './pipeline.js';
 import { extractPhone } from './scraper.js';
 import { VENDOR_STATUSES, rematchStatus } from './actions.js';
 import { icon } from './icons.js';
@@ -90,6 +90,7 @@ let countsCache = null, countsAt = 0;
 export function invalidateCounts() { countsCache = null; }
 export function counts() {
   if (countsCache && Date.now() - countsAt < 2_000) return countsCache;
+  expireStaleDrafts();
   const q = queueStatus();
   const cutoff = new Date(Date.now() - config.priorityWindowMinutes * 60_000).toISOString();
   const nv = db.prepare(`SELECT SUM(a.status = 'draft' AND j.posted_utc >= ?) prio, SUM(a.status = 'draft' AND NOT coalesce(j.posted_utc >= ?, 0)) std,
@@ -238,6 +239,7 @@ const byNewest = (a, b) => listedAt(b) - listedAt(a) || b.id - a.id;
 const isHot = (r) => r.status === 'draft' && r.source !== 'manual' && isPriority(r);
 
 function queueRows() {
+  expireStaleDrafts();
   return db.prepare(`SELECT a.id, a.job_id, a.status, a.resume_folder, a.match_score, a.ranking_json, a.to_email, a.created_at, a.hold_kind,
                             j.title, j.company, j.recruiter_name, j.posted_utc, j.scraped_at, j.source
                      FROM applications a JOIN jobs j ON j.id = a.job_id
