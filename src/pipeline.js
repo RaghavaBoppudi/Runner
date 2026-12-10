@@ -7,7 +7,7 @@ import { classify, isAdvert, blacklistHit } from './filters.js';
 import { rankResumes } from './resumes.js';
 import { buildDraft } from './email.js';
 import { lockFor, lockLabel, sameJdAtVendor, openTwins, touched, repostedAs, repostOf } from './rules.js';
-import { db, now, fmtLocal, logEvent, getState, setState, setJobStatus, getJob, updateApp } from './db.js';
+import { db, now, logEvent, getState, setState, setJobStatus, getJob, updateApp } from './db.js';
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const DETAIL_DELAY_MS = 300;   // short pause between one worker's detail-page requests
@@ -160,31 +160,10 @@ export async function backfillPhones() {
 
 let running = false;
 
-// Unapproved drafts (Ready / Needs attention) for a posting that's gone stale (older than maxListingAgeHours,
-// the same cutoff fetchNewListings and pollOnce use before a draft is ever made): the recruiter contact is old
-// now, so Runner skips it for you instead of leaving it to pile up unanswered. Same mechanism as a manual skip
-// (status_reason isn't "skipped by you", so it won't offer an Undo — this wasn't your call, the posting aged out).
-// Checked on every Queue load, throttled like mailer.js's expireStale() so a page load never re-scans for nothing.
-let staleDraftsCheckedAt = 0;
-export function expireStaleDrafts() {
-  if (Date.now() - staleDraftsCheckedAt < 30_000) return;
-  staleDraftsCheckedAt = Date.now();
-  const cutoffMs = Date.now() - config.maxListingAgeHours * 3_600_000;
-  // posted_utc is UTC, scraped_at is local wall-clock time, so each gets its own cutoff rather than
-  // comparing both to one string (same approach as dice.js's AFTER_CUTOFF).
-  const utc = new Date(cutoffMs).toISOString(), local = fmtLocal(new Date(cutoffMs));
-  const reason = `posted more than ${config.maxListingAgeHours}h ago`;
-  const stale = db.prepare(`SELECT a.id, a.job_id FROM applications a JOIN jobs j ON j.id = a.job_id
-                            WHERE a.status IN ('draft', 'held')
-                              AND j.source IS NOT 'manual'
-                              AND NOT ((j.posted_utc IS NOT NULL AND j.posted_utc >= ?) OR (j.posted_utc IS NULL AND j.scraped_at >= ?))`)
-    .all(utc, local);
-  for (const a of stale) {
-    updateApp(a.id, { status: 'skipped', error: reason });
-    setJobStatus(a.job_id, 'filtered_out', reason);
-  }
-  if (stale.length) logEvent('info', 'expired', null, `${stale.length} unactioned draft(s) skipped: ${reason}`);
-}
+// Runner used to auto-skip an unapproved draft once its posting passed a fixed age. Removed: a draft should
+// only ever leave the Queue because you acted on it (approve, skip, or a filter you actually set), never
+// because it sat there. expireStaleDrafts is kept as a no-op so ui.js's throttled call site needs no change.
+export function expireStaleDrafts() {}
 
 // Circuit breaker: after BREAKER_FAILURES failed checks in a row, stop asking nvoids for BREAKER_MINUTES
 // (so a site outage or a block doesn't get hammered), then try again on its own.
@@ -206,17 +185,9 @@ export async function pollOnce({ force = false } = {}) {
     const rows = await fetchNewListings(sinceId);
     const fresh = rows.filter(insertListing).sort((a, b) => a.id - b.id);
 
-    // Stale postings (older than maxListingAgeHours by nvoids' own posted time) don't help, so they're
-    // marked filtered out before ever fetching their detail page. A posted time we couldn't parse is kept —
-    // better to still look at it than silently drop a posting we can't date.
-    const ageCutoff = Date.now() - config.maxListingAgeHours * 3_600_000;
-    let stale = 0;
-    const recent = fresh.filter(r => {
-      if (!r.posted_utc || Date.parse(r.posted_utc) >= ageCutoff) return true;
-      setJobStatus(r.id, 'filtered_out', `posted more than ${config.maxListingAgeHours}h ago`);
-      stale++;
-      return false;
-    });
+    // No age cutoff: every fresh posting gets a draft, however old nvoids says it is.
+    const recent = fresh;
+    const stale = 0;
 
     // Retry recent detail failures (network blips) along with the new rows.
     const retry = db.prepare(`SELECT id FROM jobs WHERE status IN ('error', 'no_resume') AND scraped_at >= datetime('now', 'localtime', '-2 hours') ORDER BY id`).all().map(r => r.id);
@@ -249,8 +220,8 @@ export async function pollOnce({ force = false } = {}) {
     // A routine "nothing new" check isn't worth a log line — Settings already shows the last check time,
     // and logging every poll (every pollSeconds) buries real errors under thousands of identical entries.
     if (fresh.length || drafted || retry.length) {
-      logEvent('info', 'poll', null, `Checked nvoids: ${fresh.length} new posting(s)${stale ? `, ${stale} older than ${config.maxListingAgeHours}h skipped` : ''}, ${drafted} new draft(s) awaiting approval (${((Date.now() - started) / 1000).toFixed(1)}s)`,
-        { new: fresh.length, stale, retried: retry.length, drafted, last_seen_id: maxId });
+      logEvent('info', 'poll', null, `Checked nvoids: ${fresh.length} new posting(s), ${drafted} new draft(s) awaiting approval (${((Date.now() - started) / 1000).toFixed(1)}s)`,
+        { new: fresh.length, retried: retry.length, drafted, last_seen_id: maxId });
     }
     return { new: fresh.length, drafted };
   } catch (e) {

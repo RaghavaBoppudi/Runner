@@ -120,7 +120,8 @@ export function startServer() {
     res.send(layout('settings', back(req, ['/settings', 'Settings']) + recruiterPage(addr), { script: SCRIPTS.settings }));
   });
   app.get('/scraped', (req, res) => res.send(layout('scraped', back(req, ['/settings', 'Settings']) + scrapedPage({ show: String(req.query.show ?? ''), day: String(req.query.day ?? 'today'), q: String(req.query.q ?? '').slice(0, 200), limit: Number(req.query.limit) || 0 }))));
-  app.get('/logs', (req, res) => res.send(layout('logs', back(req, ['/settings', 'Settings']) + logsPage({ limit: Number(req.query.limit) || 0, level: String(req.query.level ?? '') }))));
+  app.get('/logs', (req, res) => res.send(layout('logs', back(req, ['/settings', 'Settings']) + logsPage({ limit: Number(req.query.limit) || 0, level: String(req.query.level ?? '') }), { script: SCRIPTS.logs })));
+  app.get('/logs/rows', (req, res) => res.type('application/json').send(logsPage({ limit: Number(req.query.limit) || 0, level: String(req.query.level ?? ''), rowsOnly: true })));
   app.get('/history', (req, res) => res.send(layout('history', back(req, ['/settings', 'Settings']) + historyPage({ limit: Number(req.query.limit) || 0 }))));
   app.get('/history/raw', (_req, res) => (existsSync(HISTORY_PATH) ? res.type('text/markdown').download(HISTORY_PATH, 'Sent_History.md') : res.status(404).end()));
   app.get('/search', (req, res) => res.send(layout('search', back(req, ['/', 'Queue']) + searchPage(req.query.q), { searchText: String(req.query.q ?? '') })));

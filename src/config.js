@@ -34,8 +34,6 @@ export const config = {
   // Hard ceiling on how many listing pages one check will walk back after a gap (e.g. the Mac was asleep).
   // The normal case stops itself well before this (see fetchNewListings); this just bounds the worst case.
   maxCatchupPages: num(process.env.MAX_CATCHUP_PAGES, 25),
-  // Postings older than this (by nvoids' own posted time) are skipped without a draft — stale listings don't help.
-  maxListingAgeHours: Math.max(1, num(process.env.MAX_LISTING_AGE_HOURS, 24)),
   // Dice: read today's Third Party AI/ML searches every DICE_POLL_MINUTES (logged out). DICE_WATCH=0 turns it off.
   diceWatch:       bool(process.env.DICE_WATCH, true),
   dicePollMinutes: Math.max(10, num(process.env.DICE_POLL_MINUTES, 20)),

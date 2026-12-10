@@ -316,10 +316,10 @@ main.start { display: grid; place-items: center; min-height: 100dvh; padding: ca
 
 main { display: block; min-height: 100dvh; padding: calc(var(--nav) + env(safe-area-inset-top, 0px)) 0 var(--tabbar-h); }
 .page { max-width: calc(var(--col) + 2 * var(--gutter)); margin: 0 auto; padding: 44px var(--gutter) 96px; }
-.ptitle { font: 600 2.125rem/1.12 var(--font); letter-spacing: -.028em; }
+.ptitle { font: 600 2.125rem/1.1765 var(--font); letter-spacing: -.028em; }   /* line-height 1.1765 (= 40/34) matches this font/weight's own ascent+descent (33px+7px, measured via canvas text metrics) at this size, so half-leading is ~0 instead of negative -- the line-box stops pushing every title's glyphs low inside it. It's a ratio, not a px value, so it carries this fix to the 1.75rem mobile size (.ptitle below) automatically. */
 .lede { margin-top: 8px; color: var(--ink-2); font-size: 1.0625rem; line-height: 1.45; }
 .filterbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-bottom: 26px; }
-.filterbar .ptitle { margin-right: auto; }
+.filterbar .ptitle { margin-right: auto; transform: translateY(-.024em); }   /* with half-leading removed above, the title's optical center (cap-top to baseline -- the convention that ignores a descender's light visual weight) sits ~0.7-1.0px below box-center across every title this row is used for ('Log', 'Postings', 'Sent history', 'Search' -- measured individually via canvas text metrics, not eyeballed), instead of the ~4px, word-specific gap a full-ink measurement showed for a descender like the 'g' in 'Log'. -.024em (about 0.8px at this size) is the average of those, so it holds across every title here, not just one. */
 .card { background: var(--card); border-radius: var(--r); box-shadow: var(--shadow); }
 .empty { display: grid; place-content: center; gap: 10px; min-height: 52vh; padding: 40px 20px; text-align: center; color: var(--ink-2); font-size: 1.0625rem; }
 .empty h3 { font: 600 1.625rem/1.2 var(--font); letter-spacing: -.02em; color: var(--ink); }
@@ -571,6 +571,7 @@ summary.sec { cursor: pointer; }
 .f .ccrow .popup select { width: auto; margin-left: 0; }
 .audit { padding: 3px 0; font-size: 0.8125rem; color: var(--ink-2); }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.lvltabs { margin-top: 32px; margin-bottom: 32px; }   /* the level tabs (All/Warnings/Errors) get equal breathing room above (against the filterbar) and below (against the rows card) so the row reads as centered between title and list, not stuck to the card */
 .chips a { padding: 6px 13px; border-radius: 980px; background: var(--fill); color: var(--ink-2); font-size: 0.8125rem; }
 @media (hover: hover) and (pointer: fine) { .chips a:hover { color: var(--ink); text-decoration: none; } }
 .chips a.on { background: var(--ink); color: var(--paper); }

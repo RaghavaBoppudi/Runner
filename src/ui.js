@@ -35,7 +35,7 @@ const assetUrl = (name) => {
 };
 const ASSETS = { css: assetUrl('runner.css'), favicon: assetUrl('favicon.svg'), favicon32: assetUrl('favicon-32.png'), favicon32dark: assetUrl('favicon-32-dark.png'), touchIcon: assetUrl('apple-touch-icon.png') };
 // Page scripts loaded only where they are used.
-export const SCRIPTS = { queue: assetUrl('queue.js'), sent: assetUrl('sent.js'), settings: assetUrl('settings.js') };
+export const SCRIPTS = { queue: assetUrl('queue.js'), sent: assetUrl('sent.js'), settings: assetUrl('settings.js'), logs: assetUrl('logs.js') };
 // Every page's shared browser code as one file, built at startup (dialogs and menus before app.js, which uses them).
 export const APP_JS = ['theme.js', 'dialogs.js', 'menus.js', 'app.js']
   .map(f => `// ── public/${f}\n${readFileSync(join(ROOT, 'public', f), 'utf8')}`).join(';\n');
@@ -850,7 +850,7 @@ const pageSize = (v, step, cap) => Math.min(cap, Math.max(step, Math.round(Numbe
 const showOlder = (href, shown, step, noun) => `<p class="more"><a class="btn small" href="${esc(href)}#at-${shown}">Show ${step} older ${noun}</a></p>`;
 const rowsCard = (id, rows, empty) => `<div class="card rows"${id ? ` id="${id}"` : ''}>${rows || `<p class="muted">${empty}</p>`}</div>`;
 
-export function logsPage({ limit = 0, level = '' } = {}) {
+export function logsPage({ limit = 0, level = '', rowsOnly = false } = {}) {
   const STEP = 300, max = pageSize(limit, STEP, 6000);
   const lvl = level === 'warn' || level === 'error' ? level : '';
   const rows = lvl
@@ -861,11 +861,17 @@ export function logsPage({ limit = 0, level = '' } = {}) {
   // can still be mostly info noise (sent/skipped/etc.), so the two levels that actually need attention get
   // their own one-tap view instead of making you hunt through everything for them.
   const tab = (q, label, active) => `<a href="/logs${q}"${active ? ' class="on"' : ''}>${label}</a>`;
-  const tabs = `<div class="chips">${tab('', 'All', !lvl)}${tab('?level=warn', 'Warnings', lvl === 'warn')}${tab('?level=error', 'Errors', lvl === 'error')}</div>`;
+  const tabs = `<div class="chips lvltabs">${tab('', 'All', !lvl)}${tab('?level=warn', 'Warnings', lvl === 'warn')}${tab('?level=error', 'Errors', lvl === 'error')}</div>`;
+  // The rows card + its "Show older" link are wrapped together (#lg-wrap) so a tab switch can swap both at once:
+  // clicking All/Warnings/Errors is a filter change, not a new page, so it replaces this wrap and the URL in place
+  // (history.replaceState in logs.js) instead of pushing a new history entry — Back then skips straight past the
+  // tab you were just on, to whatever page you were on before you opened the Log at all.
+  const body = rowsCard('lg', rows.map((e, i) => eventRow(e, i)).join(''), lvl ? `No ${lvl === 'error' ? 'errors' : 'warnings'} logged.` : 'Nothing logged yet.')
+    + (more ? showOlder(`/logs?limit=${max + STEP}${lvl ? `&level=${lvl}` : ''}`, max, STEP, 'entries') : '');
+  if (rowsOnly) return JSON.stringify({ body });
   return ptitle('Log', `<input type="search" class="grow" placeholder="Filter the entries shown" aria-label="Filter the log" data-filter="#lg > .row"><a class="btn small" href="/export/events.csv">Export</a>`)
     + tabs
-    + rowsCard('lg', rows.map((e, i) => eventRow(e, i)).join(''), lvl ? `No ${lvl === 'error' ? 'errors' : 'warnings'} logged.` : 'Nothing logged yet.')
-    + (more ? showOlder(`/logs?limit=${max + STEP}${lvl ? `&level=${lvl}` : ''}`, max, STEP, 'entries') : '');
+    + `<div id="lg-wrap">${body}</div>`;
 }
 
 // Boards: pre-filtered job-board searches, one link per role, opened in Firefox by the server (see /api/open-board).

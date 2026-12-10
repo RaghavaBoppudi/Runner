@@ -292,20 +292,16 @@ export function extractLocation(jd) {
 
 // Returns listing rows with id > sinceId, newest first. Walks back extra pages only when everything on
 // the current page is new (i.e. after downtime), stopping itself once it reaches already-seen ids (the
-// normal case) or posts older than maxListingAgeHours (they'd be skipped as stale anyway, so reading
-// further back buys nothing). maxCatchupPages is just the hard ceiling on that walk-back, so a very long
-// sleep can't turn one check into an unbounded crawl.
+// normal case). maxCatchupPages is the hard ceiling on that walk-back, so a very long sleep can't turn
+// one check into an unbounded crawl.
 export async function fetchNewListings(sinceId) {
   const fresh = [];
-  const ageCutoff = Date.now() - config.maxListingAgeHours * 3_600_000;
   for (let p = 0; p < config.maxCatchupPages; p++) {
     const rows = await fetchListingPage(p);
     if (!rows.length) break;
     const newer = rows.filter(r => r.id > sinceId);
     fresh.push(...newer);
     if (newer.length < rows.length || sinceId === 0) break; // reached known ground (or first run: one page only)
-    const oldest = rows[rows.length - 1];
-    if (oldest?.posted_utc && Date.parse(oldest.posted_utc) < ageCutoff) break; // the rest would be stale anyway
     await sleep(2_000);
   }
   return fresh;
