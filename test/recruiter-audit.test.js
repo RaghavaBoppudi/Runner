@@ -3,13 +3,41 @@ import assert from 'node:assert/strict';
 import { load } from './helpers.js';
 
 const { db } = await load('core/db.js');
-const { auditPass, auditStatus, contactsIn, isAutomated } = await load('mail/recruiter-audit.js');
+const { auditPass, auditStatus, contactsIn, isAutomated, isJobEmail } = await load('mail/recruiter-audit.js');
 
 const ME = 'me@example.com';
 const mine = new Set([ME]);
 const person = (address, name = '') => ({ address, name });
-const message = ({ uid = 1, from, to = [], cc = [], subject = 'C2C requirement: ML Engineer', date = '2026-11-02T10:00:00Z', headers = '' }) =>
-  ({ uid, internalDate: new Date(date), envelope: { from: [from], to, cc, subject, messageId: `<m${uid}@example.com>` }, headers: Buffer.from(headers) });
+// A made-up posting, the way a recruiter's email reads.
+const POSTING = `Hi,
+
+Role: Machine Learning Engineer
+Location: Austin, TX (Hybrid)
+Duration: 12 months contract
+Rate: $70/hr on C2C
+
+Must have 8+ years of experience with Python and PyTorch.
+
+Thanks,
+Lee Chan`;
+const message = ({ uid = 1, from, to = [], cc = [], subject = 'C2C requirement: ML Engineer', date = '2026-11-02T10:00:00Z', headers = '', text = POSTING }) =>
+  ({ uid, internalDate: new Date(date), envelope: { from: [from], to, cc, subject, messageId: `<m${uid}@example.com>` }, headers: Buffer.from(headers),
+     bodyStructure: { type: 'text/plain', part: '1' }, text });
+
+test('audit: an email counts only when the posting parser finds a role and the details of a job', () => {
+  assert.equal(isJobEmail('C2C requirement: ML Engineer', POSTING), true);
+  assert.equal(isJobEmail('Re: Re: Rate confirmation', POSTING), true);   // a reply quotes the posting
+  // Your application, and the recruiter's reply quoting it: the role is in the subject.
+  const application = 'Hi Lee, I came across your requirement for an ML Engineer. Find my resume attached.';
+  assert.equal(isJobEmail('ML Engineer - Austin, TX - Jane Doe', application), true);
+  assert.equal(isJobEmail('Re: ML Engineer - Austin, TX - Jane Doe', `Can we talk at 3?\n\n> ${application}`), true);
+  // A posting whose subject names no role.
+  assert.equal(isJobEmail('Urgent need!!', POSTING), true);
+  // Personal mail that mentions an interview, a resume, even a remote job, but names no role.
+  assert.equal(isJobEmail('Dinner Friday?', 'How did the interview go? Send me your resume and I will pass it on. Remote is fine.'), false);
+  // A role with nothing else of a job email around it.
+  assert.equal(isJobEmail('Lunch with the engineering lead', 'Our new engineering lead joined today. Lunch at noon?'), false);
+});
 
 test('audit: an email you sent gives its recipients; one to more than five people is a mass email', () => {
   const sent = message({ from: person(ME), to: [person('Maya@Northwind-Talent.com', 'Maya Rao')], cc: [person(ME)] });
@@ -42,6 +70,7 @@ function fakeClient(messages, uidValidity = 7n) {
       return uids.length ? uids : [Math.max(...messages.map((m) => m.uid))];   // "N:*" always matches the newest
     },
     async fetchAll(uids) { return messages.filter((m) => uids.includes(m.uid)); },
+    async download(uid) { return { content: [Buffer.from(messages.find((m) => m.uid === uid).text)] }; },
   };
 }
 
@@ -74,12 +103,17 @@ test('audit: counts each email once, carries on from where it stopped, and start
   assert.equal(row('maya@northwind-talent.com').received, 2);
   assert.equal(row('maya@northwind-talent.com').name, 'Maya R.');
 
+  // A friend's email in the same search results is read and left out: it names no role.
+  mail.push(message({ uid: 14, from: person('sam@example.org', 'Sam'), to: [person(ME)], subject: 'Interview tips', text: 'Good luck with the interview tomorrow! Remote or onsite?' }));
+  await auditPass(fakeClient(mail), { mine, myName: '' });
+  assert.equal(row('sam@example.org'), undefined);
+
   // Another address of yours: mail you sent to it before it showed up under your name is taken back, and mail after is ignored.
-  mail.push(message({ uid: 14, from: person(ME), to: [person('me.second@example.net')], date: '2026-10-06T09:00:00Z' }));
+  mail.push(message({ uid: 15, from: person(ME), to: [person('me.second@example.net')], date: '2026-10-06T09:00:00Z' }));
   await auditPass(fakeClient(mail), { mine, myName: 'Jane Doe' });
   assert.ok(row('me.second@example.net'));
-  mail.push(message({ uid: 15, from: person('me.second@example.net', 'Jane Doe'), to: [person(ME)], date: '2026-10-07T09:00:00Z' }));
-  mail.push(message({ uid: 16, from: person(ME), to: [person('me.second@example.net')], date: '2026-10-08T09:00:00Z' }));
+  mail.push(message({ uid: 16, from: person('me.second@example.net', 'Jane Doe'), to: [person(ME)], date: '2026-10-07T09:00:00Z' }));
+  mail.push(message({ uid: 17, from: person(ME), to: [person('me.second@example.net')], date: '2026-10-08T09:00:00Z' }));
   await auditPass(fakeClient(mail), { mine, myName: 'Jane Doe' });
   assert.equal(row('me.second@example.net'), undefined);
 

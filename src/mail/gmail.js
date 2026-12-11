@@ -54,14 +54,19 @@ function textPart(node, want) {
 
 /** Both text parts of a message fetched with bodyStructure: the HTML keeps table cells apart, the plain part is cleanest for sentences. */
 export async function bodyOf(client, msg) {
-  const out = { plain: '', html: '' };
-  for (const [type, key] of [['text/plain', 'plain'], ['text/html', 'html']]) {
-    const part = textPart(msg.bodyStructure, type);
-    if (!part) continue;
-    const { content } = await client.download(msg.uid, part, { uid: true });
-    const chunks = [];
-    for await (const c of content) chunks.push(c);
-    out[key] = Buffer.concat(chunks).toString('utf8');
-  }
-  return out;
+  return { plain: await partText(client, msg, 'text/plain'), html: await partText(client, msg, 'text/html') };
+}
+
+/** A message's text in one download: its plain part, or its HTML part as text when it has no plain one. */
+export async function textOf(client, msg) {
+  return await partText(client, msg, 'text/plain') || htmlToText(await partText(client, msg, 'text/html'));
+}
+
+async function partText(client, msg, type) {
+  const part = textPart(msg.bodyStructure, type);
+  if (!part) return '';
+  const { content } = await client.download(msg.uid, part, { uid: true });
+  const chunks = [];
+  for await (const c of content) chunks.push(c);
+  return Buffer.concat(chunks).toString('utf8');
 }

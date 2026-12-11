@@ -187,8 +187,9 @@ reused until a resume file changes). The resume cache stays on your computer. CS
   except the emails you approve, which go to the recruiter through your own mail provider.
 - Matching uses a small AI model that runs on your Mac; job descriptions and resumes aren't sent to any AI service.
 - Runner fetches public job pages from nvoids.com and, for updates, talks to GitHub. Nothing else.
-- With Gmail, Runner reads your mail over IMAP, read-only, to find recruiters and where you told them you live. What it
-  reads stays in the database on your Mac.
+- With Gmail, Runner reads your mail over IMAP, read-only, to find recruiters and where you told them you live. That
+  includes the text of emails that match job words (see "Recruiters in your Gmail"). What it reads stays in the
+  database on your Mac.
 - Runner only listens on 127.0.0.1: it's reachable from this Mac, not the network or the internet.
 - `.env`, `templates/email.txt`, `resume-lanes.json` and `data/` are gitignored: they're yours.
 
@@ -215,15 +216,21 @@ on the draft; that beats Gmail until you clear it. Remote jobs and jobs with no 
 ## Recruiters in your Gmail
 
 With Gmail connected, Runner also reads your mail for recruiters you never emailed through it: people who wrote to
-you, and people you wrote to yourself. It only fetches emails Gmail's own search matches for job words
-("requirement", "C2C", "job description"…), and to find recruiters it reads only the sender, recipients, date and
-subject of each. Job-board alerts, no-reply senders, mailing lists and emails to more than five people are left out, and so is any
-other address of yours (one that sends under your name).
+you, and people you wrote to yourself. It works in two steps:
 
-The first run reads your whole history, a few hundred emails at a time, picking up where it stopped if Runner
+1. Gmail's own search picks emails with any job word ("role", "rate", "C2C", "job description"…). From each, the
+   sender or recipients are the candidate. Job-board alerts, no-reply senders, mailing lists, emails to more than
+   five people, and any other address of yours (one that sends under your name) are dropped here.
+2. **Runner then reads the text of each remaining email** and counts it only when the posting parser finds a role in
+   it (the same reading a pasted job description gets), along with at least three details a job email carries: a
+   rate, C2C or W2, a location, a duration, a visa, and so on. An email that only mentions an interview or a resume,
+   or a role in passing, doesn't count.
+
+Everything is read over IMAP, read-only, and stays in the database on your Mac; no AI service sees it. The first run
+reads your whole history in the background, a few hundred emails at a time, picking up where it stopped if Runner
 restarts. After that it reads only new mail, every 15 minutes, so nothing is counted twice. Recruiters who wrote to
-you then get the same check a draft's recruiter gets, a few at a time: whether you're already talking, and their
-phone from their signature. Code: `src/mail/recruiter-audit.js`.
+you then get the same check a draft's recruiter gets, a few at a time: whether you're already talking, and their phone
+from their signature. Code: `src/mail/recruiter-audit.js`.
 
 ## License
 

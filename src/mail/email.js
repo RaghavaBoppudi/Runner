@@ -184,9 +184,18 @@ export const stripHiring = (s) => { const t = String(s ?? '').trim(); const r = 
 // A JD field label, never a role: "Location: Houston, TX", "Hire Type: Contract", "Overall Exp: 9 years".
 export const FIELD_LABEL = /^\W*(?:job\s+)?(?:location|work\s+location|hire\s+type|job\s+type|employment\s+type|type|duration|rate|pay\s*rate|salary|overall\s+exp(?:erience)?|exp(?:erience)?|visa|work\s+authori[sz]ation|client|end\s+client|start\s+date|mode|work\s+mode)\s*[:\-–]/i;
 
-export function roleTitle(job) {
+// A greeting cut off the front of a title: "Hi Team, Urgent need of GenAI Developer" → "Urgent need of GenAI Developer".
+const unGreet = (title) => String(title ?? '').replace(/^\W*(?:hi+|hello|hey|dear|greetings|good\s+(?:morning|afternoon|evening|day))\b(?:\s+(?:team|all|folks|everyone|there|partners?|recruiters?|vendors?))?\s*[,!:\-–]+\s*/i, '');
+const postingText = (job) => cleanJd(job.jd_text ?? '').slice(0, 2500).split('\n').map(stripHiring).join('\n');
+
+/**
+ * The role a posting names, or '' when it names none: a labelled "Job Title:" line, the line above "Location:", the
+ * title itself, or an early line that reads like a role. roleTitle falls back to a family name when this finds nothing;
+ * the recruiter audit uses the '' to tell a job email from any other email.
+ */
+export function findRole(job) {
   job = { ...job, title: stripHiring(job.title) };
-  const jd = cleanJd(job.jd_text ?? '').slice(0, 2500).split('\n').map(stripHiring).join('\n');
+  const jd = postingText(job);
   const labelled = /^\s*(?:job\s*title|position(?:\s*(?:title|name))?|role(?:\s*(?:name|title))?|title|requirement)\s*[:\-–]+\s*(.{3,80})$/im.exec(jd)?.[1];
   if (labelled && NAMES_ROLE(labelled) && !isGreeting(labelled)) return cleanTitle(labelled.trim());
   const lines = jd.split('\n').map(l => l.trim());
@@ -195,15 +204,23 @@ export function roleTitle(job) {
     const above = lines.slice(0, li).reverse().find(Boolean) ?? '';
     if (above.length <= 70 && above.split(/\s+/).length <= 8 && NAMES_ROLE(above) && !/[:.?!]$/.test(above) && !isGreeting(above)) return cleanTitle(above);
   }
-  // "Hi Team, Urgent need of GenAI Developer" → "Urgent need of GenAI Developer" → cleaned to the role.
-  const unGreeted = String(job.title ?? '').replace(/^\W*(?:hi+|hello|hey|dear|greetings|good\s+(?:morning|afternoon|evening|day))\b(?:\s+(?:team|all|folks|everyone|there|partners?|recruiters?|vendors?))?\s*[,!:\-–]+\s*/i, '');
+  // The title, without a greeting, cleaned to the role.
+  const unGreeted = unGreet(job.title);
   const head = cleanTitle(unGreeted);
   if (!isGreeting(unGreeted) && !isGreeting(head) && NAMES_ROLE(head)) return head;
   const roleLine = lines.slice(0, 30).find(l => l.length >= 4 && l.length <= 80 && l.split(/\s+/).length <= 10 && NAMES_ROLE(l)
     && !isGreeting(l) && !/@|https?:|[:.?]$/.test(l) && !/\b(?:experience|years|required|responsib|looking|seeking|hiring for)\b/i.test(l));
   if (roleLine) return cleanTitle(roleLine);
-  if (!isGreeting(job.title) && !isGreeting(head) && !FIELD_LABEL.test(job.title ?? '') && head.length >= 3) return head;
-  return FAMILY_TITLE[familyForTitle(`${job.title ?? ''} ${jd.slice(0, 400)}`)] ?? 'AI/ML Engineer';
+  return '';
+}
+
+export function roleTitle(job) {
+  const found = findRole(job);
+  if (found) return found;
+  const title = stripHiring(job.title);
+  const head = cleanTitle(unGreet(title));
+  if (!isGreeting(title) && !isGreeting(head) && !FIELD_LABEL.test(title ?? '') && head.length >= 3) return head;
+  return FAMILY_TITLE[familyForTitle(`${title ?? ''} ${postingText(job).slice(0, 400)}`)] ?? 'AI/ML Engineer';
 }
 
 // The end client when the JD names one: "initiatives at Amex", "Prior Amex (American Express) experience",

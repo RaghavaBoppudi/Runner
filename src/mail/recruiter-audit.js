@@ -1,8 +1,11 @@
 // The recruiter audit: every recruiter in your Gmail, not only the ones Runner emailed.
 //
-// It reads All Mail, read-only, through Gmail's own search for job words ("requirement", "C2C", "job description"…),
-// so personal mail is never fetched. Each email gives its recruiter: the one you wrote to, or the one who wrote to you.
-// Automated mail (job-board alerts, no-reply senders, mailing lists) and mass emails are left out.
+// It reads All Mail, read-only, in two steps. First Gmail's own search, wide on purpose, picks emails with any job
+// word ("role", "rate", "C2C", "job description"…), and each one's sender and recipients give a candidate: the one you
+// wrote to, or the one who wrote to you. Automated mail (job-board alerts, no-reply senders, mailing lists) and mass
+// emails are dropped there. Then the email's text is read, and it only counts when the posting parser finds a role in
+// it (findRole, the same reading a pasted job description gets) along with the details a job email carries: rate,
+// C2C, location, duration… So an email that merely mentions an interview, or a resume, is not a recruiter.
 //
 // The first pass reads your whole history, a few hundred emails at a time, and keeps its place by IMAP UID, so a pass
 // cut short by sleep or a restart carries on where it stopped. After that each pass reads only mail newer than the
@@ -13,7 +16,8 @@
 // they have written to you, and their phone from their signature. A few each pass, so the backlog fills gradually.
 import { config, emailConfigured } from '../core/config.js';
 import { db, fmtLocal, getState, logEvent, now, setState } from '../core/db.js';
-import { withAllMail } from './gmail.js';
+import { findCityState, findRole } from './email.js';
+import { textOf, withAllMail } from './gmail.js';
 import { myAddresses, readConversation } from './told.js';
 
 db.exec(`
@@ -29,17 +33,19 @@ CREATE TABLE IF NOT EXISTS recruiter_contacts (
   updated_at       TEXT NOT NULL
 );`);
 
-// Gmail search: any of these words. Braces are Gmail's OR. Social and forum mail is never recruiting.
-const JOB_WORDS = ['requirement', 'requirements', 'position', 'opportunity', '"job description"', 'c2c', 'corp2corp', 'w2', '1099',
-  '"contract role"', 'hiring', 'resume', 'recruiter', 'consultant', 'candidate', 'onsite', 'hybrid', 'visa', 'interview'];
+// Step one, Gmail search: any of these words. Braces are Gmail's OR. Wide, because step two reads the text and
+// decides; social and forum mail is never recruiting.
+const JOB_WORDS = ['requirement', 'requirements', 'position', 'opportunity', '"job description"', 'jd', 'c2c', 'corp2corp', 'w2', '1099',
+  'contract', 'hiring', 'resume', 'recruiter', 'consultant', 'candidate', 'onsite', 'hybrid', 'remote', 'visa', 'interview', 'job', 'role',
+  'rate', 'rtr', '"right to represent"', 'duration', 'client', 'vendor', 'staffing', 'opening', 'openings', 'submission', 'profile', 'location'];
 const QUERY = `{${JOB_WORDS.join(' ')}} -category:social -category:forums -in:chats`;
 
 // Bump when the rules below change, so the next pass re-reads all your mail with them.
-const RULES_VERSION = 2;
+const RULES_VERSION = 4;
 
 const MAX_RECIPIENTS = 5;          // more than this on one email you sent is a mass email, not a conversation
-const BATCH = 250;                 // emails per fetch
-const PER_PASS = 2_000;            // emails per pass, so the location reader gets the connection in between
+const BATCH = 100;                 // emails per fetch
+const PER_PASS = 500;              // emails per pass, so the location reader gets the connection in between
 const LOOKUPS_PER_PASS = 15;       // found recruiters checked for a conversation and phone per pass
 const CATCH_UP_SECONDS = 60;       // between passes while the first read is still going
 const IDLE_MINUTES = 15;           // between passes once it has caught up
@@ -88,6 +94,31 @@ export function contactsIn(message, mine, myName = '') {
   return [{ ...from, direction: 'received' }];
 }
 
+// Step two: what a job email carries besides the role. One word each, however often it appears.
+const JOB_DETAILS = [
+  /\bc2c\b|corp[\s-]*to[\s-]*corp/i, /\bw-?2\b/i, /\b1099\b/, /\bcontract\b/i, /\bfull[\s-]?time\b/i, /\bduration\b/i,
+  /\b(?:pay\s*|bill\s*)?rate\b/i, /\brtr\b|right\s+to\s+represent/i, /job\s+description|\bjd\b/i,
+  /\bvisa\b|\bh-?1b\b|green\s*card|\bgc\b|\bopt\b|\bead\b/i, /\bon-?site\b|\bhybrid\b|\bremote\b/i, /\bclient\b/i,
+  /\brequirements?\b/i, /\bresume\b/i, /\binterview\b/i, /\bposition\b|\bopening\b|\bopportunity\b/i, /\byears?\s+of\s+experience\b|\bexp(?:erience)?\s*:/i,
+];
+const MAX_TEXT = 20_000; // characters read from one email: a posting is near the top, a long thread adds nothing
+
+/**
+ * Whether an email is about a job. The posting parser (findRole) has to find a role, and the text has to carry the
+ * details of a job email (each pattern above counts once, a named place counts as one more):
+ *   - a role in the subject, and at least one detail: an application ("Senior AI Engineer - Resume"), or a reply in
+ *     that thread ("Re: AI Engineer - Austin, TX", "Re: Rate confirmation" quoting the posting);
+ *   - a role only in the text, and at least three: a posting whose subject says something else ("Urgent need!!").
+ * Quoted replies count, since a reply about a role quotes the posting or the application.
+ */
+export function isJobEmail(subject, text) {
+  const body = String(text ?? '').slice(0, MAX_TEXT);
+  const title = String(subject ?? '').replace(/^(?:\s*(?:re|fwd?|fw)\s*:\s*)+/i, '');
+  const details = JOB_DETAILS.filter((re) => re.test(body)).length + (findCityState(body) ? 1 : 0);
+  if (findRole({ title, jd_text: '' })) return details >= 1;
+  return details >= 3 && Boolean(findRole({ title: '', jd_text: body }));
+}
+
 const upsert = db.prepare(`
   INSERT INTO recruiter_contacts (address, name, sent, received, first_at, last_at, last_subject, last_message_id, updated_at)
   VALUES (:address, :name, :sent, :received, :at, :at, :subject, :messageId, :now)
@@ -101,10 +132,10 @@ const upsert = db.prepare(`
     last_at = max(coalesce(last_at, ''), excluded.last_at),
     updated_at = excluded.updated_at`);
 
-/** Adds one email's recruiters to the table. */
-export function recordMessage(message, mine, myName) {
+/** Adds one email's recruiters (from contactsIn) to the table. */
+function recordContacts(message, contacts) {
   const at = fmtLocal(new Date(message.internalDate ?? Date.now()));
-  for (const c of contactsIn(message, mine, myName)) {
+  for (const c of contacts) {
     upsert.run({
       address: c.address, name: c.name, sent: c.direction === 'sent' ? 1 : 0, received: c.direction === 'received' ? 1 : 0,
       at, subject: message.envelope?.subject ?? '', messageId: message.envelope?.messageId ?? null, now: now(),
@@ -154,7 +185,7 @@ export async function auditPass(client, { mine = myAddresses(), myName = config.
   // is never read as mail to a recruiter.
   const aliases = new Set(JSON.parse(getState(STATE.aliases, '[]')));
   const selves = new Set([...mine, ...aliases]);
-  const forgetAliases = db.prepare(`DELETE FROM recruiter_contacts WHERE address = ?`);
+  const forget = db.prepare(`DELETE FROM recruiter_contacts WHERE address = ?`);
   const after = Number(getState(STATE.uid, '0'));
   // "N:*" always matches the newest message, even when it is older than N, so filter to what is really new.
   const uids = ((await client.search({ uid: `${after + 1}:*`, gmraw: QUERY }, { uid: true })) || [])
@@ -162,18 +193,23 @@ export async function auditPass(client, { mine = myAddresses(), myName = config.
   const todo = uids.slice(0, PER_PASS);
   for (let i = 0; i < todo.length; i += BATCH) {
     const chunk = todo.slice(i, i + BATCH);
-    const messages = await client.fetchAll(chunk, { uid: true, envelope: true, internalDate: true, headers: ['list-id', 'list-unsubscribe', 'precedence', 'auto-submitted'] }, { uid: true });
+    const messages = await client.fetchAll(chunk, { uid: true, envelope: true, internalDate: true, bodyStructure: true,
+      headers: ['list-id', 'list-unsubscribe', 'precedence', 'auto-submitted'] }, { uid: true });
+    const found = [];
+    for (const m of messages) {
+      const from = people(m.envelope?.from)[0];
+      if (from && myName && !selves.has(from.address) && from.name.toLowerCase() === myName.toLowerCase()) {
+        selves.add(from.address);
+        aliases.add(from.address);
+      }
+      const contacts = contactsIn(m, selves, myName);
+      if (!contacts.length) continue;   // step one said no: the text is never downloaded
+      if (isJobEmail(m.envelope?.subject, await textOf(client, m))) found.push([m, contacts]);
+    }
     db.exec('BEGIN');
     try {
-      for (const m of messages) {
-        const from = people(m.envelope?.from)[0];
-        if (from && myName && !selves.has(from.address) && from.name.toLowerCase() === myName.toLowerCase()) {
-          selves.add(from.address);
-          aliases.add(from.address);
-          forgetAliases.run(from.address);
-        }
-        recordMessage(m, selves, myName);
-      }
+      for (const address of aliases) forget.run(address);
+      for (const [m, contacts] of found) recordContacts(m, contacts.filter((c) => !selves.has(c.address)));
       setState(STATE.aliases, JSON.stringify([...aliases]));
       setState(STATE.uid, String(chunk.at(-1)));
       setState(STATE.read, String(Number(getState(STATE.read, '0')) + chunk.length));
