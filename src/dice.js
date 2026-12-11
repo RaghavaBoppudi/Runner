@@ -203,13 +203,13 @@ async function processDiceJob(id) {
 // Re-score every "Apply on Dice" / "Low resume fit" posting against the resumes in the folder right now — the
 // same decision processDiceJob makes when it first reads a posting. Refresh Listings never revisits a GUID it
 // already knows (see insertDice above), so a posting already sitting in one of these two lists keeps whatever
-// resume it was matched to when Runner first scraped it, however long ago that was. Sync Resumes calls this
-// too, alongside re-matching the Queue, so changing your resumes actually reaches these postings as well —
-// otherwise the only Dice jobs a resume change ever touched were ones that happened to have a recruiter email
-// and so became Queue drafts.
+// resume it was matched to when Runner first scraped it, however long ago that was. Refresh calls this too,
+// alongside re-matching the Queue (manually, and automatically whenever Dice finds a new posting), so changing
+// your resumes actually reaches these postings as well — otherwise the only Dice jobs a resume change ever
+// touched were ones that happened to have a recruiter email and so became Queue drafts.
 export async function resyncDiceMatches() {
-  // no_resume too: that status only means the folder was empty (or unreadable) at scrape time, which the
-  // n > 0 check in the /api/sync-resumes route means is no longer true.
+  // no_resume too: that status only means the folder was empty (or unreadable) at scrape time, which a resume
+  // folder that now has files in it means is no longer true.
   const rows = db.prepare(`SELECT * FROM jobs WHERE source = 'dice' AND status IN ('dice_apply', 'low_match', 'no_resume')`).all();
   let changed = 0;
   for (const job of rows) {
@@ -291,7 +291,12 @@ export function startDiceWatcher() {
   if (!config.diceWatch) return () => {};
   let timer;
   const loop = async () => {
-    try { await pollDice(); } catch (e) { logEvent('error', 'dice_poll_failed', null, e.message); }
+    try {
+      const r = await pollDice();
+      // New postings mean the resume match for existing Apply on Dice / Low resume fit postings could be
+      // stale too — keep it current automatically, same as the nvoids side.
+      if (r.new) await resyncDiceMatches();
+    } catch (e) { logEvent('error', 'dice_poll_failed', null, e.message); }
     timer = setTimeout(loop, config.dicePollMinutes * 60_000 + Math.floor((Math.random() * 4 - 2) * 60_000));
   };
   timer = setTimeout(loop, 60_000);

@@ -1,7 +1,6 @@
-// Queue: one email at a time in the middle of the screen. The list of every draft sits in a drawer (All drafts, or
-// l) so it isn't always in view. It opens on the top draft; Approve or Skip moves straight to the next, which is
-// fetched ahead so it appears at once. Keys: j/k ↑/↓ or ‹ › move, a approve, s skip, r re-match, l the list,
-// / filter, x select (in the list), n new draft from a JD, esc closes the list.
+// Queue: one email at a time in the middle of the screen. The list of every draft sits in a drawer (All drafts)
+// so it isn't always in view. It opens on the top draft; Approve or Skip moves straight to the next, which is
+// fetched ahead so it appears at once. Arrow keys or ‹ › move, esc closes the list.
 'use strict';
 const list = document.getElementById('list'), pane = document.getElementById('pane'), filter = document.getElementById('filter');
 const drawer = document.getElementById('drawer'), posEl = document.getElementById('q-pos');
@@ -215,7 +214,7 @@ function toast(text, id) {
   t.innerHTML = '';
   const p = document.createElement('span'); p.textContent = text; t.append(p);
   const open = document.createElement('button'); open.type = 'button'; open.className = 'small primary'; open.textContent = 'Open';
-  open.onclick = () => { hideToast(t); const el = list.querySelector(`.item[data-id="${id}"]`); if (el) openItem(el, true); else location.href = `/?open=${id}`; };
+  open.onclick = () => { hideToast(t); const el = list.querySelector(`.item[data-id="${id}"]`); if (el) openItem(el, true); else location.href = `/queue?open=${id}`; };
   const close = document.createElement('button'); close.type = 'button'; close.className = 'small ghost'; close.textContent = 'Dismiss';
   close.onclick = () => hideToast(t);
   t.append(open, close); t.hidden = false;
@@ -278,7 +277,7 @@ function offerUndo(el, id, title, kind = 'skip') {
     let j; try { j = await post(skip ? `/api/unskip/${id}` : `/api/stop/${id}`); } catch (e) { j = { ok: false, error: e.message }; }
     hide();
     if (!j.ok) { rvAlert(j.error || (skip ? 'Could not undo the skip' : 'Could not stop it')); return; }
-    if (!el) { location.href = `/?open=${id}`; return; }
+    if (!el) { location.href = `/queue?open=${id}`; return; }
     el.classList.remove('gone'); applyFilter(); recount();
     openItem(el, false, true);
   };
@@ -398,17 +397,9 @@ document.addEventListener('keydown', (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !typing) { const u = document.querySelector('#rv-undo.on [data-undo]'); if (u) { e.preventDefault(); u.click(); return; } }
   if (e.key === 'Escape') { if (drawerOpen()) setDrawer(false); else if (typing) t.blur(); return; }
   if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
-  if (e.key.length === 1 && !rvKeys()) return;   // single-key shortcuts are off (Settings); arrows still move
-  const click = (sel) => { const b = pane.querySelector(sel); if (b) b.click(); };
-  if (e.key === 'j' || e.key === 'ArrowDown') { e.preventDefault(); move(1); }
-  else if (e.key === 'k' || e.key === 'ArrowUp') { e.preventDefault(); move(-1); }
+  if (e.key === 'ArrowDown') { e.preventDefault(); move(1); }
+  else if (e.key === 'ArrowUp') { e.preventDefault(); move(-1); }
   else if (e.key === 'Enter' && t.classList?.contains('item')) { openItem(t); setDrawer(false); }
-  else if (e.key === 'l') { e.preventDefault(); setDrawer(!drawerOpen()); }
-  else if (e.key === '/') { e.preventDefault(); setDrawer(true); filter.focus(); }
-  else if (e.key === 'x' && current) { const c = current.querySelector('input'); if (c) { c.checked = !c.checked; updateBulk(); } }
-  else if (e.key === 'a' && current) click('[data-act=approve]');
-  else if (e.key === 's' && current) click('[data-act=skip]');
-  else if (e.key === 'r' && current) click('[data-act=rematch]');
 });
 
 // Group counts include drafts beyond the first few hundred the server renders.

@@ -1,11 +1,9 @@
 // Local dashboard (http://127.0.0.1:PORT). Pages are drawn by ui.js; this file routes requests and holds
 // the JSON API the pages call.
 //
-// Security (this page can send email): listens on 127.0.0.1 only; rejects any Host header that isn't
-// localhost or PUBLIC_HOST (DNS rebinding); every POST must carry the X-Runner header (a custom header other websites
-// cannot send without a CORS preflight, which we never answer) and, if present, a same-origin Origin.
-// Anything that came through Cloudflare (the tunnel) must also carry a valid Cloudflare Access token for an allowed
-// email (src/access.js), checked on every request, pages and API alike. No token, no page.
+// Security (this page can send email): listens on 127.0.0.1 only; rejects any Host header that isn't localhost
+// (DNS rebinding); every POST must carry the X-Runner header (a custom header other websites cannot send without
+// a CORS preflight, which we never answer) and, if present, a same-origin Origin.
 // Job text comes from the internet and is always HTML-escaped.
 import express from 'express';
 import { basename, join } from 'node:path';
@@ -14,21 +12,20 @@ import { promisify } from 'node:util';
 import { existsSync } from 'node:fs';
 import mammoth from 'mammoth';
 import { config, ROOT } from './config.js';
-import { db, getState, setState, logEvent, getApp, getJob, setDryRun, today, setDeliveryMode } from './db.js';
+import { db, getState, setState, logEvent, getApp, getJob, setDryRun, setDeliveryMode } from './db.js';
 import { sendTestToSelf, verifyEmail, setCcEmails, HISTORY_PATH } from './email.js';
-import { listResumeFiles, saveLane } from './resumes.js';
+import { listResumeFiles } from './resumes.js';
 import { pollOnce, rematchLowMatch, applyAnyway } from './pipeline.js';
 import { markDice, openDiceJob, revealDiceResume, pollDice, resyncDiceMatches } from './dice.js';
-import { queueStatus, setSendingPaused, setRunner, runnerRunning } from './mailer.js';
+import { queueStatus, setSendingPaused } from './mailer.js';
 import { approve, setResume, stopQueued, skip, unskip, resolveHold, setLock, removeLock, rematch, rematchAll, rematchSome, rematchStatus, stopRematch, setVendorStatus, addBlacklist, removeBlacklist } from './actions.js';
 import { addManualJob, previewManualJob } from './manual.js';
-import { viaCloudflare, verifyAccessToken, remoteProblems } from './access.js';
 import { mountSetupPreview } from './setup.js';
 import { checkForUpdate, applyUpdate } from './updates.js';
 import { setToldManually, sweepNow } from './told.js';
 import {
-  esc, layout, counts, pendingCount, invalidateCounts, notFound, queuePage, draftView, queuedView, emailView, attachmentOf, resumePreview,
-  sentPage, settingsPage, startPage, recruiterList, CSP, boardsPage, boardLink, backBar, recruiterPage, recruiterHref, logsPage, historyPage, scrapedPage, searchPage, freshItems, APP_JS, SCRIPTS,
+  esc, layout, counts, pendingCount, invalidateCounts, notFound, homePage, queuePage, draftView, queuedView, emailView, attachmentOf, resumePreview,
+  sentPage, settingsPage, recruitersPage, CSP, boardsPage, boardLink, backBar, recruiterPage, recruiterHref, logsPage, historyPage, scrapedPage, searchPage, freshItems, APP_JS, SCRIPTS,
 } from './ui.js';
 
 // cols: the query's column names, so an empty export still has its header row.
@@ -41,42 +38,20 @@ function toCsv(rows, cols = rows.length ? Object.keys(rows[0]) : []) {
 // ── Request guards ───────────────────────────────────────────────────────────
 
 const LOCAL_HOSTS = new Set([`127.0.0.1:${config.port}`, `localhost:${config.port}`]);
-const forbidden = (req, res, why) => (req.path.startsWith('/api/') ? res.status(403).json({ ok: false, error: why }) : res.status(403).type('text/plain').send(why));
-let lastDenial = '';
 function guard(req, res, next) {
   const host = String(req.headers.host ?? '').toLowerCase();
-  // Through the tunnel: Cloudflare's headers are present (a client can't strip them), or the Host is the public name.
-  const remote = viaCloudflare(req.headers) || (config.publicHost && host === config.publicHost);
-  if (!remote && !LOCAL_HOSTS.has(host)) return res.status(403).send('Forbidden host');
-  if (remote && host !== config.publicHost) return forbidden(req, res, 'Forbidden host');
+  if (!LOCAL_HOSTS.has(host)) return res.status(403).send('Forbidden host');
 
-  const rest = () => {
-    if (req.method === 'POST') {
-      if (req.headers['x-runner'] !== '1') return res.status(403).json({ ok: false, error: 'Missing dashboard header' });
-      const origin = String(req.headers.origin ?? '').toLowerCase();
-      const sameOrigin = remote ? origin === `https://${config.publicHost}` : LOCAL_HOSTS.has(origin.replace(/^https?:\/\//, ''));
-      if (origin && !sameOrigin) return res.status(403).json({ ok: false, error: 'Cross-site request refused' });
-      invalidateCounts(); res.on('finish', invalidateCounts);
-    }
-    // No inline script runs except the page head's three fixed scripts, allowed by hash (CSP in ui.js). Buttons carry
-    // their action as data (data-do), so text from a posting can never become code.
-    res.setHeader('Content-Security-Policy', CSP);
-    next();
-  };
-  if (!remote) return rest();
-
-  req.remote = true;
-  // private, no-store: nothing from the dashboard is kept in shared caches. no-transform: Cloudflare must deliver the page
-  // byte for byte. Without it, zone features (Rocket Loader, Email Obfuscation, the Web Analytics beacon) rewrite the HTML:
-  // Rocket Loader defers the head script that sets the theme before the first paint, so every load flashed Dark then
-  // Light, and Email Obfuscation swaps recruiter addresses for placeholders whose decoder the CSP (rightly) blocks.
-  res.setHeader('Cache-Control', 'private, no-store, no-transform');
-  res.setHeader('Referrer-Policy', 'no-referrer');
-  res.setHeader('X-Frame-Options', 'DENY');
-  verifyAccessToken(req.headers['cf-access-jwt-assertion']).then((email) => { req.user = email; rest(); }, (e) => {
-    if (e.message !== lastDenial) { lastDenial = e.message; logEvent('warn', 'remote_denied', null, `Remote request refused: ${e.message}`); }
-    forbidden(req, res, 'Not allowed');
-  });
+  if (req.method === 'POST') {
+    if (req.headers['x-runner'] !== '1') return res.status(403).json({ ok: false, error: 'Missing dashboard header' });
+    const origin = String(req.headers.origin ?? '').toLowerCase();
+    if (origin && !LOCAL_HOSTS.has(origin.replace(/^https?:\/\//, ''))) return res.status(403).json({ ok: false, error: 'Cross-site request refused' });
+    invalidateCounts(); res.on('finish', invalidateCounts);
+  }
+  // No inline script runs except the page head's three fixed scripts, allowed by hash (CSP in ui.js). Buttons carry
+  // their action as data (data-do), so text from a posting can never become code.
+  res.setHeader('Content-Security-Policy', CSP);
+  next();
 }
 
 const ok = (fn) => async (req, res) => {
@@ -96,42 +71,37 @@ export function startServer() {
   app.use('/static', express.static(join(ROOT, 'public'), { maxAge: '7d', index: false }));
   app.get('/favicon.ico', (_req, res) => res.sendFile(join(ROOT, 'public', 'favicon-32.png')));
   app.get('/manifest.webmanifest', (_req, res) => res.type('application/manifest+json').sendFile(join(ROOT, 'public', 'manifest.webmanifest')));
-  // Stopped: every page is the Start screen (same address, so Start reloads into it). Files and the API still answer;
-  // the Start button needs the API.
   mountSetupPreview(app);   // /setup/preview: the first-run setup page as a new user sees it; saves nothing
-  app.get(/^(?!\/(?:api|static|export|setup)\/|\/manifest\.webmanifest$)/, (req, res, next) => {
-    if (runnerRunning()) return next();
-    res.set('Cache-Control', 'private, no-store, no-transform').send(startPage());
-  });
 
   // Pages
   const OPEN = ['draft', 'held', 'failed', 'queued'];   // these live in the Queue; the rest in Sent
-  app.get('/', (req, res) => res.send(layout('queue', queuePage({ open: Number(req.query.open) || 0 }), { full: true, script: SCRIPTS.queue })));
+  app.get('/', (_req, res) => res.send(layout('home', homePage())));
+  app.get('/queue', (req, res) => res.send(layout('queue', queuePage({ open: Number(req.query.open) || 0 }), { full: true, script: SCRIPTS.queue })));
   app.get('/sent', (req, res) => res.send(layout('sent', sentPage({ q: String(req.query.q ?? ''), open: Number(req.query.open) || 0 }), { full: true, script: SCRIPTS.sent })));
   app.get('/sent/rows', (req, res) => res.type('application/json').send(sentPage({ q: String(req.query.q ?? ''), rowsOnly: true })));
   app.get('/boards', (_req, res) => res.send(layout('boards', boardsPage())));
   app.get('/dice', (_req, res) => res.redirect('/boards'));
   app.get('/settings', (_req, res) => res.send(layout('settings', settingsPage(), { script: SCRIPTS.settings })));
-  app.get('/settings/recruiters', (_req, res) => res.send(recruiterList()));   // loaded when Recruiters is opened
+  app.get('/recruiters', (_req, res) => res.send(layout('recruiters', recruitersPage())));
   // Pages below a tab carry a Back button (backBar in ui.js): to the page you came from, else the natural parent.
   const back = (req, parent) => backBar(req.get('referer'), req.originalUrl, parent);
   app.get('/recruiter/:addr', (req, res) => {
     const addr = String(req.params.addr ?? '').toLowerCase();
-    res.send(layout('settings', back(req, ['/settings', 'Settings']) + recruiterPage(addr), { script: SCRIPTS.settings }));
+    res.send(layout('recruiters', back(req, ['/recruiters', 'Recruiters']) + recruiterPage(addr), { script: SCRIPTS.settings }));
   });
   app.get('/scraped', (req, res) => res.send(layout('scraped', back(req, ['/settings', 'Settings']) + scrapedPage({ show: String(req.query.show ?? ''), day: String(req.query.day ?? 'today'), q: String(req.query.q ?? '').slice(0, 200), limit: Number(req.query.limit) || 0 }))));
   app.get('/logs', (req, res) => res.send(layout('logs', back(req, ['/settings', 'Settings']) + logsPage({ limit: Number(req.query.limit) || 0, level: String(req.query.level ?? '') }), { script: SCRIPTS.logs })));
   app.get('/logs/rows', (req, res) => res.type('application/json').send(logsPage({ limit: Number(req.query.limit) || 0, level: String(req.query.level ?? ''), rowsOnly: true })));
   app.get('/history', (req, res) => res.send(layout('history', back(req, ['/settings', 'Settings']) + historyPage({ limit: Number(req.query.limit) || 0 }))));
   app.get('/history/raw', (_req, res) => (existsSync(HISTORY_PATH) ? res.type('text/markdown').download(HISTORY_PATH, 'Sent_History.md') : res.status(404).end()));
-  app.get('/search', (req, res) => res.send(layout('search', back(req, ['/', 'Queue']) + searchPage(req.query.q), { searchText: String(req.query.q ?? '') })));
+  app.get('/search', (req, res) => res.send(layout('search', back(req, ['/queue', 'Queue']) + searchPage(req.query.q), { searchText: String(req.query.q ?? '') })));
   // Earlier addresses: Review and Manual are the Queue now (Manual opens the paste screen); Vendors and Status are Settings.
-  app.get(['/review', '/manual'], (req, res) => res.redirect(req.query.open ? `/?open=${Number(req.query.open)}` : req.path === '/manual' ? '/?paste' : '/'));
+  app.get(['/review', '/manual'], (req, res) => res.redirect(req.query.open ? `/queue?open=${Number(req.query.open)}` : req.path === '/manual' ? '/queue?paste' : '/queue'));
   app.get(['/vendors', '/health'], (_req, res) => res.redirect('/settings'));
   app.get('/app/:id', (req, res) => {
     const a = getApp(req.params.id);
     if (!a) return res.status(404).send(layout('', notFound(`There is no email #${esc(req.params.id)}.`)));
-    if (OPEN.includes(a.status)) return res.redirect(`/?open=${a.id}`);
+    if (OPEN.includes(a.status)) return res.redirect(`/queue?open=${a.id}`);
     const q = String(req.query.q ?? '').slice(0, 200);
     res.send(layout('sent', back(req, [`/sent${q ? `?q=${encodeURIComponent(q)}` : ''}`, q ? 'Results' : 'Sent']) + emailView(a, getJob(a.job_id), { q, standalone: true })));
   });
@@ -196,26 +166,33 @@ export function startServer() {
   // Actions
   // Boards links open in Firefox, not the default browser. Only a fixed board search can be opened (by its index).
   app.post('/api/open-board', ok(async req => {
-    if (req.remote) throw new Error('Opens Firefox on the Mac only');
     const url = boardLink(Number(req.body?.i));
     if (!url) throw new Error('Unknown board search');
     if (process.platform !== 'darwin') throw new Error('Opening in Firefox needs macOS');
     try { await promisify(execFile)('open', ['-a', 'Firefox', url], { timeout: 10_000 }); }
     catch { throw new Error('Could not open Firefox. Is it installed in Applications?'); }
   }));
-  // Refresh listings: checks nvoids and Dice together, so one button covers every source.
+  // Refresh: checks nvoids and Dice together, then re-syncs resumes against everything — one button covers
+  // every source and keeps matches current, so there's nothing else to click.
   app.post('/api/poll', ok(async () => {
     const [nvoids, dice] = await Promise.all([
       pollOnce({ force: true }),
       config.diceWatch ? pollDice({ force: true }) : Promise.resolve({ off: true }),
     ]);
-    return { nvoids, dice };
+    const n = listResumeFiles().length;
+    let resumes;
+    if (n) {
+      let rematch; try { rematch = rematchAll(); } catch (e) { rematch = { error: e.message }; }
+      resumes = { resumes: n, ...rematch, dice: await resyncDiceMatches() };
+    } else {
+      resumes = { resumes: 0 };
+    }
+    return { nvoids, dice, resumes };
   }));
   // Apply on Dice (Boards): open the job in Firefox, show the picked resume in Finder, mark applied / skip / undo.
   app.post('/api/dice/:id/:what', ok(async req => {
     const what = req.params.what;
     if (what === 'open' || what === 'resume') {
-      if (req.remote) throw new Error(what === 'open' ? 'Opens Firefox on the Mac only' : 'Shows the file in Finder on the Mac only');
       return what === 'open' ? openDiceJob(req.params.id) : revealDiceResume(req.params.id);
     }
     if (!['applied', 'skip', 'undo'].includes(what)) throw new Error('Unknown action');
@@ -231,14 +208,6 @@ export function startServer() {
   app.post('/api/rematch/:id', ok(req => rematch(req.params.id)));
   app.post('/api/resume/:id', ok(req => { setResume(req.params.id, String(req.body?.resume_folder ?? '')); }));
   app.post('/api/rematch-all', ok(req => rematchAll(String(req.body?.source ?? ''))));
-  // The top bar's Sync Resumes: what's in the resume folder now, then re-match every draft against it, plus
-  // every Apply on Dice / Low resume fit posting (those never go through the Queue, so rematchAll alone never
-  // reaches them — see resyncDiceMatches in dice.js).
-  app.post('/api/sync-resumes', ok(async () => {
-    const n = listResumeFiles().length;
-    if (!n) return { resumes: 0 };
-    return { resumes: n, ...rematchAll(), dice: await resyncDiceMatches() };
-  }));
   app.post('/api/rematch-stop', ok(() => { stopRematch(); }));
   app.get('/api/rematch-progress', (_req, res) => res.json(rematchStatus()));
   app.post('/api/bulk', ok(async req => {
@@ -265,16 +234,13 @@ export function startServer() {
   app.post('/api/dry-run', ok(req => { setDryRun(Boolean(req.body?.on)); }));
   app.post('/api/delivery-mode', ok(req => { setDeliveryMode(req.body?.on ? 'drafts' : 'send'); }));
   app.post('/api/pause-sending', ok(req => { setSendingPaused(Boolean(req.body?.on)); }));
-  app.post('/api/runner', ok(req => { setRunner(Boolean(req.body?.on)); }));
   app.post('/api/pause-watcher', ok(req => {
     setState('watcher_paused', req.body?.on ? '1' : '0');
-    if (!req.body?.on) setState('runner_started_day', today());
     logEvent('info', req.body?.on ? 'watcher_paused' : 'watcher_resumed', null, req.body?.on ? 'Watcher paused by you' : 'Watcher resumed');
   }));
   app.post('/api/cc', ok(req => setCcEmails(String(req.body?.emails ?? ''))));
   app.post('/api/update-check', ok(() => checkForUpdate()));
   app.post('/api/update', ok(() => applyUpdate()));
-  app.post('/api/lanes', ok(req => saveLane(req.body?.id, req.body?.phrases)));
   app.post('/api/verify-email', ok(async () => { const r = await verifyEmail(); if (!r.ok) throw new Error(r.error); }));
   app.post('/api/test-send', ok(async req => {
     const resumes = listResumeFiles();
@@ -295,10 +261,6 @@ export function startServer() {
   return new Promise(resolve => {
     const server = app.listen(config.port, '127.0.0.1', () => {
       logEvent('info', 'dashboard', null, `Dashboard on http://127.0.0.1:${config.port}`);
-      if (config.publicHost) {
-        const missing = remoteProblems();
-        logEvent(missing.length ? 'error' : 'info', 'remote', null, missing.length ? `Remote access stays shut until .env has: ${missing.join(', ')}` : `Remote access at https://${config.publicHost} for ${config.allowedEmails.join(', ')}`);
-      }
       resolve(server);
     });
   });

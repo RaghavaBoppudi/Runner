@@ -23,8 +23,8 @@ framework: pages are drawn on the server in `src/ui.js`, and `public/*.js` adds 
   Don't add analytics, remote logging or calls to outside services.
 - **Calm UI.** Follow the existing look: one thing in focus, plain words, no status dots, Apple's spacing and type.
   Labels say what happens in the user's terms, not internal ones.
-- **Tests.** `npm test` must pass. Add a test with any change to parsing (`src/scraper.js`), setup, remote access or
-  sign-in checks. If nvoids changes its pages, update the parser *and* add a made-up fixture for the new layout.
+- **Tests.** `npm test` must pass. Add a test with any change to parsing (`src/scraper.js`) or setup. If nvoids
+  changes its pages, update the parser *and* add a made-up fixture for the new layout.
 
 ## Pull requests
 
@@ -32,5 +32,5 @@ Small and focused, with a sentence on why. Screenshots for anything visual, in l
 
 ## Security
 
-Found a way past remote access, or to make Runner send something it shouldn't? Please don't open a public issue;
-email the address on the maintainer's GitHub profile instead.
+Found a way to make Runner send something it shouldn't? Please don't open a public issue; email the address on
+the maintainer's GitHub profile instead.

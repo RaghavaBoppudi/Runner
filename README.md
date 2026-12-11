@@ -8,19 +8,19 @@ yourself instead. Sending is paced like a person and re-checked against your rul
 Runner runs on your own Mac. Your resumes, your email login and everything it finds stay there: there is no Runner
 server, account or tracking. See [Privacy](#privacy).
 
-<p align="center"><img src="docs/screenshots/start-dark.png" width="49%" alt="Runner's Start screen in Dark"> <img src="docs/screenshots/start-light.png" width="49%" alt="Runner's Start screen in Light"></p>
-
 ## Install
 
-On a Mac with [Homebrew](https://brew.sh), in Terminal:
+Needs Node 22.13 or newer. In Terminal:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/RaghavaBoppudi/Runner/main/install.sh | bash
+git clone https://github.com/RaghavaBoppudi/Runner.git
+cd Runner
+npm install
+npm start
 ```
 
-It installs Git and Node if needed, downloads Runner to `~/Runner`, starts it in the background (and at every login)
-and opens the setup page. Run it again any time to repair or update. By hand instead: `git clone`, `npm install`,
-`npm start`, then open http://127.0.0.1:7892/setup.
+Then open http://127.0.0.1:7892/setup. Leave the Terminal window open; `npm start` is how Runner runs — Ctrl-C
+stops it, run it again to start it back up.
 
 ## How it works
 
@@ -47,7 +47,7 @@ every 60s ─► nvoids listing ─► new job ids only ─► open each posting
 
 ## Setup (one time)
 
-The setup page (http://127.0.0.1:7892/setup, opened by the installer) asks for:
+The setup page (http://127.0.0.1:7892/setup, shown the first time you run `npm start`) asks for:
 
 1. **You**: name and contact details for your signature.
 2. **Email**: your provider (Gmail, iCloud, Fastmail, Yahoo, Zoho, or any SMTP server), your address and an **app
@@ -59,9 +59,6 @@ The setup page (http://127.0.0.1:7892/setup, opened by the installer) asks for:
 4. **Your email**: what recruiters receive. Placeholders: `{title}`, `{greeting}`, `{a_title}`, `{client_part}`,
    `{experience_line}`, `{background_line}`, `{closing}`, `{signature_block}`. Any email mentioning "nvoids", a job ID
    or the job's location is blocked. Edit it later in `templates/email.txt`.
-5. **Remote access** (optional): Runner at an address on your own domain, like `runner.yourdomain.com`, from your
-   phone or anywhere, locked to your email. Give it a Cloudflare API token and it sets up the tunnel, the sign-in and
-   the DNS record; then run `tools/runner-service.sh install`.
 
 Runner starts in **Dry run**: everything runs except sending. Send yourself a test from Settings, then switch Dry run
 off. Every other setting is in `.env` (see `env.example`). Setup only answers on this Mac, never remotely; to see it
@@ -69,23 +66,35 @@ again without changing anything, open `/setup/preview`.
 
 ## Dashboard
 
-Three tabs, full width, so the screen is used for content:
+The home page is four tiles — **Queue**, **Sent**, **Boards** and **Recruiters** — each a plain link in, with a
+count on it where one is useful (Queue: how many are waiting on you; Sent: how many went out today). Open one and a
+second row of tabs appears under the header so you can switch between those four without coming back to the tiles.
+The header itself is just the brand (back to the tiles), a search button in the middle, and **Refresh** and
+**Settings** in the corner — the same two icons on every page. A floating button, bottom right, opens **New draft
+from a JD** from wherever you are.
 
-| Tab | What's there |
+| Page | What's there |
 |---|---|
-| **Queue** | The drafts on the left (**New** in the last 10 min, **Needs attention**: held or failed, **Ready**, then **Queued** in sending order), the open email in the middle, its job description and match details on the right. It opens on the top draft; **Approve** or **Skip** moves straight to the next one, which is already loaded. A queued email can still be edited (it keeps its place) or pulled back. Keys: `j`/`k` move, `a` approve, `s` skip, `r` re-match, `x` select, `/` filter. |
+| **Queue** | The drafts on the left (**New** in the last 10 min, **Needs attention**: held or failed, **Ready**, then **Queued** in sending order), the open email in the middle, its job description and match details on the right. It opens on the top draft; **Approve** or **Skip** moves straight to the next one, which is already loaded. A queued email can still be edited (it keeps its place) or pulled back. |
 | **Sent** | Everything sent, skipped, failed or expired on the left, searchable by anything in it; the one you pick on the right, exactly as it went out, with the attached resume to open or download. |
-| **Settings** | Sending and watcher switches, Gmail, dry run, daily cap, test email, CC list, rescue, today's numbers, your data (resumes, Log, Postings, `Sent_History.md`, CSV exports), recruiters and their statuses, resume locks and the blocked list. |
+| **Boards** | Fixed searches on the job boards you'd otherwise check by hand; open one in Firefox. |
+| **Recruiters** | Everyone you've emailed or told where you live, their status and phone number if you have one; pick one to see their locks, every email you've sent them, and your status with them. |
+| **Settings** | Sending and watcher switches, Gmail, dry run, daily cap, test email, CC list, rescue, today's numbers, your data (resumes, Log, Postings, `Sent_History.md`, CSV exports), resume locks and the blocked list. |
 
-**New draft from a JD:** paste a job description anywhere outside a text field (or press `n`, or **New**). The
-screen shows the JD beside what Runner read from it (recruiter, role, location) and any duplicate before anything
-is saved; fix a field if needed and press **⌘↩**. A duplicate never blocks: you can create it anyway, send it now,
-resend the same resume, or replace the earlier one.
+**New draft from a JD:** paste a job description anywhere outside a text field, or use the floating button bottom
+right. The screen shows the JD beside what Runner read from it (recruiter, role, location) and any duplicate before
+anything is saved; fix a field if needed and press **⌘↩**. A duplicate never blocks: you can create it anyway, send
+it now, resend the same resume, or replace the earlier one.
 
-**⌘K** opens the command bar: go to any page, pause or resume sending and the watcher, scan, rescue, re-match,
+**⌘K** opens the command bar: go to any page, pause or resume sending and the watcher, refresh, rescue, re-match,
 send a test, export, switch theme, or search everything (emails, names, phone numbers, companies, job numbers).
 
-The top bar shows what needs you (Gmail not connected, a failed check, failed sends, dry run), whether the watcher and
+**Refresh** (header, every page) checks nvoids and Dice for new postings, then re-reads your resume folder and
+re-matches everything in Ready and every Apply-on-Dice / low-fit posting against it — one button for both. The same
+re-match also happens on its own, quietly, whenever the background watchers find something new, so you don't have to
+remember to click it.
+
+The header shows what needs you (Gmail not connected, a failed check, failed sends, dry run), whether the watcher and
 sending are on, the countdown to the next send and today's count.
 
 Look: Apple's system font and neutrals with one blue accent (`public/runner.css`); dark by default, Settings →
@@ -94,25 +103,6 @@ in `public/app.js` (shared: actions, ⌘K, paste screen), `queue.js`, `sent.js` 
 confirmations and drop-down menus are drawn by `public/dialogs.js` and `public/menus.js`.
 
 The CC list can also be set in `.env` as `CC_EMAILS`. Once you save a list in Settings, that saved list takes precedence over `.env`; clear the field and save to remove all CC recipients.
-
-## Running in the background and remote access
-
-Runner runs as a background service on the Mac: it starts at login, restarts if it crashes, and restarts itself a few
-seconds after any file in `src/`, `public/`, `templates/` or `.env` changes, so edits are live without a commit.
-
-```sh
-tools/runner-service.sh install     # once; again after moving the folder or changing Node
-tools/runner-service.sh restart     # by hand, rarely needed
-tools/runner-service.sh status | logs | uninstall
-```
-
-**Start / Stop** in the top bar runs or pauses the nvoids watcher and sending together. A restart the same day keeps
-it as you left it; a new day always begins stopped, so nothing is read or sent until you press Start.
-
-`https://runner.<your domain>` reaches it through Cloudflare Tunnel, behind Cloudflare Access. Runner also checks
-Access's signed token on every request itself (`src/access.js`): anything that came through Cloudflare without a valid
-token for this app, from an email in `ALLOWED_EMAILS`, is refused, pages and API alike. Gmail's app password stays in
-`.env` on this Mac and never reaches a browser. The site works only while the Mac is awake.
 
 ## Vendor rules
 
@@ -154,14 +144,15 @@ Postings (Settings → Data); older low-fit postings can be re-scored there with
 The Review list keeps priority postings separate from standard ones; each group is sorted by the best
 match across your resumes, with the selected resume shown alongside it.
 
-**Which resume is attached** is set in **`resume-lanes.json`** (edits apply without a restart). It's yours and gitignored; until you make one, Runner uses the neutral `resume-lanes.example.json` (copy it to start). Among the
-resumes within `margin` (8) points of the best score, one whose *lane* matches the job title wins; otherwise
-your `default` folder (1) is kept; otherwise the top scorer, with near-ties going to the local AI model's
-similarity. Each draft shows *why* its resume was picked.
+**Which resume is attached** is always whichever scores highest, with near-ties (within `tie_gap` in
+**`resume-lanes.json`**) going to the local AI model's similarity instead. That file also tunes the scoring itself —
+job families, stack clusters, a family-mismatch penalty, seniority fit — without a restart. It's yours and
+gitignored; until you make one, Runner uses the neutral `resume-lanes.example.json` (copy it to start). A vendor
+**lock** (Settings → Resume locks) overrides the pick for one recruiter, same as always.
 
 ## Drafts mode
 
-With Drafts mode on (Settings, the Start screen, or `DELIVERY_MODE=drafts`), an approved email is built exactly as it
+With Drafts mode on (Settings, or `DELIVERY_MODE=drafts`), an approved email is built exactly as it
 would be sent and saved to your mailbox's Drafts folder instead, over IMAP with the same app password. Open your
 mail app, read it, and press Send yourself. Drafts count like sends for the daily cap and the repeat-email rules, and
 show as "In your Drafts" in Sent.
@@ -174,16 +165,10 @@ restarts. If you've changed Runner's code yourself, it leaves updating to you (`
 If nvoids changes its pages and Runner can't read them, a red line under the top bar says so (instead of Runner
 going quiet), and clears once it reads normally again.
 
-## On your phone
-
-Open your Runner address in Safari and choose Share → **Add to Home Screen**: it opens like an app. Settings →
-**Notify me about new jobs** shows a notification when new drafts are ready, while Runner is open (on iPhone, from the
-Home Screen app).
-
 ## Development
 
 ```sh
-npm test        # parsing, setup, remote access and sign-in checks; no network, no real data
+npm test        # parsing, setup and matching checks; no network, no real data
 ```
 
 Tests run on every push (GitHub Actions, macOS and Linux). See [CONTRIBUTING.md](CONTRIBUTING.md).
@@ -202,9 +187,8 @@ reused until a resume file changes). The resume cache stays on your computer. CS
   except the emails you approve, which go to the recruiter through your own mail provider.
 - Matching uses a small AI model that runs on your Mac; job descriptions and resumes aren't sent to any AI service.
 - Runner fetches public job pages from nvoids.com and, for updates, talks to GitHub. Nothing else.
-- Remote access is optional. When on, Cloudflare carries the traffic and checks the sign-in; Runner checks Cloudflare's
-  signed token on every request as well.
-- `.env`, `templates/email.txt`, `resume-lanes.json`, `.tunnel-token` and `data/` are gitignored: they're yours.
+- Runner only listens on 127.0.0.1: it's reachable from this Mac, not the network or the internet.
+- `.env`, `templates/email.txt`, `resume-lanes.json` and `data/` are gitignored: they're yours.
 
 ## Safety
 

@@ -1,7 +1,5 @@
 {
-  "_help": "How Runner picks a resume (edits apply without a restart). Every resume gets a damage score anchored to weighted JD skill coverage. Stack evidence can adjust the score by at most 10% downward; family resistance can penalize a mismatched lane; senior/lead evidence and curated-folder factors are bounded. The final score is capped at JD keyword coverage, so no bonus can hide missing skills. Named resume files use their curated filename for family inference; configured numbered-folder families remain authoritative. Near-ties use local semantic similarity. Resume IDs are filenames without .docx for files directly in RESUMES_DIR, or folder numbers for legacy numbered subfolders. IDs in ignore are never used. Copy this file to resume-lanes.json (gitignored) to tune it for your own resumes; without one, this example is used.",
-  "default": "",
-  "margin": 8,
+  "_help": "How Runner picks a resume (edits apply without a restart). Every resume gets a damage score anchored to weighted JD skill coverage. Stack evidence can adjust the score by at most 10% downward; family resistance can penalize a mismatched lane; senior/lead evidence and curated-folder factors are bounded. The final score is capped at JD keyword coverage, so no bonus can hide missing skills. Named resume files use their curated filename for family inference; configured numbered-folder families remain authoritative. Near-ties (within tie_gap) use local semantic similarity; the top scorer otherwise always wins. Resume IDs are filenames without .docx for files directly in RESUMES_DIR, or folder numbers for legacy numbered subfolders. IDs in ignore are never used. Copy this file to resume-lanes.json (gitignored) to tune it for your own resumes; without one, this example is used.",
   "tie_gap": 3,
   "custom": [],
   "seniority": 1.0,
@@ -266,7 +264,5 @@
       "jBPM",
       "c#"
     ]
-  },
-  "_lanes_help": "Title words per resume ID. For a .docx directly in RESUMES_DIR, the ID is its filename without .docx; for legacy numbered subfolders, use the number. 1 hit in the job title = d 110, 2+ hits = d 115. Example: \"AI_ML_Engineer\": [\"ml engineer\", \"mlops\"].",
-  "lanes": {}
+  }
 }

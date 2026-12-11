@@ -8,7 +8,7 @@
 // after a held or failed email, and none before the first send after idle.
 import { existsSync } from 'node:fs';
 import { config, dailyCap } from './config.js';
-import { db, now, logEvent, audit, getState, setState, setJobStatus, getApp, getJob, updateApp, isDryRun, today, deliveryMode } from './db.js';
+import { db, now, logEvent, audit, getState, setState, setJobStatus, getApp, getJob, updateApp, isDryRun, deliveryMode } from './db.js';
 import { resolveForSend, sentTodayCount, dailyCapSentTodayCount } from './rules.js';
 import { buildDraft, deliver, appendHistory, assertNoJobDetails, snapshotResume } from './email.js';
 
@@ -22,24 +22,7 @@ export function isPriority(job) {
 const sendingPaused = () => getState('send_paused', '0') === '1';
 export function setSendingPaused(on) {
   setState('send_paused', on ? '1' : '0');
-  if (!on) setState('runner_started_day', today());
   logEvent('info', on ? 'sending_paused' : 'sending_resumed', null, on ? 'Sending paused by you' : 'Sending resumed');
-}
-
-// Start / Stop in the top bar: the nvoids watcher and sending together. Started today = still running after a restart
-// (an update, a crash); a new day always begins stopped, so nothing is read or sent until you press Start.
-export const runnerRunning = () => getState('watcher_paused', '0') !== '1' && !sendingPaused();
-export function setRunner(on) {
-  setState('watcher_paused', on ? '0' : '1');
-  setState('send_paused', on ? '0' : '1');
-  if (on) setState('runner_started_day', today());
-  logEvent('info', on ? 'runner_started' : 'runner_stopped', null, on ? 'Runner started' : 'Runner stopped');
-}
-export function stopIfNewDay() {
-  const anyOn = getState('watcher_paused', '0') !== '1' || !sendingPaused();
-  if (!anyOn || getState('runner_started_day', '') === today()) return;
-  setState('watcher_paused', '1'); setState('send_paused', '1');
-  logEvent('info', 'runner_stopped', null, 'New day: Runner starts stopped. Press Start when you\'re ready.');
 }
 
 // Approved emails that didn't go out on the day you approved them (daily cap, bot off) are old postings by

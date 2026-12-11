@@ -2,11 +2,10 @@
 //
 // Library: every Word file directly in RESUMES_DIR is one resume, named by its file name.
 // Matching is fully local (no API):
-//   score = weighted keyword coverage (matcher.js: the share of the JD's skill weight the resume has)
-//   near-ties (within resume-lanes.json `tie_gap`) → the job title's lane, then the on-device embedding
-//   model (all-MiniLM-L6-v2) as a second opinion on meaning
-//   your default folder is kept unless another beats it by `margin` points or the title clearly fits
-//   another folder's lane.
+//   score = weighted keyword coverage (matcher.js: the share of the JD's skill weight the resume has),
+//   adjusted for stack coverage and family fit (resume-lanes.json)
+//   near-ties (within resume-lanes.json `tie_gap`) → the on-device embedding model (all-MiniLM-L6-v2)
+//   as a second opinion on meaning. The top-scoring resume always wins.
 import { readdirSync, statSync, existsSync, readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs';
 import { basename, extname, join, resolve as resolvePath } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -236,14 +235,14 @@ const CORE_SKILLS = ['Java', 'Spring Boot', 'Microservices', 'REST APIs', 'SQL']
 
 // ── Match ─────────────────────────────────────────────────────────────────────
 
-// resume-lanes.json: your default folder, the margin to beat it, and title words per folder. Re-read
-// whenever it changes, so edits apply without a restart. It's your own (gitignored); without one, the neutral
+// resume-lanes.json: family/cluster/resistance tuning for the match score, and the near-tie gap. Re-read whenever it
+// changes, so edits apply without a restart. It's your own (gitignored); without one, the neutral
 // resume-lanes.example.json that ships with Runner is used.
 let lanesCache = { mtimeMs: -1, value: null };
 export const lanesPath = () => { const own = join(ROOT, 'resume-lanes.json'); return existsSync(own) ? own : join(ROOT, 'resume-lanes.example.json'); };
 function lanes() {
   const path = lanesPath();
-  const fallback = { default: '', margin: 8, tie_gap: 3, lanes: {} };
+  const fallback = { tie_gap: 3 };
   try {
     const { mtimeMs } = statSync(path);
     if (mtimeMs !== lanesCache.mtimeMs || path !== lanesCache.path) lanesCache = { mtimeMs, path, value: { ...fallback, ...JSON.parse(readFileSync(path, 'utf8')) } };
@@ -251,12 +250,7 @@ function lanes() {
   } catch { return fallback; }
 }
 
-// How many of a folder's lane phrases appear in the job title (whole words).
-const words = (s) => ` ${String(s ?? '').toLowerCase().replace(/[^a-z0-9+#]+/g, ' ').trim()} `;   // "AI/ML Engineer/AZ" → " ai ml engineer az "
-function laneHits(folder, title, cfg) {
-  const t = words(title);
-  return (cfg.lanes[folder] ?? []).filter(p => t.includes(words(p))).length;
-}
+const words = (s) => ` ${String(s ?? '').toLowerCase().replace(/[^a-z0-9+#]+/g, ' ').trim()} `;   // "AI/ML Engineer/AZ" → " ai ml engineer az " 
 
 // Returns every resume, the chosen one first, each with its score, the skills behind it and why it was chosen.
 export async function rankResumes(jdText, title = '') {
@@ -286,12 +280,11 @@ export async function rankResumes(jdText, title = '') {
     }
     const m = matchOne(weights, resumeTerms, groups);
     const sem = semanticScore(jdVecs, r.vecs);
-    const lane = laneHits(r.folder, title, cfg);
-    const f = damage({ base: m.score, folder: r.folder, lane, jobFams, jdClusters, resumeTerms: r.terms, resumeText: r.text, title, cfg });
+    const f = damage({ base: m.score, folder: r.folder, jobFams, jdClusters, resumeTerms: r.terms, resumeText: r.text, title, cfg });
     return {
       folder: r.folder, name: r.name, path: r.path,
       score: Math.min(100, Math.round(f.final)), final: f.final, keyword: Math.round(m.score),
-      semantic: sem === null ? null : Math.round(sem * 100), depth: m.depth, lane, formula: f.parts,
+      semantic: sem === null ? null : Math.round(sem * 100), depth: m.depth, formula: f.parts,
       matched: shown(m.matched), missing: shown(m.missing),
       related: m.related.map(([k, via]) => `${display(k)} (via ${display(via)})`),
       background: backgroundFor(jdText, r.text),
@@ -300,19 +293,11 @@ export async function rankResumes(jdText, title = '') {
     };
   }).sort((a, b) => b.final - a.final || b.depth - a.depth || a.folder.localeCompare(b.folder, undefined, { numeric: true, sensitivity: 'base' }));
 
-  // Pick: your default folder unless another beats it by `margin` on the final score; otherwise the top
-  // scorer, with near-ties (within `tie_gap`) going to the higher AI similarity.
+  // Pick: the top scorer, with near-ties (within `tie_gap`) going to the higher AI similarity.
   const top = scored[0];
-  const def = scored.find(r => r.folder === String(cfg.default));
-  let chosen;
-  if (def && top.final - def.final < cfg.margin) {
-    chosen = def;
-    chosen.why = def === top ? 'your default, and the best fit' : `your default; folder ${top.folder} led by only ${Math.round(top.final - def.final)} pts (needs ${cfg.margin})`;
-  } else {
-    const close = scored.filter(r => top.final - r.final <= cfg.tie_gap);
-    chosen = close.sort((a, b) => (b.semantic ?? 0) - (a.semantic ?? 0) || b.final - a.final)[0];
-    chosen.why = close.length > 1 ? `near-tie with ${close.length - 1} other resume(s); decided by AI similarity` : 'best fit';
-  }
+  const close = scored.filter(r => top.final - r.final <= cfg.tie_gap);
+  const chosen = close.sort((a, b) => (b.semantic ?? 0) - (a.semantic ?? 0) || b.final - a.final)[0];
+  chosen.why = close.length > 1 ? `near-tie with ${close.length - 1} other resume(s); decided by AI similarity` : 'best fit';
   if (jobFam) chosen.why += ` · ${jobFam.toUpperCase()} job`;
 
   const ranked = [chosen, ...scored.filter(r => r !== chosen)];
@@ -372,7 +357,7 @@ function clustersIn(weights, cfg) {
   return out;
 }
 
-function damage({ base, folder, lane, jobFams, jdClusters, resumeTerms, resumeText, title, cfg }) {
+function damage({ base, folder, jobFams, jdClusters, resumeTerms, resumeText, title, cfg }) {
   const covered = jdClusters.filter(c => c.keys.length && c.keys.filter(k => resumeTerms.has(k)).length / c.keys.length >= 0.5);
   const jdClusterSkills = jdClusters.flatMap(c => c.keys);
   const uniqueClusterSkills = [...new Set(jdClusterSkills)];
@@ -401,20 +386,3 @@ function damage({ base, folder, lane, jobFams, jdClusters, resumeTerms, resumeTe
 
 // The job family for a title, using resume-lanes.json (for neutral fallbacks elsewhere).
 export const familyForTitle = (title) => jobFamilies(title, lanes())[0] ?? '';
-
-// Settings → Which resume for which jobs: the title words for each resume (its lane), and saving them. Saving writes
-// your own resume-lanes.json (starting from the example the first time); everything else in it is kept as it is.
-export const laneFor = (id) => lanes().lanes?.[id] ?? [];
-export function saveLane(id, raw) {
-  const key = String(id ?? '').trim();
-  if (!key || !listResumeFiles().some(r => r.folder === key)) throw new Error('No resume by that name');
-  const phrases = [...new Set(String(raw ?? '').split(/[,\n]/).map(p => p.trim().toLowerCase()).filter(Boolean))].slice(0, 40);
-  if (phrases.some(p => p.length > 60)) throw new Error('Keep each phrase short, like “ml engineer”');
-  const own = join(ROOT, 'resume-lanes.json');
-  const cfg = JSON.parse(readFileSync(lanesPath(), 'utf8'));
-  cfg.lanes = { ...(cfg.lanes ?? {}) };
-  if (phrases.length) cfg.lanes[key] = phrases; else delete cfg.lanes[key];
-  writeFileSync(own, `${JSON.stringify(cfg, null, 2)}\n`);
-  logEvent('info', 'lanes_saved', null, `Title words for ${key}: ${phrases.join(', ') || '(none)'}`);
-  return { phrases };
-}

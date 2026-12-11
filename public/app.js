@@ -43,36 +43,26 @@ function describeSource(label, r) {
   const drafted = r.drafted || 0, found = r.new ?? 0;
   return found || drafted ? `${label}: ${found} new · ${drafted} drafted` : `${label}: nothing new`;
 }
-async function refreshListings(b) {
-  const msg = document.getElementById('scan-msg');
-  const say = (t, bad) => { if (msg) { msg.textContent = t; msg.title = t; msg.classList.toggle('bad', !!bad); } else if (bad && t) rvAlert(t); };
+// Refresh: checks nvoids and Dice for new postings, then (one button for both) re-reads the resume folder,
+// re-matches every draft in Ready against it, and re-scores every Apply on Dice / Low resume fit posting the
+// same way. Edited drafts keep their text and resume. The Queue's progress then runs in the top bar (with
+// Stop), as for any re-match; the Dice side is quick enough to just report when it's done.
+async function refreshAll(b) {
+  const msgs = document.querySelectorAll('.scan-msg');
+  const say = (t, bad) => { if (msgs.length) msgs.forEach(m => { m.textContent = t; m.title = t; m.classList.toggle('bad', !!bad); }); else if (bad && t) rvAlert(t); };
   b.disabled = true; b.classList.add('busy'); setLabel(b, 'Refreshing…');
   let j; try { j = await post('/api/poll'); } catch (e) { j = { ok: false, error: e.message }; }
   b.classList.remove('busy'); setLabel(b, 'Refresh'); b.disabled = false;
   if (!j.ok || j.error) { say(j.error || 'Refresh failed', true); return; }
+
+  const r = j.resumes || {};
+  if (r.total || r.dice?.changed) { location.reload(); return; }   // Queue re-matching in the background, or a Dice posting's pick/status moved
 
   const parts = [describeSource('nvoids', j.nvoids), describeSource('Dice', j.dice)].filter(Boolean);
   const bad = Boolean(j.nvoids?.error || j.dice?.error);
   say(parts.join(' · ') || 'No new postings', bad);
   if ((j.nvoids?.drafted || j.dice?.drafted) && typeof pullFresh === 'function') pullFresh();
   refreshBadge();
-  setTimeout(() => say(''), 6000);
-}
-// Sync resumes: re-read the resume folder, re-match every draft against it, and re-score every Apply on Dice /
-// Low resume fit posting the same way. Edited drafts keep their text and resume. The Queue's progress then runs
-// in the top bar (with Stop), as for any re-match; the Dice side is quick enough to just report when it's done.
-async function syncResumes(b) {
-  const msg = document.getElementById('scan-msg');
-  const say = (t, bad) => { if (msg) { msg.textContent = t; msg.title = t; msg.classList.toggle('bad', !!bad); } else if (t) rvAlert(t); };
-  b.disabled = true; setLabel(b, 'Syncing…');
-  let j; try { j = await post('/api/sync-resumes'); } catch (e) { j = { ok: false, error: e.message }; }
-  setLabel(b, 'Sync Resumes'); b.disabled = false;
-  if (!j.ok) { say(j.error || 'Sync failed', true); return; }
-  if (!j.resumes) { say('No resumes found in the resume folder', true); return; }
-  const dice = j.dice || { rescored: 0, changed: 0 };
-  if (j.total || dice.changed) { location.reload(); return; }   // Queue re-matching in the background, or a Dice posting's pick/status moved
-  say(dice.rescored ? `${j.resumes} resumes · nothing in Ready to re-match · ${dice.rescored} Dice posting(s) re-scored, no change`
-                    : `${j.resumes} resumes · nothing in Ready to re-match`);
   setTimeout(() => say(''), 6000);
 }
 // The bar no longer carries a live count (a number ticking up while you work is exactly what made the old
@@ -149,11 +139,11 @@ if (document.querySelector('[data-countdown]')) { setInterval(tick, 1000); tick(
 // data-do='["cardAction", "/api/skip/5", 5, "@el", "Skipped"]'. "@el" is the control itself, "@event" the event.
 // Only the page functions listed here can be called, and nothing in the page is ever run as code, so the server can
 // forbid inline script entirely.
-const ACTIONS = new Set(['flip', 'stopRematch', 'stopQueued', 'refreshListings', 'syncResumes', 'testSend', 'applyAnyway', 'simple', 'copyText', 'openBoard', 'openDice',
+const ACTIONS = new Set(['flip', 'stopRematch', 'stopQueued', 'refreshAll', 'testSend', 'applyAnyway', 'simple', 'copyText', 'openBoard', 'openDice',
   // Queue (queue.js)
   'toggleSelect', 'selectAllShown', 'bulk', 'saveTold', 'addToldLine', 'cardAction', 'holdAction', 'approveCard', 'addCc',
   // Settings and a recruiter's page (settings.js)
-  'addLock', 'blrm', 'bladd', 'verify', 'saveLane', 'rtold', 'rsave', 'rlock', 'blockAddr']);
+  'addLock', 'blrm', 'bladd', 'verify', 'rtold', 'rsave', 'rlock', 'blockAddr']);
 function runAction(el, e, attr) {
   let call; try { call = JSON.parse(el.getAttribute(attr)); } catch { return; }
   const [name, ...args] = Array.isArray(call) ? call : [];
@@ -175,7 +165,7 @@ document.addEventListener('change', (e) => {
 async function stopQueued(id, btn) {
   if (btn) btn.disabled = true;
   let j; try { j = await post(`/api/stop/${id}`); } catch (e) { j = { ok: false, error: e.message }; }
-  if (j.ok) { location.href = `/?open=${id}`; return; }
+  if (j.ok) { location.href = `/queue?open=${id}`; return; }
   rvAlert(j.error || 'Could not stop it');
   if (btn) btn.disabled = false;
 }
@@ -187,9 +177,7 @@ async function copyText(b, text) {
 // A page that is still working on something (Settings while Gmail is read) reloads itself after a pause.
 for (const el of document.querySelectorAll('[data-reload-in]')) setTimeout(() => location.reload(), Number(el.dataset.reloadIn) || 4000);
 
-// Single-key shortcuts (a, s, n, j, k…) can be turned off in Settings; ⌘K, ⌘↩, ⌘Z, Esc and the arrow keys always work.
-const rvKeys = () => { try { return localStorage.getItem('rv-keys') !== 'off'; } catch { return true; } };
-
+// ⌘K, ⌘↩, ⌘Z, Esc and the arrow keys always work.
 const typingIn = (el) => el instanceof Element && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) && el.type !== 'checkbox';
 
 // ── Paste anywhere ──────────────────────────────────────────────────────────
@@ -280,11 +268,10 @@ const Paste = (() => {
     if (!j.ok) { say(j.error || 'Failed', true); return; }
     // Remember the draft you were on, so finishing this one takes you back there instead of to its neighbour.
     const back = document.querySelector('#list .item.active:not(.gone)')?.dataset.id;
-    location.href = `/?open=${j.app_id}${back ? `&back=${back}` : ''}`;
+    location.href = `/queue?open=${j.app_id}${back ? `&back=${back}` : ''}`;
   }
 
   document.addEventListener('paste', (e) => {
-    if (document.body.dataset.page === 'start') return;   // stopped: no dashboard to paste into
     if (typingIn(e.target) || document.querySelector('dialog[open]')) return;
     const text = e.clipboardData?.getData('text/plain') ?? '';
     if (text.trim().length < 80) return;   // a word or a link, not a job description
@@ -302,16 +289,14 @@ const Palette = (() => {
   const flag = (k) => document.body.dataset[k] === '1';
   const go = (href) => () => { location.href = href; };
   const commands = () => [
-    ['New email from a job description', 'n', () => { dlg.close(); Paste.open(); }],   // straight from one sheet to the other
-    ['Queue', 'g q', go('/')], ['Sent', 'g s', go('/sent')], ['Settings', 'g ,', go('/settings')],
+    ['New email from a job description', '', () => { dlg.close(); Paste.open(); }],   // straight from one sheet to the other
+    ['Queue', 'g q', go('/queue')], ['Sent', 'g s', go('/sent')], ['Recruiters', '', go('/recruiters')], ['Settings', 'g ,', go('/settings')],
     ['Log', '', go('/logs')], ['Postings read from nvoids', '', go('/scraped')], ['Sent_History.md', '', go('/history')],
-    ['Refresh listings', '', () => { rvClose(dlg); refreshListings(document.querySelector('[data-scan]') || document.createElement('button')); }],
-    [flag('sendPaused') && flag('watcherPaused') ? 'Start Runner' : 'Stop Runner', '', () => simple('/api/runner', { on: flag('sendPaused') && flag('watcherPaused') })],
+    ['Refresh listings and resumes', '', () => { rvClose(dlg); refreshAll(document.querySelector('[data-refresh]') || document.createElement('button')); }],
     [flag('sendPaused') ? 'Resume sending' : 'Pause sending', '', () => simple('/api/pause-sending', { on: !flag('sendPaused') })],
     [flag('dryRun') ? 'Turn dry run off (really send)' : 'Turn dry run on (send nothing)', '', () => simple('/api/dry-run', { on: !flag('dryRun') })],
     [flag('watcherPaused') ? 'Resume the nvoids watcher' : 'Pause the nvoids watcher', '', () => simple('/api/pause-watcher', { on: !flag('watcherPaused') })],
     ['Send a test email to yourself…', '', () => { rvClose(dlg); testSend(document.createElement('button')); }],
-    ['Sync resumes (re-read them and re-match everything in Ready)', '', () => { rvClose(dlg); syncResumes(document.querySelector('[data-sync]') || document.createElement('button')); }],
     ['Switch Light / Dark', '', () => { rvClose(dlg); window.rvFlipTheme?.(); }],
     ['Boards', 'g b', go('/boards')],
     ['Export sent emails (CSV)', '', go('/export/applications.csv')], ['Export postings (CSV)', '', go('/export/jobs.csv')], ['Export log (CSV)', '', go('/export/events.csv')],
@@ -363,9 +348,7 @@ const Palette = (() => {
 })();
 
 document.addEventListener('keydown', (e) => {
-  if (document.body.dataset.page === 'start') return;
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); Palette.open(); return; }
-  if (e.key === 'n' && rvKeys() && !e.metaKey && !e.ctrlKey && !e.altKey && !typingIn(e.target) && !document.querySelector('dialog[open]')) { e.preventDefault(); Paste.open(); }
 });
 document.addEventListener('click', (e) => {
   const t = e.target instanceof Element ? e.target.closest('[data-palette], [data-paste]') : null;
@@ -379,10 +362,10 @@ document.addEventListener('click', (e) => {
 // asks again right away, since it's something you haven't been told about yet.
 (() => {
   const note = document.body.dataset.update;
-  if (!note || document.body.dataset.page === 'start') return;
+  if (!note) return;
   if (sessionStorage.getItem('rv-update-seen') === note) return;
   sessionStorage.setItem('rv-update-seen', note);
-  simple('/api/update', {}, null, `An update is ready: ${note}. Update now? It restarts by itself in a few seconds.`);
+  simple('/api/update', {}, null, `An update is ready: ${note}. Update now? Runner will stop — run npm start again afterward.`);
 })();
 
 // Boards tab: a plain click asks the server to open the search in Firefox; ⌘/Ctrl/Shift/middle-click keep the
@@ -565,24 +548,4 @@ document.addEventListener('click', (e) => {
     if (from.origin === location.origin && from.pathname + from.search === to.pathname + to.search && history.length > 1) { e.preventDefault(); history.back(); }
   } catch { /* no referrer: follow the link */ }
 });
-
-// New-job notifications (Settings → Notify me about new jobs): once a minute, while a Runner page is open but not in
-// front, new drafts since the last one shown get one notification. Clicking it opens the Queue.
-function rvNotifyOn() { try { return localStorage.getItem('rv-notify') === '1' && 'Notification' in window && Notification.permission === 'granted'; } catch { return false; } }
-async function rvNotifyBaseline() {
-  try { const r = await (await fetch('/api/fresh?after=0')).json(); localStorage.setItem('rv-notify-after', String(Math.max(0, ...(r.items || []).map(x => x.id)))); } catch { /* try next time */ }
-}
-setInterval(async () => {
-  if (!rvNotifyOn() || !document.hidden || document.body.dataset.page === 'start') return;
-  let after; try { after = Number(localStorage.getItem('rv-notify-after')); } catch { return; }
-  if (!after) return rvNotifyBaseline();
-  try {
-    const r = await (await fetch(`/api/fresh?after=${after}`)).json();
-    if (!r.ok || !r.items.length) return;
-    localStorage.setItem('rv-notify-after', String(Math.max(after, ...r.items.map(x => x.id))));
-    const first = r.items[r.items.length - 1];
-    const n = new Notification(r.items.length === 1 ? 'New job ready' : `${r.items.length} new jobs ready`, { body: first.title + (r.items.length > 1 ? ` and ${r.items.length - 1} more` : ''), tag: 'runner-new', icon: '/static/icon-192.png' });
-    n.onclick = () => { window.focus(); location.href = `/?open=${first.id}`; };
-  } catch { /* offline or restarting: next minute */ }
-}, 60_000);
 

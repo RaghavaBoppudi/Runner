@@ -46,11 +46,10 @@ export async function applyUpdate() {
   await git('pull', '--ff-only', '--quiet');
   const changed = await git('diff', '--name-only', before, 'HEAD');
   if (/^package(-lock)?\.json$/m.test(changed)) await run('npm', ['install', '--no-audit', '--no-fund'], { cwd: ROOT, timeout: 600_000 });
-  logEvent('info', 'updated', null, `Updated to the latest version (${s.behind} change${s.behind === 1 ? '' : 's'}). Restarting`);
+  logEvent('info', 'updated', null, `Updated to the latest version (${s.behind} change${s.behind === 1 ? '' : 's'}). Stopping so you can start it again`);
   setState('update_status', JSON.stringify({ state: 'current', checked_at: new Date().toISOString() }));
-  // The background service starts Runner again; with npm start, it has to be started by hand.
+  // No background service restarts Runner for you: it stops, and you run npm start again.
   setTimeout(() => process.kill(process.pid, 'SIGTERM'), 500);
-  return { restarting: process.env.RUNNER_SERVICE === '1' };
 }
 
 // A quiet check a minute after start, then every 6 hours.

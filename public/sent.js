@@ -1,6 +1,6 @@
 // Sent: every email lives in one card that stays folded until you open it. Click an email to open it in place,
 // exactly as it went out; click it again (or Esc) to fold it. Typing in the search box opens the card and refreshes
-// the list in place (the query stays in the address, so a reload or Back keeps it). j/k move, / searches.
+// the list in place (the query stays in the address, so a reload or Back keeps it). Arrow keys move.
 'use strict';
 (() => {
   const box = document.getElementById('st-q'), list = document.getElementById('st'), count = document.getElementById('st-count');
@@ -8,8 +8,8 @@
   let timer = 0, ctl = null, current = null, detail = null;
   const url = (q, id) => `/sent?${new URLSearchParams({ ...(q ? { q } : {}), ...(id ? { open: id } : {}) })}`.replace(/\?$/, '');
 
-  // animate: fold the open email away (clicking it again, Esc). Moving to another email (j/k, another row) swaps
-  // at once, so the list never shifts while you're reading down it.
+  // animate: fold the open email away (clicking it again, Esc). Moving to another email (arrow keys, another row)
+  // swaps at once, so the list never shifts while you're reading down it.
   function close(animate) {
     const d = detail;
     current?.classList.remove('active');
@@ -43,11 +43,9 @@
     if (document.querySelector('dialog[open]')) return;
     if (e.key === 'Escape') { if (typingIn(e.target)) e.target.blur(); else if (current) close(true); return; }
     if (typingIn(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
-    if (e.key.length === 1 && !rvKeys()) return;   // single-key shortcuts are off (Settings); arrows still move
     const rows = [...list.querySelectorAll('.srow')], i = rows.indexOf(current);
-    if (e.key === 'j' || e.key === 'ArrowDown') { e.preventDefault(); open(rows[Math.min(rows.length - 1, i + 1)], 'nearest'); }
-    else if (e.key === 'k' || e.key === 'ArrowUp') { e.preventDefault(); open(rows[Math.max(0, i - 1)], 'nearest'); }
-    else if (e.key === '/') { e.preventDefault(); box.focus(); }
+    if (e.key === 'ArrowDown') { e.preventDefault(); open(rows[Math.min(rows.length - 1, i + 1)], 'nearest'); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); open(rows[Math.max(0, i - 1)], 'nearest'); }
   });
   box.addEventListener('input', () => {
     clearTimeout(timer);

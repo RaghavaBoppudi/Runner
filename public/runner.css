@@ -39,7 +39,6 @@
   --nav: 52px;
   --col: 980px;       /* every page's content, header included: one shared width, so nothing's edges move between tabs or against the header */
   --gutter: 22px;
-  --tabbar-h: 0px;
   --r: 18px;
   --ease: cubic-bezier(.32, .72, 0, 1);   /* plain fades only; anything that moves uses a spring below */
   /* Springs, written out as CSS linear() curves so every browser runs the same motion (no JS animation library,
@@ -179,6 +178,8 @@ button.icon { width: 36px; padding: 0; background: none; color: var(--ink-2); }
 @media (hover: hover) and (pointer: fine) { button.icon:hover:not(:disabled) { background: var(--fill); color: var(--ink); } }
 button.pill { padding: 0 14px 0 12px; }
 button.busy { cursor: progress; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.icon.busy svg { animation: spin .7s linear infinite; }
 /* A label with room for the other label it can switch to ("Scan" / "Scanning…"), so the button never resizes. */
 .bl { display: inline-grid; }
 .bl > span, .bl::after { grid-area: 1 / 1; }
@@ -256,22 +257,39 @@ textarea {
 }
 .brand { justify-self: start; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; color: var(--ink); font: 600 1rem/1 var(--font); }
 @media (hover: hover) and (pointer: fine) { .brand:hover { text-decoration: none; } }
-.tabs { position: relative; display: flex; gap: 2px; }
-.tabs a { display: inline-flex; align-items: center; min-height: 34px; padding: 0 15px; border-radius: 980px; color: color-mix(in srgb, var(--ink) 72%, transparent); font-size: 0.875rem; transition: color .15s; }
-@media (hover: hover) and (pointer: fine) { .tabs a:hover { color: var(--ink); text-decoration: none; } }
-.tabs a.on { color: var(--ink); background: var(--fill); }   /* same weight as the others: a bolder word is wider and would nudge the centred row */
 .nav-r { justify-self: end; display: flex; align-items: center; gap: 2px; margin-right: -8px; }   /* the icon glyphs, not their hit areas, sit on the grid edge */
 .pill-dry { margin-right: 8px; padding: 4px 11px; border-radius: 980px; background: var(--warn-soft); color: var(--warn); font-size: 0.75rem; font-weight: 500; }
 @media (hover: hover) and (pointer: fine) { .pill-dry:hover { text-decoration: none; } }
-.nav-r .run { position: relative; order: 9; margin: 0 8px 0 10px; height: 32px; width: 88px; padding: 0 4px; font-weight: 600; letter-spacing: .01em; }   /* last in the bar, fixed width: never moves */
-.nav-r .run::after { content: ""; position: absolute; inset: -6px -4px; }   /* 44px tall hit area around the 32px pill */
-.nav-r .run svg.i { width: 11px; height: 11px; fill: currentColor; stroke: none; }
-.nav-r .run.stop { background: color-mix(in srgb, var(--bad) 14%, var(--paper)); color: var(--bad); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--bad) 40%, transparent); }
-@media (hover: hover) and (pointer: fine) { .nav-r .run.stop:hover:not(:disabled) { background: color-mix(in srgb, var(--bad) 22%, var(--paper)); } }
 .banner { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px 18px; padding: 9px 22px; background: var(--bad-soft); font-size: 0.8125rem; color: var(--ink); }
 .banner a { color: var(--ink); font-weight: 500; }
 .banner a.bad { color: var(--bad); }
-.tabbar { display: none; }
+
+/* Home: the tile grid that replaced the top-nav tabs. */
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 20px; margin-top: 30px; }
+.tile { display: flex; flex-direction: column; gap: 14px; padding: 26px 24px; color: var(--ink); }
+.tile:hover { text-decoration: none; }
+.tile-ic { display: inline-flex; width: 34px; height: 34px; align-items: center; justify-content: center; border-radius: 10px; background: var(--fill); color: var(--ink-2); }
+.tile-ic svg.i { width: 18px; height: 18px; }
+.tile-lbl { font: 600 1.0625rem/1.2 var(--font); letter-spacing: -.01em; }
+.tile-n { font: 600 2rem/1.1 var(--font); letter-spacing: -.03em; font-variant-numeric: tabular-nums; color: var(--ink-2); }
+
+/* The second row of tabs under the header, on Queue / Sent / Boards / Recruiters only — switches between those
+   four without a trip back through the home tiles. Same look the top nav's tabs used to have. */
+.subtabs { position: relative; display: flex; gap: 2px; max-width: calc(var(--col) + 2 * var(--gutter)); margin: 0 auto; padding: 14px max(var(--gutter), env(safe-area-inset-right, 0px)) 0 max(var(--gutter), env(safe-area-inset-left, 0px)); }
+.subtabs a { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 15px; border-radius: 980px; color: color-mix(in srgb, var(--ink) 72%, transparent); font-size: 0.875rem; transition: color .15s; }
+.subtabs a svg.i { width: 15px; height: 15px; }
+@media (hover: hover) and (pointer: fine) { .subtabs a:hover { color: var(--ink); text-decoration: none; } }
+.subtabs a.on { color: var(--ink); background: var(--fill); }
+
+/* The floating button, bottom right, on every page: the manual "new email from a JD" toggle (was the pen icon
+   in the top bar). */
+.fab {
+  position: fixed; z-index: 21; right: max(20px, env(safe-area-inset-right, 0px)); bottom: max(20px, env(safe-area-inset-bottom, 0px));
+  display: flex; align-items: center; justify-content: center; width: 52px; height: 52px; border-radius: 50%;
+  background: var(--accent); color: var(--on-accent); box-shadow: var(--shadow);
+}
+.fab svg.i { width: 22px; height: 22px; }
+@media (hover: hover) and (pointer: fine) { .fab:hover { background: var(--accent-hover); } }
 
 /* Setup (src/setup.js): first run only. One column of grouped cards, labels above fields, one primary action at the end. */
 main.setup { display: block; max-width: 620px; margin: 0 auto; padding: calc(48px + env(safe-area-inset-top, 0px)) var(--gutter, 22px) calc(64px + env(safe-area-inset-bottom, 0px)); }
@@ -304,19 +322,12 @@ main.setup { display: block; max-width: 620px; margin: 0 auto; padding: calc(48p
 .sfoot .shint { margin: 0 auto 0 0; flex: 1 1 260px; }
 .sfoot .primary { min-width: 160px; }
 
-/* Start screen: shown instead of every page while Runner is stopped. Same top bar; the Start button is in Stop's place. */
-main.start { display: grid; place-items: center; min-height: 100dvh; padding: calc(var(--nav) + env(safe-area-inset-top, 0px)) var(--gutter, 22px) calc(var(--nav) + env(safe-area-inset-bottom, 0px)); }
-.start-in { display: flex; flex-direction: column; gap: 10px; width: min(100%, 400px); padding: 26px 24px 8px; }
-.start-in h1 { font: 600 1.375rem/1.2 var(--font); letter-spacing: -.016em; }
-.start-note { margin: 0 0 8px; color: var(--ink-2); font-size: 0.9375rem; line-height: 1.45; }
-.start-dry { display: flex; align-items: center; gap: 14px; min-height: 54px; padding: 10px 0; border-top: 1px solid var(--rule); cursor: pointer; }
 .row.lane .lbl input { margin: 6px 0 2px; width: 100%; }
-.start-dry .lbl { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.start-dry .sub { color: var(--ink-2); font-size: 0.8125rem; line-height: 1.35; }
 
-main { display: block; min-height: 100dvh; padding: calc(var(--nav) + env(safe-area-inset-top, 0px)) 0 var(--tabbar-h); }
+main { display: block; min-height: 100dvh; padding: calc(var(--nav) + env(safe-area-inset-top, 0px)) 0 0; }
 .page { max-width: calc(var(--col) + 2 * var(--gutter)); margin: 0 auto; padding: 44px var(--gutter) 96px; }
-.ptitle { font: 600 2.125rem/1.1765 var(--font); letter-spacing: -.028em; }   /* line-height 1.1765 (= 40/34) matches this font/weight's own ascent+descent (33px+7px, measured via canvas text metrics) at this size, so half-leading is ~0 instead of negative -- the line-box stops pushing every title's glyphs low inside it. It's a ratio, not a px value, so it carries this fix to the 1.75rem mobile size (.ptitle below) automatically. */
+.ptitle { font: 600 2.125rem/1.1765 var(--font); letter-spacing: -.028em; }
+.page > .ptitle { margin-bottom: 30px; }   /* line-height 1.1765 (= 40/34) matches this font/weight's own ascent+descent (33px+7px, measured via canvas text metrics) at this size, so half-leading is ~0 instead of negative -- the line-box stops pushing every title's glyphs low inside it. It's a ratio, not a px value, so it carries this fix to the 1.75rem mobile size (.ptitle below) automatically. */
 .lede { margin-top: 8px; color: var(--ink-2); font-size: 1.0625rem; line-height: 1.45; }
 .filterbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-bottom: 26px; }
 .filterbar .ptitle { margin-right: auto; transform: translateY(-.024em); }   /* with half-leading removed above, the title's optical center (cap-top to baseline -- the convention that ignores a descender's light visual weight) sits ~0.7-1.0px below box-center across every title this row is used for ('Log', 'Postings', 'Sent history', 'Search' -- measured individually via canvas text metrics, not eyeballed), instead of the ~4px, word-specific gap a full-ink measurement showed for a descender like the 'g' in 'Log'. -.024em (about 0.8px at this size) is the average of those, so it holds across every title here, not just one. */
@@ -341,7 +352,8 @@ details.closing > summary .chev { transform: none; }   /* the chevron turns back
 
 /* ── Queue: one email in focus ─────────────────────────────────────────── */
 .queue { min-height: 100%; display: flex; flex-direction: column; }
-.q-bar { display: flex; align-items: center; gap: 6px; width: 100%; max-width: calc(var(--col) + 2 * var(--gutter)); margin: 0 auto; padding: 22px var(--gutter) 0; }
+.q-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; width: 100%; max-width: calc(var(--col) + 2 * var(--gutter)); margin: 0 auto; padding: 44px var(--gutter) 0; }
+.q-bar .ptitle { margin-right: auto; transform: translateY(-.024em); }
 .q-pos { margin-right: 6px; color: var(--ink-2); font-size: 0.875rem; font-variant-numeric: tabular-nums; }
 .q-stage { flex: 1; width: 100%; max-width: calc(var(--col) + 2 * var(--gutter)); margin: 0 auto; padding: 0 var(--gutter); }
 .draft, .email { display: flex; flex-direction: column; gap: 14px; }
@@ -424,6 +436,8 @@ body:not(.drawer-open) .drawer { transition: transform .5s var(--spring), visibi
 .dr-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 16px calc(14px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--rule); }
 .scan-msg { font-size: 0.8125rem; color: var(--ink-2); }
 .scan-msg.bad { color: var(--bad); }
+.scan-msg.pill:empty { display: none; }
+.scan-msg.pill, .rm-pill { margin-right: 8px; }
 
 /* Notices on a draft: one pattern for every warning, as a soft tint. */
 .wk { border-radius: 14px; background: var(--card); box-shadow: var(--shadow); overflow: hidden; }
@@ -470,7 +484,7 @@ body:not(.drawer-open) .drawer { transition: transform .5s var(--spring), visibi
 /* Undo after a skip: a quiet pill just above the Skip / Approve row, where your eyes and pointer already are, for six
    seconds. It rises out of the row and sinks back into it. */
 .undo {
-  position: fixed; z-index: 50; left: 50%; top: auto; bottom: calc(var(--tabbar-h) + 92px + env(safe-area-inset-bottom, 0px)); translate: -50% 10px;
+  position: fixed; z-index: 50; left: 50%; top: auto; bottom: calc(92px + env(safe-area-inset-bottom, 0px)); translate: -50% 10px;
   display: flex; align-items: center; gap: 14px; max-width: min(560px, calc(100vw - 32px));
   padding: 6px 6px 6px 18px; border-radius: 980px; background: var(--glass-dense); color: var(--ink);
   -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); box-shadow: var(--glass-rim), var(--glass-lift);
@@ -486,7 +500,6 @@ body:not(.drawer-open) .drawer { transition: transform .5s var(--spring), visibi
 
 /* ── Sent ───────────────────────────────────────────────────────────────── */
 .sent { display: flex; flex-direction: column; gap: 22px; max-width: var(--col); margin: 0 auto; }
-.sent .ptitle { margin-bottom: 6px; }
 .stats { display: grid; grid-template-columns: 1fr 1fr; }
 .stat { padding: 24px 26px 22px; min-width: 0; }
 .stat + .stat { border-left: 1px solid var(--rule); }
@@ -533,9 +546,9 @@ div.srow a.t { color: var(--ink); }
 .resume-doc img { max-width: 100%; }
 
 /* ── Settings: grouped cards, one column ───────────────────────────────── */
-.settings { display: flex; flex-direction: column; gap: 22px; max-width: var(--col); margin: 28px auto 0; }
+.settings { display: flex; flex-direction: column; gap: 22px; max-width: var(--col); margin: 0 auto; }
 .settings > section { padding: 8px 24px 12px; border-radius: var(--r); background: var(--card); box-shadow: var(--shadow); }
-.ptitle.narrow { max-width: var(--col); margin: 0 auto; }
+.ptitle.narrow { max-width: var(--col); margin-left: auto; margin-right: auto; }
 .sec { display: flex; align-items: center; gap: 10px; margin: 14px 0 4px; font: 600 1.0625rem/1.3 var(--font); color: var(--ink); }
 .sec .aside { margin-left: auto; font-size: 0.8125rem; font-weight: 400; color: var(--ink-3); }
 summary.sec { cursor: pointer; }
@@ -609,7 +622,7 @@ summary.sec { cursor: pointer; }
 .board .row svg.i { width: 16px; height: 16px; color: var(--ink-3); }
 .board .foot { padding: 12px 0 0; }
 /* Apply on Dice (Boards): one row per job — title and details, the resume to attach, then Skip / Applied */
-.dice { padding: 22px 22px 12px; margin-top: 30px; }
+.dice { padding: 22px 22px 12px; }
 .dice header { display: flex; flex-direction: column; gap: 3px; margin-bottom: 6px; }
 .dice h2 { font: 600 1.3125rem/1.2 var(--font); letter-spacing: -.02em; }
 .dice .muted { padding: 10px 0 8px; }
@@ -663,7 +676,7 @@ dialog::backdrop { background: rgb(0 0 0 / .4); -webkit-backdrop-filter: blur(16
 
 /* ── Touch ──────────────────────────────────────────────────────────────── */
 button, .btn, a, summary, .item, .srow, label.switch, [role="button"] { touch-action: manipulation; }
-button, .btn, .tabs a, .tabbar a, .item, .srow, summary, .switch, kbd { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+button, .btn, .subtabs a, .tile, .item, .srow, summary, .switch, kbd { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 @media (pointer: coarse) {
   button, .btn, .popup select { height: 44px; }
   button.small, .btn.small { height: 44px; }
@@ -680,22 +693,12 @@ button, .btn, .tabs a, .tabbar a, .item, .srow, summary, .switch, kbd { -webkit-
 
 /* ── Phones ─────────────────────────────────────────────────────────────── */
 @media (width < 760px) {
-  :root { --nav: 48px; }
-  .nav-in { grid-template-columns: 1fr auto; }
-  .nav .tabs { display: none; }
-  :root { --tabbar-h: calc(53px + env(safe-area-inset-bottom, 0px)); --gutter: 16px; }
-  .tabbar {
-    position: fixed; z-index: 20; left: 0; right: 0; bottom: 0;
-    display: grid; grid-auto-flow: column; grid-auto-columns: 1fr;
-    border-top: 0; box-shadow: inset 0 .5px 0 var(--rule-2); background: var(--glass); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
-    padding: 0 env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
-  }
-  .tabbar a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 52px; color: var(--ink-3); font: 500 0.6875rem/1 var(--font); text-decoration: none; }
-  .tabbar a svg.i { width: 22px; height: 22px; }
-  .tabbar a.on { color: var(--accent-text); }
+  :root { --nav: 48px; --gutter: 16px; }
+  .fab { width: 48px; height: 48px; }
+  .fab svg.i { width: 20px; height: 20px; }
   .page { padding-top: 26px; padding-bottom: 60px; }
   .ptitle { font-size: 1.75rem; }
-  .q-bar { padding-top: 14px; }
+  .q-bar { padding-top: 26px; }
   .d-head { padding-top: 18px; }
   .d-head h1 { font-size: 1.5rem; }
   .f { grid-template-columns: 1fr; gap: 2px; padding: 10px 16px; }
@@ -734,7 +737,6 @@ button, .btn, .tabs a, .tabbar a, .item, .srow, summary, .switch, kbd { -webkit-
 }
 /* Reduced transparency: solid chrome, no blur. */
 @media (prefers-reduced-transparency: reduce) {
-  .tabbar { background: var(--paper); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: 0 1px 0 var(--rule); }
   .d-actions > button:not(.primary), .d-actions .msg:not(:empty) { background: var(--card); -webkit-backdrop-filter: none; backdrop-filter: none; }
   dialog::backdrop { -webkit-backdrop-filter: none; backdrop-filter: none; }
   .menu, .toast, .undo, .dlg, .palette { background: var(--card); -webkit-backdrop-filter: none; backdrop-filter: none; }
@@ -814,12 +816,12 @@ button, .btn, .tabs a, .tabbar a, .item, .srow, summary, .switch, kbd { -webkit-
 .rstatus { flex-wrap: wrap; gap: 8px; }
 .navbar + .email { margin-top: -18px; }
 
-/* ── Top-nav search: a real visible bar, not just an icon, opening the same ⌘K palette ── */
-.nav-r .navsearch { display: inline-flex; align-items: center; gap: 8px; width: 190px; height: 32px; padding: 0 12px; margin: 0 6px 0 2px; border-radius: 980px; background: var(--fill); color: var(--ink-3); font-size: 0.8125rem; justify-content: flex-start; }
-.nav-r .navsearch svg.i { flex: none; width: 15px; height: 15px; }
-.nav-r .navsearch .ns-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-@media (hover: hover) and (pointer: fine) { .nav-r .navsearch:hover { background: var(--fill-2); color: var(--ink); } }
+/* ── Top-nav search: a real visible bar, not just an icon, opening the same ⌘K palette; centred in the header ── */
+.navsearch { justify-self: center; display: inline-flex; align-items: center; gap: 8px; width: 240px; height: 32px; padding: 0 12px; border-radius: 980px; background: var(--fill); color: var(--ink-3); font-size: 0.8125rem; justify-content: flex-start; }
+.navsearch svg.i { flex: none; width: 15px; height: 15px; }
+.navsearch .ns-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (hover: hover) and (pointer: fine) { .navsearch:hover { background: var(--fill-2); color: var(--ink); } }
 @media (width < 900px) {
-  .nav-r .navsearch { width: 36px; padding: 0; justify-content: center; margin: 0; }
-  .nav-r .navsearch .ns-label { display: none; }
+  .navsearch { width: 36px; padding: 0; justify-content: center; }
+  .navsearch .ns-label { display: none; }
 }

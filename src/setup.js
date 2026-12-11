@@ -5,8 +5,8 @@
 // imports them only after setup has written it.
 //
 // Security: this page handles a password. It listens on 127.0.0.1 only, answers only to a localhost Host header,
-// refuses anything that came through Cloudflare (the tunnel), and every POST needs the X-Runner header and a
-// same-origin Origin, as the dashboard does (src/server.js). Nothing it receives is logged.
+// and every POST needs the X-Runner header and a same-origin Origin, as the dashboard does (src/server.js).
+// Nothing it receives is logged.
 import express from 'express';
 import nodemailer from 'nodemailer';
 import { existsSync, readFileSync, writeFileSync, readdirSync, statSync, chmodSync } from 'node:fs';
@@ -14,14 +14,12 @@ import { dirname, join, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { parseEnv } from 'node:util';
-import { setupRemote, TOKEN_PERMISSIONS } from './remote-setup.js';
 import { PROVIDERS, mailServers } from './mailproviders.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const ENV_PATH = join(ROOT, '.env');
 const EXAMPLE_ENV = join(ROOT, 'env.example');
 const TEMPLATE = join(ROOT, 'templates', 'email.txt');
-const TUNNEL_TOKEN = join(ROOT, '.tunnel-token');
 const EXAMPLE_TEMPLATE = join(ROOT, 'templates', 'email.example.txt');
 
 const readEnv = (path) => { try { return parseEnv(readFileSync(path, 'utf8')); } catch { return {}; } };
@@ -131,15 +129,6 @@ function page(env, template, { base = '/setup', preview = false } = {}) {
    <p class="shint">What recruiters receive. The first line is the subject, then <code>---</code>, then the body. Words in braces are filled in for each job: <code>{greeting}</code>, <code>{a_title}</code>, <code>{experience_line}</code>, <code>{signature_block}</code>…</p>
    <textarea id="template" name="template" rows="14" spellcheck="true">${esc(template)}</textarea>
   </section>
-  <section class="card sc">
-   <h2>Remote access <span class="sopt">Optional</span></h2>
-   <p class="shint">Open Runner from your phone or anywhere, at an address on your own domain, locked to your email. Needs a domain on Cloudflare (free plan) and an API token from <a href="https://dash.cloudflare.com/profile/api-tokens" target="_blank" rel="noopener noreferrer">dash.cloudflare.com/profile/api-tokens</a> with these permissions. It’s used once and not saved.</p>
-   <ul class="sperm">${TOKEN_PERMISSIONS.map(t => `<li>${esc(t)}</li>`).join('')}</ul>
-   ${field('REMOTE_HOST', 'Address', `<input id="REMOTE_HOST" type="text" placeholder="runner.yourdomain.com" autocapitalize="off" spellcheck="false">`)}
-   ${field('REMOTE_EMAIL', 'Who may sign in', `<input id="REMOTE_EMAIL" type="email" placeholder="Your email address unless you change it">`, 'They get a one-time code by email. No one else can open it.')}
-   ${field('CF_TOKEN', 'Cloudflare API token', `<input id="CF_TOKEN" type="password" autocomplete="off" spellcheck="false">`)}
-   <div class="sact"><button type="button" class="small" id="setup-remote"${preview ? ' disabled title="Preview: creates nothing"' : ''}>Set Up Remote Access</button><span id="remote-msg" class="smsg" role="status">${preview ? 'Preview: this button creates real Cloudflare settings, so it’s off here.' : ''}</span></div>
-  </section>
   <div class="sfoot">
    <p class="shint">Runner starts in <b>Dry run</b>: it does everything except send, until you turn Dry run off.</p>
    <span id="save-msg" class="smsg bad" role="alert"></span>
@@ -204,15 +193,6 @@ function pageScript() {
     const j = await post(`${base}/check-resumes`, { dir: $('RESUMES_DIR').value }).catch(() => ({ ok: false, error: 'Runner is not answering' }));
     say($('resume-msg'), j.ok ? (j.files.length ? `${j.files.length} found: ${j.files.join(', ')}` : 'No .docx or .pdf files in that folder') : j.error, !j.ok || !j.files.length); e.target.disabled = false;
   });
-  $('setup-remote').addEventListener('click', async (e) => {
-    e.target.disabled = true; say($('remote-msg'), 'Setting up on Cloudflare…');
-    const j = await post(`${base}/remote`, { hostname: $('REMOTE_HOST').value, email: $('REMOTE_EMAIL').value || $('MAIL_USER').value, token: $('CF_TOKEN').value })
-      .catch(() => ({ ok: false, error: 'Runner is not answering' }));
-    $('CF_TOKEN').value = '';
-    say($('remote-msg'), j.ok ? `Done: https://${j.host}, signed in by ${j.email}. It goes live when you save and then run tools/runner-service.sh install (after brew install cloudflared).` : j.error, !j.ok);
-    e.target.disabled = false;
-  });
-
   $('setup').addEventListener('submit', async (e) => {
     e.preventDefault();
     const bad = Object.keys(rules).map($).filter(el => { shown.add(el.id); return !validate(el); });
@@ -221,14 +201,14 @@ function pageScript() {
     $('save').disabled = true; say($('save-msg'), '');
     const j = await post(`${base}/save`, form).catch(() => ({ ok: false, error: 'Runner is not answering' }));
     if (!j.ok) { say($('save-msg'), j.error, true); $('save').disabled = false; return; }
-    if (preview) { say($('save-msg'), 'Everything checks out. A new user would now land on the Start screen. (Preview: nothing saved.)'); $('save').disabled = false; return; }
+    if (preview) { say($('save-msg'), 'Everything checks out. A new user would now land on the dashboard. (Preview: nothing saved.)'); $('save').disabled = false; return; }
     $('save').textContent = 'Starting…';
     // Setup closes and Runner opens on the same address: wait for the dashboard, then go to it.
     for (let i = 0; i < 120; i++) {
       await new Promise(r => setTimeout(r, 500));
       try { const r = await fetch('/', { cache: 'no-store' }); if (r.ok && !(await r.text()).includes('data-page="setup"')) { location.href = '/'; return; } } catch { /* restarting */ }
     }
-    say($('save-msg'), 'Saved, but Runner did not start. Check the Terminal (or tools/runner-service.sh logs).', true);
+    say($('save-msg'), 'Saved, but Runner did not start. Check the Terminal it’s running in for an error.', true);
   });
 }
 
@@ -272,15 +252,13 @@ function check(b = {}) {
 }
 
 // The same page inside a running Runner, for seeing what a new user gets: /setup/preview. Blank fields, the generic
-// template, working Test Login and Check Folder, and a Save that only checks. Mounted by src/server.js behind its guard
-// (so remotely it's behind Cloudflare Access like everything else).
+// template, working Test Login and Check Folder, and a Save that only checks. Mounted by src/server.js behind its guard.
 export function mountSetupPreview(app) {
   const base = '/setup/preview';
   app.get(`${base}/page.js`, (_req, res) => res.type('text/javascript').send(`(${pageScript})();`));
   app.get(base, (_req, res) => res.set('Cache-Control', 'no-store').send(page({ SENDER_YEARS: '10+' }, readFileSync(EXAMPLE_TEMPLATE, 'utf8'), { base, preview: true })));
   app.post(`${base}/test-gmail`, testGmail);
   app.post(`${base}/check-resumes`, checkResumes);
-  app.post(`${base}/remote`, (_req, res) => res.json({ ok: false, error: 'Preview: nothing is created on Cloudflare.' }));
   app.post(`${base}/save`, (req, res) => { const v = check(req.body); res.json(v.error ? { ok: false, error: v.error } : { ok: true, preview: true }); });
 }
 
@@ -296,8 +274,7 @@ export function runSetup() {
     const app = express();
     app.disable('x-powered-by');
     app.use((req, res, next) => {
-      const cf = ['cf-ray', 'cf-connecting-ip', 'cf-access-jwt-assertion'].some(h => req.headers[h] !== undefined);
-      if (cf || !local.has(String(req.headers.host ?? '').toLowerCase())) return res.status(403).type('text/plain').send('Setup only works on this Mac');
+      if (!local.has(String(req.headers.host ?? '').toLowerCase())) return res.status(403).type('text/plain').send('Setup only works on this Mac');
       if (req.method === 'POST') {
         const origin = String(req.headers.origin ?? '').toLowerCase().replace(/^https?:\/\//, '');
         if (req.headers['x-runner'] !== '1' || (origin && !local.has(origin))) return res.status(403).json({ ok: false, error: 'Refused' });
@@ -313,14 +290,6 @@ export function runSetup() {
 
     app.post('/setup/test-gmail', testGmail);
     app.post('/setup/check-resumes', checkResumes);
-    // Remote access: done on Cloudflare right away (so the page can say whether it worked), written on save.
-    let remote = null;
-    app.post('/setup/remote', async (req, res) => {
-      try {
-        remote = await setupRemote({ token: req.body?.token, hostname: req.body?.hostname, email: req.body?.email, port });
-        res.json({ ok: true, host: remote.host, email: remote.email });
-      } catch (e) { res.json({ ok: false, error: e.message }); }
-    });
 
     let server;
     app.post('/setup/save', (req, res) => {
@@ -328,13 +297,11 @@ export function runSetup() {
       if (v.error) return res.json({ ok: false, error: v.error });
       const { values, tpl } = v;
       if (!existsSync(ENV_PATH)) values.DRY_RUN = 'true';
-      if (remote) Object.assign(values, { PUBLIC_HOST: remote.host, CF_ACCESS_TEAM: remote.team, CF_ACCESS_AUD: remote.aud, ALLOWED_EMAILS: remote.email });   // first setup: nothing really goes out until you say so
       try {
         const base = existsSync(ENV_PATH) ? readFileSync(ENV_PATH, 'utf8') : readFileSync(EXAMPLE_ENV, 'utf8');
         writeFileSync(ENV_PATH, setEnvLines(base, values), { mode: 0o600 });
         chmodSync(ENV_PATH, 0o600);
         writeFileSync(TEMPLATE, tpl.replace(/\n*$/, '\n'));
-        if (remote) { writeFileSync(TUNNEL_TOKEN, remote.tunnelToken, { mode: 0o600 }); chmodSync(TUNNEL_TOKEN, 0o600); }
       } catch (e) { return res.json({ ok: false, error: `Could not save: ${e.message}` }); }
 
       // Runner's modules read the new .env when they load (src/config.js), right after this; variables already set in

@@ -77,12 +77,6 @@ export const config = {
 
   port: num(process.env.PORT, 7892),
 
-  // Remote access through Cloudflare Tunnel + Access (src/access.js). Empty PUBLIC_HOST = this Mac only.
-  publicHost:    (process.env.PUBLIC_HOST ?? '').trim().toLowerCase(),
-  cfAccessTeam:  (process.env.CF_ACCESS_TEAM ?? '').trim().toLowerCase(),
-  cfAccessAud:   (process.env.CF_ACCESS_AUD ?? '').trim().toLowerCase(),
-  allowedEmails: (process.env.ALLOWED_EMAILS ?? '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean),
-
   dataDir: process.env.DATA_DIR || join(ROOT, 'data'),
   baseUrl: 'https://nvoids.com',
   userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Runner/0.2 (single user, 1 req/min)',
