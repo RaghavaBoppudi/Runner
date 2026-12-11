@@ -1,0 +1,109 @@
+/* Element defaults. No classes here: anything with a class belongs to layout or a component. */
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html {
+  background: var(--color-page);
+  color: var(--color-text);
+  font: 400 var(--text-base) / var(--leading-normal) var(--font-sans);
+  -webkit-text-size-adjust: 100%;
+  -webkit-font-smoothing: antialiased;
+  /* No grey flash over a tapped control: every control shows its own pressed state instead. */
+  -webkit-tap-highlight-color: transparent;
+  scroll-padding-top: calc(var(--header-height) + var(--space-3));
+  scrollbar-color: var(--color-border-strong) transparent;
+  /* Reserve the scrollbar's room on every page, short or long, so the layout never jumps sideways between them. */
+  scrollbar-gutter: stable;
+}
+
+/* An open dialog or drawer holds the page still behind it. */
+html:has(dialog[open], .drawer.is-open) { overflow: hidden; }
+
+body { margin: 0; min-height: 100dvh; }
+
+h1, h2, h3, h4, p, ul, ol, figure, blockquote, pre { margin: 0; }
+h1, h2, h3, h4 { font-weight: 600; line-height: var(--leading-tight); text-wrap: balance; }
+ul[role="list"], ol[role="list"] { padding: 0; list-style: none; }
+img, svg, video { max-width: 100%; }
+b, strong { font-weight: 600; }
+pre { font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
+code, kbd { font-family: var(--font-mono); font-size: 0.9em; }
+hr { height: 1px; margin: var(--space-4) 0; border: 0; background: var(--color-border); }
+[hidden] { display: none !important; }   /* the one !important: "hidden" must beat any display a component sets */
+
+a { color: var(--color-accent-text); text-decoration: none; }
+@media (hover: hover) { a:hover { text-decoration: underline; text-underline-offset: 0.15em; } }
+
+/* A ring for keyboard focus only: browsers match :focus-visible on Tab, not on a click or tap. */
+:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+
+::selection { background: color-mix(in srgb, var(--color-accent) 30%, transparent); }
+
+/* Icons from src/web/icons.js: outline glyphs drawn in the current text colour. */
+svg.i {
+  display: block;
+  flex: none;
+  width: var(--icon-size);
+  height: var(--icon-size);
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ── Form controls ───────────────────────────────────────────────────────── */
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+
+:where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]), select, textarea) {
+  min-width: 0;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  transition: border-color var(--duration-fast), background-color var(--duration-fast);
+}
+:where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]), select) {
+  height: var(--control-height);
+  padding: 0 var(--space-3);
+}
+textarea {
+  display: block;
+  width: 100%;
+  min-height: 12rem;
+  padding: var(--space-3) var(--space-4);
+  line-height: var(--leading-relaxed);
+  resize: vertical;
+  field-sizing: content;
+}
+/* Text fields take focus on a click as well as on Tab, so they mark it with their own border, never a ring. */
+:where(input, select, textarea):focus { outline: none; border-color: var(--color-accent); }
+:where(input, textarea)::placeholder { color: var(--color-text-tertiary); opacity: 1; }
+:where(input, select, textarea):disabled { color: var(--color-text-secondary); }
+:where(input, textarea)[aria-invalid="true"] { border-color: var(--color-bad); }
+input[type="checkbox"], input[type="radio"] { width: 1rem; height: 1rem; margin: 0; accent-color: var(--color-accent); }
+input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; }
+
+summary { list-style: none; cursor: pointer; }
+summary::-webkit-details-marker { display: none; }
+
+/* Touch: no double-tap zoom delay on controls; 16px text in fields so iOS doesn't zoom in on focus. */
+:where(a, button, summary, label, [role="option"]) { touch-action: manipulation; }
+@media (pointer: coarse) {
+  :root { --control-height: 2.75rem; --control-height-sm: 2.75rem; }
+  :where(input, select, textarea) { font-size: 1rem; }
+}
+
+/* ── Motion preferences ──────────────────────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Light ↔ Dark: the whole page cross-fades once (public/js/ui/theme.js); element transitions are paused meanwhile. */
+.is-theme-changing *, .is-theme-changing *::before, .is-theme-changing *::after { transition: none !important; }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: var(--duration-medium); }

@@ -1,0 +1,58 @@
+/* The activity heatmap: one square per day, one column per week, at the left edge of the page column.
+ * The squares are a fixed size, like GitHub's; the grid grows rightward as history piles up, and once it is wider
+ * than the column it scrolls sideways (opening on the newest week). */
+
+.activity {
+  --day: 0.6875rem;   /* 11px squares */
+  --day-gap: 3px;
+  font-size: var(--text-2xs); letter-spacing: var(--tracking-small);
+}
+
+.activity__scroller { overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; }
+
+.activity__graph {
+  display: grid;
+  grid-template-areas: ". months" "weekdays weeks";
+  grid-template-columns: auto auto;
+  justify-content: start;
+  gap: var(--space-1) var(--space-1);
+  width: max-content;
+  padding-bottom: var(--space-1);   /* room for a horizontal scrollbar without clipping focus rings */
+}
+
+.activity__months { grid-area: months; display: flex; gap: var(--day-gap); color: var(--color-text-tertiary); white-space: nowrap; }
+.activity__months span { flex: 0 0 var(--day); overflow: visible; }   /* "Dec" may spill over the empty columns after it */
+
+.activity__weekdays { grid-area: weekdays; display: grid; grid-template-rows: repeat(7, var(--day)); gap: var(--day-gap); color: var(--color-text-tertiary); line-height: var(--day); text-align: right; }
+
+.activity__weeks { grid-area: weeks; display: flex; gap: var(--day-gap); }
+.activity__week { display: grid; grid-template-rows: repeat(7, var(--day)); gap: var(--day-gap); }
+
+.activity__day, .activity__swatch {
+  display: block;
+  width: var(--day);
+  height: var(--day);
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: var(--color-fill-strong);
+}
+.activity__day { cursor: pointer; transition: opacity var(--duration-fast), scale var(--duration-fast) var(--ease-standard); }
+.activity__day:focus-visible { outline-width: 2px; outline-offset: 1px; }
+.activity [data-level="1"] { background: color-mix(in srgb, var(--color-accent) 30%, var(--color-page)); }
+.activity [data-level="2"] { background: color-mix(in srgb, var(--color-accent) 55%, var(--color-page)); }
+.activity [data-level="3"] { background: color-mix(in srgb, var(--color-accent) 78%, var(--color-page)); }
+.activity [data-level="4"] { background: var(--color-accent); }
+/* Hover and pick grow the square a little instead of drawing a ring round it. */
+@media (hover: hover) { .activity__day:hover { scale: 1.3; } }
+.activity__day:active { scale: 1.15; }
+
+/* A picked day stays at full strength, a little larger; every other day steps back. */
+.activity.has-pick .activity__day { opacity: 0.35; }
+.activity .activity__day[aria-pressed="true"] { opacity: 1; scale: 1.3; }
+
+.activity__footer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-5); margin-top: var(--space-2); font-size: var(--text-xs); letter-spacing: var(--tracking-small); }
+.activity__detail { color: var(--color-text-secondary); font-size: var(--text-sm); }
+.activity__detail:empty { display: none; }
+.activity__legend { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--color-text-tertiary); }
+.activity__swatch { --day: 0.625rem; }

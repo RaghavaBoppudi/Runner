@@ -1,0 +1,16 @@
+/* Home: a tile per section. */
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(13.75rem, 1fr)); gap: var(--space-5); margin: 0; padding: 0; list-style: none; }
+.tile { display: flex; flex-direction: column; gap: var(--space-4); height: 100%; padding: var(--space-6); color: var(--color-text); transition: background-color var(--duration-fast), scale var(--duration-fast) var(--ease-standard); }
+.tile:hover { text-decoration: none; }
+@media (hover: hover) { .tile:hover { background-color: var(--color-surface-hover); } }
+.tile:active { scale: 0.98; background-color: var(--color-surface-hover); }
+.tile__icon { display: grid; place-items: center; width: 2.125rem; height: 2.125rem; border-radius: var(--radius-md); background: var(--color-fill); color: var(--color-text-secondary); }
+.tile__label { font-size: var(--text-lg); font-weight: 600; }
+.tile__metric { color: var(--color-text-secondary); font-size: 2rem; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -0.03em; line-height: 1.1; }
+
+/* On a phone the four tiles sit two by two, like a home screen, rather than one long column. */
+@media (width < 47.5rem) {
+  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
+  .tile { gap: var(--space-3); padding: var(--space-4); }
+  .tile__metric { font-size: 1.625rem; }
+}

@@ -1,0 +1,170 @@
+/* The frame around every page: header, main column, section tabs, the attention banner, the floating button. */
+
+.container {
+  width: 100%;
+  max-width: calc(var(--content-width) + 2 * var(--gutter));
+  margin-inline: auto;
+  padding-inline: max(var(--gutter), env(safe-area-inset-left)) max(var(--gutter), env(safe-area-inset-right));
+}
+
+.skip-link {
+  position: absolute;
+  z-index: calc(var(--z-header) + 1);
+  top: var(--space-2);
+  left: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-surface);
+  translate: 0 calc(-100% - var(--space-4));
+}
+.skip-link:focus-visible { translate: none; }
+
+/* ── Header: solid, sticky, one hairline under it ────────────────────────── */
+.app-header {
+  position: sticky;
+  z-index: var(--z-header);
+  top: 0;
+  padding-top: env(safe-area-inset-top);
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-page);
+}
+.app-header__inner {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: var(--space-4);
+  height: var(--header-height);
+}
+.brand { justify-self: start; color: var(--color-text); font-size: var(--text-lg); font-weight: 600; }
+.brand:hover { text-decoration: none; }
+
+.header-search {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 15rem;
+  height: var(--control-height-sm);
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--color-fill);
+  color: var(--color-text-tertiary);
+  font-size: var(--text-sm);
+}
+.header-search svg.i { width: 0.9375rem; height: 0.9375rem; }
+@media (hover: hover) { .header-search:hover { background: var(--color-fill-strong); color: var(--color-text); } }
+.header-search:active { background: var(--color-fill-strong); }
+
+.app-header__actions { justify-self: end; display: flex; align-items: center; gap: var(--space-1); margin-right: calc(-1 * var(--space-2)); }
+
+@media (width < 56rem) {
+  .header-search { width: var(--control-height); padding: 0; justify-content: center; }
+  .header-search span { display: none; }
+}
+
+/* ── Main column ─────────────────────────────────────────────────────────── */
+.app-main { padding-block: var(--space-6) calc(var(--space-10) + env(safe-area-inset-bottom)); }
+.page { margin-top: var(--space-6); }
+
+.page-title { font-size: var(--text-3xl); letter-spacing: var(--tracking-tight); }
+.page > .page-title, .page > .stack > .page-title { margin-bottom: var(--space-6); }
+.lede { margin-top: var(--space-2); color: var(--color-text-secondary); font-size: var(--text-lg); }
+
+/* Section tabs under the heatmap on Drafts, Sent, Boards and Recruiters. */
+.section-tabs { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-top: var(--space-6); }
+.section-tabs a {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 2.125rem;
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-pill);
+  color: var(--color-text-secondary);
+  font-size: var(--text-md);
+}
+.section-tabs svg.i { width: 0.9375rem; height: 0.9375rem; }
+@media (hover: hover) { .section-tabs a:hover { color: var(--color-text); text-decoration: none; } }
+.section-tabs a:active { background: var(--color-fill); }
+.section-tabs a[aria-current="page"] { background: var(--color-fill); color: var(--color-text); }
+
+/* Only what needs attention, each item a link to where it is fixed. */
+.banner {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-5);
+  margin-top: var(--space-5);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--color-bad-soft);
+  font-size: var(--text-sm);
+}
+.banner a { color: var(--color-text); font-weight: 500; }
+.banner a.text-bad { color: var(--color-bad); }
+
+/* Back, top-left above the page title. */
+.back-nav { margin-bottom: var(--space-2); margin-left: calc(-1 * var(--space-2)); }
+.back-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding-right: var(--space-3);
+  color: var(--color-accent-text);
+  font-size: var(--text-lg);
+}
+.back-link svg.i { width: 1.5rem; height: 1.5rem; stroke-width: 2.2; }
+.back-link span { max-width: 14rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (hover: hover) { .back-link:hover { text-decoration: none; opacity: 0.7; } }
+
+/* The floating button: a new email from a job description, on every page. */
+.fab {
+  position: fixed;
+  z-index: var(--z-fab);
+  right: max(var(--space-5), env(safe-area-inset-right));
+  bottom: max(var(--space-5), env(safe-area-inset-bottom));
+  display: grid;
+  place-items: center;
+  width: 3.25rem;
+  height: 3.25rem;
+  border: 0;
+  border-radius: 50%;
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  box-shadow: var(--shadow-overlay);
+}
+.fab svg.i { width: 1.375rem; height: 1.375rem; }
+@media (hover: hover) { .fab:hover { background: var(--color-accent-hover); } }
+.fab { transition: background-color var(--duration-fast), scale var(--duration-fast) var(--ease-standard); }
+.fab:active { scale: 0.92; }
+
+/* Generic arrangements. */
+.stack { display: flex; flex-direction: column; gap: var(--space-5); }
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+.toolbar > .page-title { margin-right: auto; }
+.page > .toolbar:first-child { margin-bottom: var(--space-6); }
+/* A page title with its toolbar and a line of context under it. */
+.page-head { margin-bottom: var(--space-6); }
+.page-head__summary { margin-top: var(--space-1); color: var(--color-text-secondary); font-size: var(--text-sm); }
+.inline-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+
+.empty-state {
+  display: grid;
+  place-content: center;
+  gap: var(--space-2);
+  min-height: 50vh;
+  padding: var(--space-8) var(--space-5);
+  color: var(--color-text-secondary);
+  font-size: var(--text-lg);
+  text-align: center;
+}
+.empty-state h1, .empty-state h2 { color: var(--color-text); font-size: 1.625rem; letter-spacing: var(--tracking-tight); }
+.empty-state--small { min-height: 0; padding: var(--space-6) var(--space-4); font-size: var(--text-base); }
+
+@media (width < 47.5rem) {
+  .app-main { padding-top: var(--space-4); }
+  /* The four tabs stay on one line and scroll sideways if they must, rather than wrapping. */
+  .section-tabs { flex-wrap: nowrap; gap: 0; margin-inline: calc(-1 * var(--gutter)); padding-inline: var(--gutter); overflow-x: auto; scrollbar-width: none; }
+  .section-tabs a { flex: none; padding-inline: var(--space-3); }
+  .page-title { font-size: 1.75rem; }
+  .fab { width: 3rem; height: 3rem; }
+}

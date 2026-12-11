@@ -1,18 +1,21 @@
 // Runner itself: dashboard + watchers (nvoids every POLL_SECONDS, Dice every DICE_POLL_MINUTES, with jitter) + paced mailer.
 // Started by src/index.js once setup is done.
-import { config, emailConfigured } from './config.js';
-import { db, logEvent, now, isDryRun } from './db.js';
-import { pollOnce, backfillPhones, rereadOldJds } from './pipeline.js';
-import { listResumeFiles } from './resumes.js';
-import { startServer } from './server.js';
-import { startMailer } from './mailer.js';
-import { startToldScanner } from './told.js';
-import { startUpdateChecks } from './updates.js';
-import { startDiceWatcher } from './dice.js';
-import { refreshDrafts, clearStaleRematch, purgeOffTargetDrafts, rematchAll } from './actions.js';
-import { collapseOpenReposts } from './rules.js';
+import { config, emailConfigured, validateConfig } from './core/config.js';
+import { db, logEvent, now, isDryRun } from './core/db.js';
+import { pollOnce, backfillPhones, rereadOldJds } from './sources/pipeline.js';
+import { listResumeFiles } from './matching/resumes.js';
+import { startServer } from './web/server.js';
+import { startMailer } from './mail/mailer.js';
+import { startRecruiterAudit } from './mail/recruiter-audit.js';
+import { startToldScanner } from './mail/told.js';
+import { startUpdateChecks } from './core/updates.js';
+import { startDiceWatcher } from './sources/dice.js';
+import { refreshDrafts, clearStaleRematch, purgeOffTargetDrafts, rematchAll } from './drafts/actions.js';
+import { collapseOpenReposts } from './drafts/rules.js';
 
 const once = process.argv.includes('--once');
+
+validateConfig();
 
 // A crash mid-send leaves a row in 'sending'; we can't know if Gmail accepted it.
 const stuck = db.prepare(`UPDATE applications SET status = 'failed', error = 'Interrupted while sending — check your Gmail Sent folder before retrying', updated_at = ? WHERE status = 'sending'`).run(now());
@@ -39,6 +42,7 @@ backfillPhones().catch(e => logEvent('error', 'phones', null, `Could not read ph
 rereadOldJds({ shouldStop: () => stopping, refresh: refreshDrafts }).catch(e => logEvent('error', 'jd_reread', null, `Could not re-read old postings: ${e.message}`));
 const stopMailer = startMailer();
 const stopToldScanner = startToldScanner();
+const stopRecruiterAudit = startRecruiterAudit();
 const stopDice = startDiceWatcher();
 startUpdateChecks();
 
@@ -57,7 +61,7 @@ loop();
 const stop = async () => {
   if (stopping) return;
   stopping = true;
-  clearTimeout(timer); stopToldScanner(); stopDice();
+  clearTimeout(timer); stopToldScanner(); stopRecruiterAudit(); stopDice();
   await stopMailer();
   logEvent('info', 'shutdown', null, 'Stopped'); db.close(); process.exit(0);
 };

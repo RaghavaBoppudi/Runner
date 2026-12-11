@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { load } from './helpers.js';
 
 const fixture = (name) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');
-const { parseDiceSearch, parseDiceJob, htmlToText, diceSearchUrl, isDiceJobUrl } = await load('dice.js');
+const { parseDiceSearch, parseDiceJob, htmlToText, diceSearchUrl, isDiceJobUrl } = await load('sources/dice.js');
 
 test('search: reads the results list only, never Similar Jobs', () => {
   const { jobs, total, readable } = parseDiceSearch(fixture('dice-search.html'));

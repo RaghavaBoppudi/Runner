@@ -1,0 +1,60 @@
+/* Drafts: one email in focus, the full list in a drawer. */
+
+.queue__position { margin-right: var(--space-2); color: var(--color-text-secondary); font-size: var(--text-md); font-variant-numeric: tabular-nums; }
+.queue__stage { margin-top: var(--space-2); }
+
+.draft { display: flex; flex-direction: column; gap: var(--space-3); }
+
+/* Skip, Re-match, the status line and Approve, after the message and the posting: you reach them having read it. */
+.draft__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-5); padding-block: var(--space-4) env(safe-area-inset-bottom); }
+.draft__message { min-width: 0; color: var(--color-bad); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.draft__message.is-neutral { color: var(--color-text-secondary); }
+
+/* ── The list in the drawer ──────────────────────────────────────────────── */
+.draft-list { flex: 1; min-height: 0; padding: 0 var(--space-2) var(--space-4); overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; }
+.draft-list__group {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  display: flex;
+  gap: var(--space-2);
+  padding: var(--space-4) var(--space-3) var(--space-2);
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+.draft-list__count { color: var(--color-text-tertiary); font-weight: 400; }
+.draft-list__more { padding: var(--space-2) var(--space-3); color: var(--color-text-secondary); font-size: var(--text-sm); }
+
+.draft-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px var(--space-4);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  user-select: none;
+}
+@media (hover: hover) { .draft-item:hover { background: var(--color-fill); } }
+.draft-item:active { background: var(--color-fill-strong); }
+.draft-item:focus-visible { outline-offset: -3px; }
+.draft-item[aria-selected="true"] { background: var(--color-accent-soft); }
+.draft-item.is-done { display: none; }
+.draft-item__check { display: none; }
+.draft-item__title { grid-column: 1; display: -webkit-box; overflow: hidden; font-size: var(--text-md); font-weight: 500; line-height: 1.35; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.draft-item__meta { grid-column: 1; overflow: hidden; color: var(--color-text-secondary); font-size: var(--text-xs); letter-spacing: var(--tracking-small); text-overflow: ellipsis; white-space: nowrap; }
+.draft-item__meta .tag { height: 1.125rem; font-size: 0.6875rem; }
+.draft-item__score { grid-column: 2; grid-row: 1 / 3; color: var(--color-text-tertiary); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+
+/* Select mode: a checkbox column appears. */
+.draft-list.is-selecting .draft-item { grid-template-columns: auto minmax(0, 1fr) auto; }
+.draft-list.is-selecting .draft-item__check { display: block; grid-row: 1 / 3; }
+.draft-list.is-selecting :is(.draft-item__title, .draft-item__meta) { grid-column: 2; }
+.draft-list.is-selecting .draft-item__score { grid-column: 3; }
+
+@media (width < 47.5rem) {
+  .draft__actions { margin-top: var(--space-2); }
+  .draft__message { flex-basis: 100%; order: -1; }
+}

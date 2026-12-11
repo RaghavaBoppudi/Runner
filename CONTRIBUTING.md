@@ -12,7 +12,44 @@ npm start            # then http://127.0.0.1:7892/setup; turn on Dry run before 
 ```
 
 Node 22.13 or newer. Runner is plain JavaScript (ES modules), Express, SQLite (`node:sqlite`) and no front-end
-framework: pages are drawn on the server in `src/ui.js`, and `public/*.js` adds behaviour.
+framework or build step: pages are drawn on the server as HTML, and small native ES modules in the browser add
+behaviour.
+
+## Where things are
+
+```
+src/
+  index.js            entry: first-run setup if needed, then app.js
+  app.js              starts the dashboard, the watchers and the mailer
+  core/               config (.env), the SQLite database, self-update
+  sources/            where postings come from: nvoids (scraper), Dice, pasted JDs, and the pipeline that drafts them
+  matching/           resume text, skill vocabulary, matching and the skip filters
+  drafts/             the rules checked before a send, and the actions on drafts (approve, skip, re-match…)
+  mail/               building and sending the email, mail providers, "location mentioned" from Gmail
+  setup/              the first-run setup page and .env writing (imports nothing from core/)
+  web/
+    server.js         Express app: security guard, static files, routes
+    routes/           pages.js (HTML), api.js (JSON for the browser), exports.js (CSV)
+    layout.js         the frame around every page; document.js is <head> and the Content-Security-Policy
+    pages/            one module per page
+    components/       pieces shared by pages (a draft, a notice, the activity heatmap…)
+    html.js, format.js, queries.js, icons.js   escaping and action attributes, date/number formatting, counts
+public/
+  css/main.css        imports the partials into cascade layers: tokens, base, layout, components, pages, utilities
+  js/main.js          shared behaviour, loaded on every page; js/pages/<page>.js adds a page's own
+  js/core/            fetch helpers, the action registry, DOM helpers
+  js/ui/              dialogs, ⌘K, the paste sheet, the drawer, motion, theme…
+  images/             icons and favicons
+test/                 node:test, run with npm test
+```
+
+Markup never carries inline script. A control names its action as data, `data-action='["approveCard", 12, "@el"]'`,
+and the page's module registers `approveCard` (`public/js/core/actions.js`). The Content-Security-Policy allows
+no other inline script than the one-line theme loader in `<head>`, by hash.
+
+CSS: use the tokens in `public/css/tokens.css` (no raw colours or sizes in components), name classes
+`block__element--modifier`, put state in attributes (`aria-selected`, `aria-current`, `hidden`) or `is-*` classes,
+and add a component's styles to its own file under `components/` or `pages/`.
 
 ## Ground rules
 
@@ -23,7 +60,7 @@ framework: pages are drawn on the server in `src/ui.js`, and `public/*.js` adds 
   Don't add analytics, remote logging or calls to outside services.
 - **Calm UI.** Follow the existing look: one thing in focus, plain words, no status dots, Apple's spacing and type.
   Labels say what happens in the user's terms, not internal ones.
-- **Tests.** `npm test` must pass. Add a test with any change to parsing (`src/scraper.js`) or setup. If nvoids
+- **Tests.** `npm test` must pass. Add a test with any change to parsing (`src/sources/nvoids.js`) or setup. If nvoids
   changes its pages, update the parser *and* add a made-up fixture for the new layout.
 
 ## Pull requests

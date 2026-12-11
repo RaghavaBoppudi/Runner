@@ -1,0 +1,33 @@
+/* Runner's stylesheet.
+ *
+ * Plain CSS, no build step: partials are pulled in with @import into cascade layers, so the order of specificity is
+ * decided by the layer list below and never by selector weight or !important. Later layers win:
+ *   tokens      design tokens (colour, type, space, radius, motion) for Light and Dark
+ *   base        element defaults: reset, type, links, form controls, focus
+ *   layout      the page frame: header, main column, section tabs, banner
+ *   components  reusable pieces, one file each, named block__element--modifier
+ *   pages       arrangements that belong to a single page
+ *   utilities   single-purpose helpers (.visually-hidden, .muted…), allowed to override anything
+ *
+ * Principles: one accent colour, used only for what to press and what is selected; red means a problem and ochre
+ * "check this"; nothing moves on its own; every surface is solid. */
+@layer tokens, base, layout, components, pages, utilities;
+
+@import url("tokens.css") layer(tokens);
+@import url("base.css") layer(base);
+@import url("layout.css") layer(layout);
+@import url("components/buttons.css") layer(components);
+@import url("components/forms.css") layer(components);
+@import url("components/cards.css") layer(components);
+@import url("components/lists.css") layer(components);
+@import url("components/feedback.css") layer(components);
+@import url("components/overlays.css") layer(components);
+@import url("components/activity.css") layer(components);
+@import url("components/job.css") layer(components);
+@import url("pages/home.css") layer(pages);
+@import url("pages/queue.css") layer(pages);
+@import url("pages/sent.css") layer(pages);
+@import url("pages/boards.css") layer(pages);
+@import url("pages/recruiters.css") layer(pages);
+@import url("pages/setup.css") layer(pages);
+@import url("utilities.css") layer(utilities);

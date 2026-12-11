@@ -67,7 +67,8 @@ again without changing anything, open `/setup/preview`.
 ## Dashboard
 
 The home page is four tiles — **Queue**, **Sent**, **Boards** and **Recruiters** — each a plain link in, with a
-count on it where one is useful (Queue: how many are waiting on you; Sent: how many went out today). Open one and a
+count on it where one is useful (Queue: how many are waiting on you; Sent: how many went out today; Recruiters:
+how many Runner knows, from your sends and your Gmail). Open one and a
 second row of tabs appears under the header so you can switch between those four without coming back to the tiles.
 The header itself is just the brand (back to the tiles), a search button in the middle, and **Refresh** and
 **Settings** in the corner — the same two icons on every page. A floating button, bottom right, opens **New draft
@@ -78,7 +79,7 @@ from a JD** from wherever you are.
 | **Queue** | The drafts on the left (**New** in the last 10 min, **Needs attention**: held or failed, **Ready**, then **Queued** in sending order), the open email in the middle, its job description and match details on the right. It opens on the top draft; **Approve** or **Skip** moves straight to the next one, which is already loaded. A queued email can still be edited (it keeps its place) or pulled back. |
 | **Sent** | Everything sent, skipped, failed or expired on the left, searchable by anything in it; the one you pick on the right, exactly as it went out, with the attached resume to open or download. |
 | **Boards** | Fixed searches on the job boards you'd otherwise check by hand; open one in Firefox. |
-| **Recruiters** | Everyone you've emailed or told where you live, their status and phone number if you have one; pick one to see their locks, every email you've sent them, and your status with them. |
+| **Recruiters** | Everyone you've emailed or told where you live, plus every recruiter in your Gmail (see below), their status and phone number if you have one; pick one to see their locks, every email you've sent them, and your status with them. |
 | **Settings** | Sending and watcher switches, Gmail, dry run, daily cap, test email, CC list, rescue, today's numbers, your data (resumes, Log, Postings, `Sent_History.md`, CSV exports), resume locks and the blocked list. |
 
 **New draft from a JD:** paste a job description anywhere outside a text field, or use the floating button bottom
@@ -94,13 +95,12 @@ re-matches everything in Ready and every Apply-on-Dice / low-fit posting against
 re-match also happens on its own, quietly, whenever the background watchers find something new, so you don't have to
 remember to click it.
 
-The header shows what needs you (Gmail not connected, a failed check, failed sends, dry run), whether the watcher and
-sending are on, the countdown to the next send and today's count.
+Anything that needs you (mail not connected, a failed check, failed sends, sending or the watcher paused) is said
+once, in a banner under the header, linking to where it's fixed. The header itself only carries Dry run when it's on.
 
-Look: Apple's system font and neutrals with one blue accent (`public/runner.css`); dark by default, Settings →
-Appearance switches to light and the choice stays. Page code is
-in `public/app.js` (shared: actions, ⌘K, paste screen), `queue.js`, `sent.js` and `settings.js`; messages,
-confirmations and drop-down menus are drawn by `public/dialogs.js` and `public/menus.js`.
+Look: the system font, Apple-style neutrals and one blue accent; dark by default, and Settings → Appearance switches
+to light (the choice stays). There is no build step: the stylesheet is plain CSS in cascade layers on design tokens
+(`public/css/`), and the browser code is native ES modules (`public/js/`). See CONTRIBUTING.md for the layout.
 
 The CC list can also be set in `.env` as `CC_EMAILS`. Once you save a list in Settings, that saved list takes precedence over `.env`; clear the field and save to remove all CC recipients.
 
@@ -131,8 +131,8 @@ The bot reads every `.docx` file placed directly in `RESUMES_DIR`. To add a resu
 there; its filename (without `.docx`) is its name in the dashboard and in vendor locks. For example,
 `AI Resume.docx` appears as **AI Resume**. Edited resumes are re-read automatically.
 
-**Match %** = the share of the JD's *weighted* skills that the resume also has (`src/matcher.js`, using the
-~300-skill list in `src/vocab.js` ported from the Python mailer). A skill counts more when it's in the job
+**Match %** = the share of the JD's *weighted* skills that the resume also has (`src/matching/matcher.js`, using the
+~300-skill list in `src/matching/vocab.js` ported from the Python mailer). A skill counts more when it's in the job
 title (×2.5) or a "Required/Skills" section (×1.5); common ones (Python, SQL, "AI", "machine learning") count
 half, and skills only under "Preferred" count a quarter. Related tools earn partial credit (PyTorch toward
 TensorFlow), and "AWS or Azure" is satisfied by either. Terms missing from the vocabulary are also scored
@@ -187,6 +187,8 @@ reused until a resume file changes). The resume cache stays on your computer. CS
   except the emails you approve, which go to the recruiter through your own mail provider.
 - Matching uses a small AI model that runs on your Mac; job descriptions and resumes aren't sent to any AI service.
 - Runner fetches public job pages from nvoids.com and, for updates, talks to GitHub. Nothing else.
+- With Gmail, Runner reads your mail over IMAP, read-only, to find recruiters and where you told them you live. What it
+  reads stays in the database on your Mac.
 - Runner only listens on 127.0.0.1: it's reachable from this Mac, not the network or the internet.
 - `.env`, `templates/email.txt`, `resume-lanes.json` and `data/` are gitignored: they're yours.
 
@@ -198,7 +200,7 @@ reused until a resume file changes). The resume cache stays on your computer. CS
   folder before retrying.
 - Keep `POLL_SECONDS` at 60 or more, and keep `DAILY_SEND_CAP` modest on a new Gmail account.
 - To change what counts as AI/ML, what gets skipped, or what gets flagged, edit the lists at the
-  top of `src/filters.js`.
+  top of `src/matching/filters.js`.
 
 ## "You told them you're in…"
 
@@ -208,7 +210,20 @@ recruiters with an email waiting on you. Settings → "Where you told recruiters
 Check Now. When a new draft for that recruiter
 is for a job in a different city, the draft shows a warning with **Add "I'm currently based in Dallas, TX."** and
 **Open That Email** (opens the exact email in Gmail). Said it on a call instead? Type the city in **You told them**
-on the draft; that beats Gmail until you clear it. Remote jobs and jobs with no city never warn. Code: `src/told.js`.
+on the draft; that beats Gmail until you clear it. Remote jobs and jobs with no city never warn. Code: `src/mail/told.js`.
+
+## Recruiters in your Gmail
+
+With Gmail connected, Runner also reads your mail for recruiters you never emailed through it: people who wrote to
+you, and people you wrote to yourself. It only fetches emails Gmail's own search matches for job words
+("requirement", "C2C", "job description"…), and to find recruiters it reads only the sender, recipients, date and
+subject of each. Job-board alerts, no-reply senders, mailing lists and emails to more than five people are left out, and so is any
+other address of yours (one that sends under your name).
+
+The first run reads your whole history, a few hundred emails at a time, picking up where it stopped if Runner
+restarts. After that it reads only new mail, every 15 minutes, so nothing is counted twice. Recruiters who wrote to
+you then get the same check a draft's recruiter gets, a few at a time: whether you're already talking, and their
+phone from their signature. Code: `src/mail/recruiter-audit.js`.
 
 ## License
 

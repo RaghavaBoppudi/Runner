@@ -2,8 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { load } from './helpers.js';
 
-const { db, now, fmtLocal } = await load('db.js');
-const { resolveForSend } = await load('rules.js');
+const { db, now, fmtLocal } = await load('core/db.js');
+const { resolveForSend } = await load('drafts/rules.js');
 
 // One recruiter address per test; a free-mail domain so the vendor-company checks stay out of the way.
 let n = 0;
@@ -46,7 +46,7 @@ test('limits: 7 this week holds an eighth until Monday, even with Send Anyway', 
   assert.equal(r.kind, 'weekly_cap');
 });
 
-const { draftNotices } = await load('rules.js');
+const { draftNotices } = await load('drafts/rules.js');
 
 test('notices: a personal Gmail address gets the profile-marketing warning first', () => {
   const { app, job } = email('poster@gmail.com', 'draft', null, 5);

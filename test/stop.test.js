@@ -2,8 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { load } from './helpers.js';
 
-const { db, now } = await load('db.js');
-const { approve, stopQueued } = await load('actions.js');
+const { db, now } = await load('core/db.js');
+const { approve, stopQueued } = await load('drafts/actions.js');
 
 let n = 0;
 function queued(queuedAt) {

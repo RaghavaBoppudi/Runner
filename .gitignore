@@ -7,3 +7,4 @@ _to_delete/
 train data/
 templates/email.txt
 resume-lanes.json
+.vscode/

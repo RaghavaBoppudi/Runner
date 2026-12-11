@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { parseEnv } from 'node:util';
 import { load } from './helpers.js';
 
-const { envValue, setEnvLines } = await load('setup.js');
+const { envValue, setEnvLines } = await load('setup/env-file.js');
 
 test('.env values come back exactly as typed', () => {
   const values = { A: 'plain', B: 'Jane Doe', C: 'Data Engineer | "Cloud" #1', D: `O'Brien "x"`, E: 'line1\nline2', F: '+1 555 0100', G: 'C:\\Resumes' };
