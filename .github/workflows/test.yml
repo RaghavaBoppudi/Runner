@@ -2,12 +2,17 @@ name: Tests
 on:
   push:
   pull_request:
+  schedule:
+    - cron: '0 13 * * 1'   # Mondays 13:00 UTC: the weekly macOS run
+  workflow_dispatch:       # "Run workflow" button: runs both OSes
 jobs:
   test:
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
-        os: [macos-latest, ubuntu-latest]
+        # Every push and PR: Ubuntu only. Hosted macOS runners often queue for many minutes and the tests
+        # don't exercise the Mac-only paths (Firefox, Finder), so macOS runs weekly and on demand.
+        os: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '["macos-latest","ubuntu-latest"]' || '["ubuntu-latest"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
