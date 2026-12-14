@@ -321,6 +321,34 @@ async function saveTold(input) {
   if (current) openRow(current, { refetch: true });
 }
 
+// Upload a resume for this email only: the server saves it, scores it against this job and picks it (unless a resume
+// lock says otherwise); the card is then reloaded so the menu, score, warnings and message all match it.
+async function uploadResume(id, input) {
+  const file = input.files?.[0];
+  input.value = '';
+  if (!file) return;
+  if (!/\.(docx|pdf)$/i.test(file.name)) { alert('Upload a .docx or .pdf resume.'); return; }
+  const label = input.closest('label');
+  label?.classList.add('is-busy');
+  let reply;
+  try {
+    const response = await fetch(`/api/resume-upload/${id}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream', 'X-Runner': '1', 'X-Filename': encodeURIComponent(file.name) },
+      body: file,
+    });
+    reply = await response.json();
+  } catch (error) {
+    reply = { ok: false, error: `Could not reach Runner: ${error.message}` };
+  }
+  label?.classList.remove('is-busy');
+  if (!reply.ok) { alert(reply.error || 'Could not upload the resume.'); return; }
+  if (reply.locked) alert(`Scored ${reply.score}%, but this recruiter is locked to the ${reply.locked} resume, so it was not picked (Settings → Resume locks).`);
+  else showToast({ text: `Uploaded resume: ${reply.score}% match`, timeout: 4000 });
+  const row = rowFor(id);
+  if (row && row === current) openRow(current, { refetch: true });
+}
+
 // Switching the resume updates the whole card at once (match, warnings, buttons, message) from the variants the
 // server embedded for every ranked resume, so the page always shows what Approve would send. A message you edited
 // stays as you wrote it. The choice is saved straight away; if the server refuses (a resume lock), the menu goes back.
@@ -437,7 +465,7 @@ function toggleSelect(button) {
   setLabel(button, on ? 'Cancel' : 'Select');
 }
 
-register({ addToldLine, approveCard, bulk, cardAction, holdAction, saveTold, selectAllShown, toggleSelect });
+register({ addToldLine, approveCard, bulk, cardAction, holdAction, saveTold, selectAllShown, toggleSelect, uploadResume });
 
 // ── Keyboard ────────────────────────────────────────────────────────────────
 document.addEventListener('keydown', (event) => {

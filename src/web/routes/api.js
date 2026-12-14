@@ -1,6 +1,6 @@
 // The JSON API the dashboard's scripts call. Every POST passes the guard (guard.js) first. Handlers wrapped in
 // handle() answer { ok: true, ...result } or { ok: false, error }.
-import { Router } from 'express';
+import express, { Router } from 'express';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { config } from '../../core/config.js';
@@ -8,12 +8,12 @@ import { getApp, getJob, getState, logEvent, setDeliveryMode, setDryRun, setStat
 import { applyUpdate, checkForUpdate } from '../../core/updates.js';
 import {
   addBlacklist, approve, rematch, rematchAll, rematchSome, rematchStatus, removeBlacklist, removeLock, resolveHold,
-  setLock, setResume, setVendorStatus, skip, stopQueued, stopRematch, unskip,
+  setLock, setResume, setVendorStatus, skip, stopQueued, stopRematch, unskip, uploadResume,
 } from '../../drafts/actions.js';
 import { sendTestToSelf, setCcEmails, verifyEmail } from '../../mail/email.js';
 import { queueStatus, setSendingPaused } from '../../mail/mailer.js';
 import { setToldManually, sweepNow } from '../../mail/told.js';
-import { listResumeFiles } from '../../matching/resumes.js';
+import { listResumeFiles, UPLOAD_MAX_BYTES } from '../../matching/resumes.js';
 import { markDice, openDiceJob, pollDice, resyncDiceMatches, revealDiceResume } from '../../sources/dice.js';
 import { addManualJob, previewManualJob } from '../../sources/manual.js';
 import { applyAnyway, pollOnce, rematchLowMatch } from '../../sources/pipeline.js';
@@ -110,6 +110,16 @@ apiRoutes.post('/api/unskip/:id', handle((req) => { unskip(req.params.id); }));
 apiRoutes.post('/api/stop/:id', handle((req) => { stopQueued(req.params.id); }));
 apiRoutes.post('/api/rematch/:id', handle((req) => rematch(req.params.id)));
 apiRoutes.post('/api/resume/:id', handle((req) => { setResume(req.params.id, text(req.body?.resume_folder)); }));
+// The file itself is the request body (any content type, read as bytes); its name comes in X-Filename, URI-encoded.
+const rawResume = express.raw({ type: () => true, limit: UPLOAD_MAX_BYTES });
+apiRoutes.post('/api/resume-upload/:id', (req, res, next) => rawResume(req, res, (e) => {
+  if (e) return res.json({ ok: false, error: e.type === 'entity.too.large' ? `That file is over ${UPLOAD_MAX_BYTES / 1024 / 1024} MB.` : e.message });
+  next();
+}), handle(async (req) => {
+  let name = '';
+  try { name = decodeURIComponent(text(req.headers['x-filename'])); } catch { throw new Error('Bad file name.'); }
+  return uploadResume(req.params.id, name, Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0));
+}));
 apiRoutes.post('/api/hold/:id', handle((req) => {
   resolveHold(req.params.id, text(req.body?.decision), req.body?.resume_folder ? text(req.body.resume_folder) : undefined);
 }));

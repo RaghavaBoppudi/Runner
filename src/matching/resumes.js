@@ -252,11 +252,8 @@ function lanes() {
 
 const words = (s) => ` ${String(s ?? '').toLowerCase().replace(/[^a-z0-9+#]+/g, ' ').trim()} `;   // "AI/ML Engineer/AZ" → " ai ml engineer az " 
 
-// Returns every resume, the chosen one first, each with its score, the skills behind it and why it was chosen.
-export async function rankResumes(jdText, title = '') {
-  const library = await loadLibrary();
-  if (!library.length) return { ranked: [], method: 'none', jdSkills: [] };
-
+// Everything about the JD that scoring needs, worked out once per job (the JD embedding is the slow part).
+async function jdContext(jdText, title) {
   const cfg = lanes();
   const weights = jdWeights(title, jdText);
   const extraSkills = extraSkillWeights(jdText);
@@ -265,33 +262,44 @@ export async function rankResumes(jdText, title = '') {
   const jdVecs = await embed(chunk(cleanJd(jdText)));
   const method = jdVecs ? 'weighted keywords + JD skill lists + AI tie-break' : 'weighted keywords + JD skill lists';
   const skillName = key => extraSkills.get(key)?.label ?? display(key);
-  const shown = (pairs) => pairs.map(([k]) => k).filter(k => !EMAIL_OMIT.has(k)).map(skillName);
-
   const jobFams = jobFamilies(title, cfg);
-  const jobFam = jobFams.join('+');
-  const jdClusters = clustersIn(weights, cfg);
+  return { cfg, jdText, title, weights, extraSkills, groups, jdVecs, method, skillName, jobFams, jobFam: jobFams.join('+'), jdClusters: clustersIn(weights, cfg) };
+}
 
+// One resume's score against the JD. `familyKey` is what its family is read from (its ID, or an uploaded file's name).
+function scoreOne(r, ctx, familyKey = r.folder) {
+  const { cfg, jdText, title, weights, extraSkills, groups, jdVecs, skillName, jobFams, jdClusters } = ctx;
+  const shown = (pairs) => pairs.map(([k]) => k).filter(k => !EMAIL_OMIT.has(k)).map(skillName);
+  const resumeTerms = new Map(r.terms);
+  for (const [key, skill] of extraSkills) {
+    const count = countLiteralTerm(r.text, skill.label);
+    if (count) resumeTerms.set(key, count);
+  }
+  const m = matchOne(weights, resumeTerms, groups);
+  const sem = semanticScore(jdVecs, r.vecs);
+  const f = damage({ base: m.score, folder: familyKey, jobFams, jdClusters, resumeTerms: r.terms, resumeText: r.text, title, cfg });
+  return {
+    folder: r.folder, name: r.name, path: r.path,
+    score: Math.min(100, Math.round(f.final)), final: f.final, keyword: Math.round(m.score),
+    semantic: sem === null ? null : Math.round(sem * 100), depth: m.depth, formula: f.parts,
+    matched: shown(m.matched), missing: shown(m.missing),
+    related: m.related.map(([k, via]) => `${display(k)} (via ${display(via)})`),
+    background: backgroundFor(jdText, r.text),
+    core: CORE_SKILLS.filter(k => r.terms.has(k.toLowerCase())),
+    why: '',
+  };
+}
+
+// Returns every resume, the chosen one first, each with its score, the skills behind it and why it was chosen.
+export async function rankResumes(jdText, title = '') {
+  const library = await loadLibrary();
+  if (!library.length) return { ranked: [], method: 'none', jdSkills: [] };
+
+  const ctx = await jdContext(jdText, title);
+  const { cfg, jobFam } = ctx;
   const ignored = new Set((cfg.ignore ?? []).map(String));   // e.g. a duplicate folder
-  const scored = library.filter(r => !ignored.has(r.folder)).map(r => {
-    const resumeTerms = new Map(r.terms);
-    for (const [key, skill] of extraSkills) {
-      const count = countLiteralTerm(r.text, skill.label);
-      if (count) resumeTerms.set(key, count);
-    }
-    const m = matchOne(weights, resumeTerms, groups);
-    const sem = semanticScore(jdVecs, r.vecs);
-    const f = damage({ base: m.score, folder: r.folder, jobFams, jdClusters, resumeTerms: r.terms, resumeText: r.text, title, cfg });
-    return {
-      folder: r.folder, name: r.name, path: r.path,
-      score: Math.min(100, Math.round(f.final)), final: f.final, keyword: Math.round(m.score),
-      semantic: sem === null ? null : Math.round(sem * 100), depth: m.depth, formula: f.parts,
-      matched: shown(m.matched), missing: shown(m.missing),
-      related: m.related.map(([k, via]) => `${display(k)} (via ${display(via)})`),
-      background: backgroundFor(jdText, r.text),
-      core: CORE_SKILLS.filter(k => r.terms.has(k.toLowerCase())),
-      why: '',
-    };
-  }).sort((a, b) => b.final - a.final || b.depth - a.depth || a.folder.localeCompare(b.folder, undefined, { numeric: true, sensitivity: 'base' }));
+  const scored = library.filter(r => !ignored.has(r.folder)).map(r => scoreOne(r, ctx))
+    .sort((a, b) => b.final - a.final || b.depth - a.depth || a.folder.localeCompare(b.folder, undefined, { numeric: true, sensitivity: 'base' }));
 
   // Pick: the top scorer, with near-ties (within `tie_gap`) going to the higher AI similarity.
   const top = scored[0];
@@ -301,7 +309,53 @@ export async function rankResumes(jdText, title = '') {
   if (jobFam) chosen.why += ` · ${jobFam.toUpperCase()} job`;
 
   const ranked = [chosen, ...scored.filter(r => r !== chosen)];
-  return { ranked, method: `damage formula (${method})`, jdSkills: [...weights.keys()].map(skillName), jobFamily: jobFam };
+  return { ranked, method: `damage formula (${ctx.method})`, jdSkills: [...ctx.weights.keys()].map(ctx.skillName), jobFamily: jobFam };
+}
+
+// ── Uploaded resumes ────────────────────────────────────────────────────────
+// A resume you upload for one email (Queue → Resume → Upload). It lives in DATA_DIR/uploads/<email id>/, outside
+// RESUMES_DIR, so it is scored against that one job only and never competes for any other. Its ID starts with
+// UPLOAD_PREFIX, so it can't clash with a library resume of the same file name.
+export const UPLOAD_PREFIX = 'upload:';
+export const UPLOAD_TYPES = new Set(['.docx', '.pdf']);
+export const UPLOAD_MAX_BYTES = 5 * 1024 * 1024;
+export const isUploadId = (folder) => String(folder ?? '').startsWith(UPLOAD_PREFIX);
+export const uploadsDir = (appId) => join(config.dataDir, 'uploads', String(Number(appId)));
+
+// A safe file name: letters, digits, spaces, dots, dashes and underscores only, no path, the extension kept.
+export function safeUploadName(original) {
+  const raw = basename(String(original ?? '').replace(/\\/g, '/'));
+  const ext = extname(raw).toLowerCase();
+  if (!UPLOAD_TYPES.has(ext)) throw new Error('Upload a .docx or .pdf resume.');
+  const stem = basename(raw, extname(raw)).replace(/[^\w .-]+/g, '_').replace(/^[.\s]+/, '').trim().slice(0, 80) || 'resume';
+  return `${stem}${ext}`;
+}
+
+// Save an uploaded file for one email and score it against that email's job. Returns its ranking entry.
+export async function scoreUploadedResume({ appId, fileName, bytes, jdText, title }) {
+  const name = safeUploadName(fileName);
+  if (!bytes?.length) throw new Error('The uploaded file is empty.');
+  if (bytes.length > UPLOAD_MAX_BYTES) throw new Error(`That file is over ${UPLOAD_MAX_BYTES / 1024 / 1024} MB.`);
+  const dir = uploadsDir(appId);
+  mkdirSync(dir, { recursive: true });
+  const path = join(dir, name);
+  const temp = `${path}.${process.pid}.tmp`;
+  writeFileSync(temp, bytes);
+  renameSync(temp, path);
+  try { return await scoreUploadAt(path, jdText, title); }
+  catch (e) { throw new Error(`Could not read ${name}: ${e.message}`); }
+}
+
+// Score (or re-score, for Re-match) an uploaded resume already on disk.
+export async function scoreUploadAt(path, jdText, title = '') {
+  const name = basename(path, extname(path));
+  const info = { folder: `${UPLOAD_PREFIX}${basename(path)}`, name, path };
+  const r = await loadResume(info);
+  if (!r.text) throw new Error('no text found in it');
+  const ctx = await jdContext(jdText, title);
+  // The ID and name come from `info`: the in-memory cache is keyed by path, so a cached entry may carry an older label.
+  const entry = scoreOne({ ...r, folder: info.folder, name: info.name }, ctx, name);
+  return { ...entry, uploaded: true, why: 'uploaded by you for this job' };
 }
 
 // ── Damage formula ───────────────────────────────────────────────────────────
