@@ -364,14 +364,6 @@ document.addEventListener('change', async (event) => {
   try { variants = JSON.parse(card.querySelector('.js-variants').textContent); } catch { /* no variants */ }
   const previous = card.dataset.folder ?? [...select.options].find((o) => o.defaultSelected)?.value ?? '';
 
-  // "Upload Resume…", the menu's last item, is a command, not a choice: the menu keeps showing the resume in use, and
-  // the file chooser opens (uploadResume takes it from there).
-  if (select.value === '__upload__') {
-    select.value = previous;
-    card.querySelector('[data-upload-resume]')?.click();
-    return;
-  }
-
   const show = (folder) => {
     const v = variants?.[folder];
     if (!v) return;

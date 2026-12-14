@@ -11,6 +11,7 @@ import { conversationWith, gmailLink, toldCheck, toldLine } from '../../mail/tol
 import { draftNotices, lockFor, noticeFacts } from '../../drafts/rules.js';
 import { shortWhen } from '../format.js';
 import { EL, action, esc, jsonBlock, onChange, plural, swapLabel } from '../html.js';
+import { icon } from '../icons.js';
 import { emailView } from './email.js';
 import { fold, jobDescription, jobHeader, manualTag, phoneField } from './job.js';
 import { noticeBox } from './notice.js';
@@ -85,16 +86,17 @@ function resumeOptions(app, ranked) {
     const notes = [`${r.score}%`, r === ranked[0] && 'best', r.uploaded && 'uploaded', lock && r.folder === lock.resume_folder && 'locked'].filter(Boolean).join(', ');
     const disabled = lock && r.folder !== lock.resume_folder;
     return `<option value="${esc(r.folder)}"${r.folder === app.resume_folder ? ' selected' : ''}${disabled ? ' disabled' : ''}>${esc(r.name ?? r.folder)} (${notes})</option>`;
-  }).join('') + `<hr><option value="${UPLOAD}">Upload Resume…</option>`;
+  }).join('');
 }
 
 /**
- * Upload a resume for this email only: it is scored against this job, added to the menu and picked. Like "Other…" in a
- * Mac pop-up menu, it is the Resume menu's last item; picking it opens this hidden file chooser (public/js/pages/queue.js).
- * No name attribute, so the file is never part of what Approve sends.
+ * Upload a resume for this email only: it is scored against this job, added to the menu and picked. A "+ Add custom
+ * resume" text button under the Resume menu, drawn as a <label> around the file input, so the browser opens its own
+ * file chooser on the click itself. (A menu item that opened it from script did nothing in Firefox, which only lets a
+ * click or a key press open a file chooser.) No name attribute, so the file is never part of what Approve sends.
  */
-const UPLOAD = '__upload__';
-const uploadInput = (app) => `<input type="file" class="visually-hidden" tabindex="-1" aria-hidden="true" data-upload-resume accept=".docx,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" ${onChange('uploadResume', app.id, EL)}>`;
+const uploadButton = (app) => `<label class="btn btn--text" title="Score a .docx or .pdf against this job and use it for this email only">${icon('plus')}Add custom resume
+    <input type="file" class="visually-hidden" accept=".docx,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" ${onChange('uploadResume', app.id, EL)}></label>`;
 
 /**
  * Cc is one pick from your saved list (Settings), defaulting to the first saved address alphabetically. A stored Cc
@@ -173,7 +175,7 @@ export function draftView(app, job) {
   return `<article class="draft" id="app-${app.id}" data-id="${app.id}">
 ${jobHeader(job, { kicker, notices: current.notices })}
 <section class="card form" aria-label="Email">
-  <div class="field"><label class="field__label" for="resume-${app.id}">Resume</label><span class="select"><select id="resume-${app.id}" name="resume_folder">${resumeOptions(app, ranked)}</select></span>${uploadInput(app)}</div>
+  <div class="field"><label class="field__label" for="resume-${app.id}">Resume</label><div class="field__stack"><span class="select"><select id="resume-${app.id}" name="resume_folder">${resumeOptions(app, ranked)}</select></span>${uploadButton(app)}</div></div>
   <div class="field"><label class="field__label" for="to-${app.id}">To</label><input id="to-${app.id}" name="to_email" type="email" value="${esc(app.to_email)}"${disabled}></div>
   <div class="field"><label class="field__label" for="cc-${app.id}">Cc</label>${ccSelect(app, disabled)}</div>
   <div class="field"><label class="field__label" for="subject-${app.id}">Subject</label><input id="subject-${app.id}" type="text" name="subject" value="${esc(app.subject)}"${disabled}></div>

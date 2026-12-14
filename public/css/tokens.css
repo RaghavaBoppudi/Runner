@@ -15,11 +15,13 @@
   --color-text-tertiary: #6e6e73;
   --color-border: rgb(0 0 0 / 0.08);
   --color-border-strong: rgb(0 0 0 / 0.16);
-  --color-accent: #0071e3;
-  --color-accent-hover: #0077ed;
-  --color-on-accent: #ffffff;
-  --color-accent-text: #0066cc;
-  --color-accent-soft: rgb(0 113 227 / 0.1);
+  /* Accent: signal orange, drawn as hardware labels it: black type on the orange, never white (white on this orange
+   * is 3.3:1 and fails; black is 6.4:1). Orange as text on white is too pale, so text uses a burnt shade (5.7:1). */
+  --color-accent: #ff4f00;
+  --color-accent-hover: #ff6214;
+  --color-on-accent: #000000;
+  --color-accent-text: #b83d00;
+  --color-accent-soft: rgb(255 79 0 / 0.1);
   --color-bad: #b3261e;
   --color-bad-soft: rgb(215 0 21 / 0.07);
   --color-warn: #7d4500;
@@ -123,10 +125,11 @@
   --color-text-tertiary: #98989d;
   --color-border: rgb(255 255 255 / 0.1);
   --color-border-strong: rgb(255 255 255 / 0.2);
-  --color-accent: #0a84ff;
-  --color-accent-hover: #409cff;
-  --color-accent-text: #4aa3ff;
-  --color-accent-soft: rgb(10 132 255 / 0.22);
+  /* A step brighter on black, so the orange glows rather than browns; text a lighter tint (7.3:1 on a card). */
+  --color-accent: #ff6a1a;
+  --color-accent-hover: #ff8040;
+  --color-accent-text: #ff8a50;
+  --color-accent-soft: rgb(255 106 26 / 0.22);
   --color-bad: #ff8a80;
   --color-bad-soft: rgb(255 69 58 / 0.16);
   --color-warn: #ffc56b;

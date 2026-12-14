@@ -30,6 +30,13 @@
 .field + .field { border-top: 1px solid var(--color-border); }
 .field__label { color: var(--color-text-secondary); font-size: var(--text-md); }
 .field__value { overflow-wrap: anywhere; }
+/* A field's menu with a text button under it (Resume, then "+ Add custom resume"), a tight gap apart. The button's
+ * text starts where the menu's text does, so the two read as one column. */
+.field__stack { display: flex; flex-direction: column; align-items: flex-start; gap: var(--gap-tight); min-width: 0; }
+.field__stack > .select { width: 100%; }
+/* Its label lines up with the menu, not with the middle of the two lines. */
+@media (width >= 47.5rem) { .field:has(> .field__stack) > .field__label { align-self: start; line-height: var(--control-height); } }
+
 /* A menu at work (the Resume menu scoring an uploaded file): a small spinner takes the chevron's place, as a Mac pop-up
  * button shows progress where its arrows were. */
 .select.is-busy::after {
