@@ -204,7 +204,7 @@ async function processDiceJob(id) {
 // same decision processDiceJob makes when it first reads a posting. Refresh Listings never revisits a GUID it
 // already knows (see insertDice above), so a posting already sitting in one of these two lists keeps whatever
 // resume it was matched to when Runner first scraped it, however long ago that was. Refresh calls this too,
-// alongside re-matching the Queue (manually, and automatically whenever Dice finds a new posting), so changing
+// alongside re-matching the Queue (only when you click Rescan resumes), so changing
 // your resumes actually reaches these postings as well — otherwise the only Dice jobs a resume change ever
 // touched were ones that happened to have a recruiter email and so became Queue drafts.
 export async function resyncDiceMatches() {
@@ -292,10 +292,8 @@ export function startDiceWatcher() {
   let timer;
   const loop = async () => {
     try {
-      const r = await pollDice();
-      // New postings mean the resume match for existing Apply on Dice / Low resume fit postings could be
-      // stale too — keep it current automatically, same as the nvoids side.
-      if (r.new) await resyncDiceMatches();
+      // Postings already listed keep their resume match until you click Rescan resumes.
+      await pollDice();
     } catch (e) { logEvent('error', 'dice_poll_failed', null, e.message); }
     timer = setTimeout(loop, config.dicePollMinutes * 60_000 + Math.floor((Math.random() * 4 - 2) * 60_000));
   };

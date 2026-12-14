@@ -10,7 +10,7 @@ import { startRecruiterAudit } from './mail/recruiter-audit.js';
 import { startToldScanner } from './mail/told.js';
 import { startUpdateChecks } from './core/updates.js';
 import { startDiceWatcher } from './sources/dice.js';
-import { refreshDrafts, clearStaleRematch, purgeOffTargetDrafts, rematchAll } from './drafts/actions.js';
+import { refreshDrafts, clearStaleRematch, purgeOffTargetDrafts } from './drafts/actions.js';
 import { collapseOpenReposts } from './drafts/rules.js';
 
 const once = process.argv.includes('--once');
@@ -48,11 +48,9 @@ startUpdateChecks();
 
 let timer;
 const loop = async () => {
-  const r = await pollOnce();
-  // New postings mean the resume match for everything already in Ready could be stale too — keep it current
-  // without waiting for someone to click Refresh. If a resync (manual or automatic) is already running, skip
-  // this tick; the next one picks it up.
-  if (r.new || r.drafted) { try { rematchAll(); } catch { /* already running */ } }
+  // New postings are matched against your resumes as they are drafted. Drafts already waiting are never
+  // re-matched on their own: that only happens when you click Rescan resumes.
+  await pollOnce();
   const jitter = Math.floor(Math.random() * 3_000);
   timer = setTimeout(loop, config.pollSeconds * 1000 + jitter);
 };

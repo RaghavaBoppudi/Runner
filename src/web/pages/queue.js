@@ -122,7 +122,7 @@ export function queuePage({ open = 0 } = {}) {
   </div>
   <div class="draft-list" id="draft-list" role="listbox" aria-label="Drafts" data-priority-ms="${config.priorityWindowMinutes * 60_000}">${groups.map(group).join('')}</div>
   <div class="drawer__foot">
-    <button type="button" class="btn btn--small" data-refresh ${action('refreshAll', EL)} title="Check nvoids and Dice for new postings, and re-match resumes against everything">${icon('refresh')}${swapLabel('Refresh', 'Refreshing…')}</button>
+    <button type="button" class="btn btn--small" data-refresh ${action('refreshAll', EL)} title="Check nvoids and Dice for new postings">${icon('refresh')}${swapLabel('Refresh', 'Refreshing…')}</button>
     <span class="muted js-refresh-status" role="status"></span>
   </div>
 </aside>`;

@@ -1,6 +1,5 @@
-// Refresh (header, Settings, the drafts drawer): checks nvoids and Dice for new postings, re-reads the resume folder
-// and re-matches everything waiting. Small results are said in place; a re-match shows its progress in the header,
-// with Stop, until it ends.
+// Refresh (header, Settings, the drafts drawer): checks nvoids and Dice for new postings; results are said in place.
+// Rescan resumes is separate and manual: it re-matches everything waiting, with progress and Stop in the header.
 import { getJSON, post } from '../core/api.js';
 import { setLabel } from '../core/dom.js';
 import { alert } from './dialogs.js';
@@ -54,12 +53,21 @@ export async function refreshAll() {
   setBusy(false);
   if (!reply.ok || reply.error) { say(reply.error || 'Refresh failed', true); return; }
 
-  // A re-match started (its progress shows in the header after the reload), or a Dice pick or status moved.
-  if (reply.resumes?.total || reply.resumes?.dice?.changed) { location.reload(); return; }
-
   const parts = [describe('nvoids', reply.nvoids), describe('Dice', reply.dice)].filter(Boolean);
   say(parts.join(' · ') || 'No new postings', Boolean(reply.nvoids?.error || reply.dice?.error));
   if (reply.nvoids?.drafted || reply.dice?.drafted) document.dispatchEvent(new CustomEvent(DRAFTED_EVENT));
+}
+
+// Rescan resumes (header, palette): re-match everything waiting against the resume folder as it is now. A started
+// re-match shows its progress, with Stop, in the header after the reload.
+export async function rescanResumes() {
+  const buttons = document.querySelectorAll('[data-rescan]');   // the header's icon button, also when run from ⌘K
+  for (const b of buttons) { b.disabled = true; b.setAttribute('aria-busy', 'true'); }
+  const reply = await post('/api/rescan-resumes');
+  for (const b of buttons) { b.disabled = false; b.removeAttribute('aria-busy'); }
+  if (!reply.ok || reply.error) { alert(reply.error || 'Rescan failed.'); return; }
+  if (reply.total || reply.dice?.changed) { location.reload(); return; }
+  say('Resumes already up to date');
 }
 
 export async function stopRematch(button) {

@@ -2,7 +2,7 @@ Subject: {title}{subject_place} - {sender_name}
 ---
 {greeting}
 
-I came across your requirement for {a_title} and wanted to reach out. {experience_line}
+I came across your requirement for {a_title} and wanted to reach out.
 
 Please find my resume attached. I would welcome a conversation about how I might fit this role.
 Looking forward to hearing from you.

@@ -1,7 +1,8 @@
 // Everything you can do to a draft from the dashboard. Approving only QUEUES the email — the paced
 // mailer (mailer.js) sends it, after re-checking the vendor rules.
 import { db, now, logEvent, audit, setJobStatus, getApp, getJob, updateApp, getState, setState } from '../core/db.js';
-import { listResumeFiles, rankResumes } from '../matching/resumes.js';
+import { existsSync } from 'node:fs';
+import { isUploadId, listResumeFiles, rankResumes, scoreUploadAt, scoreUploadedResume } from '../matching/resumes.js';
 import { config } from '../core/config.js';
 import { buildDraft, assertNoSourceMention, assertNoJobDetails, normalizeCcEmails, ccFor } from '../mail/email.js';
 import { lockFor, lockLabel, parseVendor, tomorrow, nextMonday, whereIs } from './rules.js';
@@ -27,9 +28,21 @@ function ccToStore(raw, to) {
   return same ? null : mine.join(',');
 }
 
-function switchResume(app, folder) {
+// A resume this email can use: one in your resume folder, or one you uploaded for this email (kept in its ranking).
+function resumeFileFor(app, folder) {
+  if (isUploadId(folder)) {
+    const up = JSON.parse(app.ranking_json || '[]').find(r => r.uploaded && r.folder === String(folder));
+    if (!up) throw new Error('That uploaded resume belongs to another email. Upload it again on this one.');
+    if (!existsSync(up.path)) throw new Error(`The uploaded file ${up.name} is missing from ${up.path}. Upload it again.`);
+    return { folder: up.folder, path: up.path };
+  }
   const file = listResumeFiles().find(f => f.folder === String(folder));
   if (!file) throw new Error(`The ${folder} resume isn't in your resume folder any more.`);
+  return file;
+}
+
+function switchResume(app, folder) {
+  const file = resumeFileFor(app, folder);
   if (file.folder === app.resume_folder) return app;
   const ranked = JSON.parse(app.ranking_json || '[]');
   const entry = ranked.find(r => r.folder === file.folder) ?? { folder: file.folder, matched: [] };
@@ -52,6 +65,30 @@ export function setResume(id, folder) {
   if (lock && String(folder) !== lock.resume_folder) throw new Error(`${lockLabel(lock)} is locked to the ${lock.resume_folder} resume (Settings → Resume locks).`);
   const before = app.resume_folder, after = switchResume(app, folder);
   if (after.resume_folder !== before) logEvent('info', 'resume_picked', app.job_id, `Resume folder ${before} → ${after.resume_folder} (picked in the Queue)`);
+}
+
+// Upload a resume for this one email: it is saved under DATA_DIR/uploads/<email id>/, scored against this job only,
+// added to the Resume menu (below the library resumes) and picked, unless a resume lock says otherwise. Uploading a
+// file with the same name again replaces it. Returns the new entry's score.
+export async function uploadResume(id, fileName, bytes) {
+  const app = mustGet(id);
+  if (!['draft', 'failed', 'held'].includes(app.status)) throw new Error(`Can't change the resume: this email is ${whereIs(app.status)}.`);
+  const job = jobOf(app);
+  const entry = await scoreUploadedResume({ appId: app.id, fileName, bytes, jdText: job.jd_text || job.title, title: job.title });
+  const now_ = mustGet(id);   // scoring takes a moment: start from the email as it is now
+  const ranked = JSON.parse(now_.ranking_json || '[]').filter(r => r.folder !== entry.folder);
+  updateApp(now_.id, { ranking_json: JSON.stringify([...ranked, entry]) });
+  logEvent('info', 'resume_uploaded', app.job_id, `Uploaded ${entry.name} for this email: ${entry.score}% match`, { path: entry.path });
+  const lock = lockFor(now_.to_email);
+  if (lock) return { folder: entry.folder, score: entry.score, picked: false, locked: lock.resume_folder };
+  if (['draft', 'failed', 'held'].includes(now_.status)) {
+    // Same folder (an upload replaced) still needs the new score and text: clear the pick so switchResume applies it.
+    const fresh = getApp(now_.id);
+    const base = fresh.resume_folder === entry.folder ? { ...fresh, resume_folder: '' } : fresh;
+    switchResume(base, entry.folder);
+    logEvent('info', 'resume_picked', app.job_id, `Resume folder ${fresh.resume_folder} → ${entry.folder} (uploaded)`);
+  }
+  return { folder: entry.folder, score: entry.score, picked: true };
 }
 
 // edits: { subject, to_email, resume_folder, body } — the dashboard sends `body` only when you edited it,
@@ -224,10 +261,17 @@ export async function rematch(id) {
   const job = jobOf(app);
   const { ranked, method, jdSkills } = await rankResumes(job.jd_text || job.title, job.title);
   if (!ranked.length) throw new Error('No resumes found in your resume folder.');
+  // Resumes you uploaded for this email are scored again too and stay in the menu, after the library ones.
+  const uploads = [];
+  for (const up of JSON.parse(app.ranking_json || '[]').filter(r => r.uploaded)) {
+    if (!existsSync(up.path)) continue;
+    try { uploads.push(await scoreUploadAt(up.path, job.jd_text || job.title, job.title)); }
+    catch (e) { logEvent('warn', 'rematch_upload_failed', app.job_id, `Could not re-score uploaded ${up.name}: ${e.message}`); uploads.push(up); }
+  }
   const lock = lockFor(app.to_email);
   const best = (lock && ranked.find(r => r.folder === lock.resume_folder)) || ranked[0];
   if (lock && best !== ranked[0]) best.why = `vendor locked to folder ${lock.resume_folder}`;
-  const ordered = [best, ...ranked.filter(r => r !== best)];
+  const ordered = [best, ...ranked.filter(r => r !== best), ...uploads];
   // Scoring takes a moment (longer with the embedding model). If you approved, skipped or edited the draft meanwhile,
   // its new state wins: an approved email must go out with the resume you approved, not one a background re-match
   // (Sync Resumes, bulk Re-match) picked a second later.
@@ -236,7 +280,17 @@ export async function rematch(id) {
     return { changed: false, folder: now_?.resume_folder ?? app.resume_folder, edited: false, superseded: true };
   }
   const edited = app.body !== app.auto_body;
+  // An uploaded resume you picked is a deliberate choice, like edited text: keep it, refresh only its score.
+  const keepUpload = isUploadId(app.resume_folder) && uploads.some(r => r.folder === app.resume_folder) && !(lock && lock.resume_folder !== app.resume_folder);
   const fields = { ranking_json: JSON.stringify(ordered), match_method: method, thin: jdSkills.length < config.minJdSkills ? 1 : 0 };
+  if (keepUpload) {
+    const mine = uploads.find(r => r.folder === app.resume_folder);
+    fields.match_score = mine.score;
+    if (!edited) { const d = buildDraft(job, mine, { thin: Boolean(fields.thin) }); Object.assign(fields, { subject: d.subject, body: d.body, auto_body: d.body }); }
+    updateApp(app.id, fields);
+    logEvent('info', 'rematched', app.job_id, `Re-matched scores; kept your uploaded resume ${mine.name} (${mine.score}%; best in your folder: ${best.folder}, ${best.score}%)`);
+    return { changed: false, folder: app.resume_folder, edited };
+  }
   if (!edited) {
     const d = buildDraft(job, best, { thin: Boolean(fields.thin) });
     Object.assign(fields, { resume_folder: best.folder, resume_path: best.path, match_score: best.score, subject: d.subject, body: d.body, auto_body: d.body });

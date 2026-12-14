@@ -1,5 +1,5 @@
-// The frame around every dashboard page: header, the activity heatmap, the attention banner, the section tabs, and the
-// floating "new email from a JD" button.
+// The frame around every dashboard page: header, the attention banner, the section tabs, the activity heatmap (at the
+// bottom, so the jobs come first), and the floating "new email from a JD" button.
 //
 // Calm by design: nothing in the frame moves or counts. Anything that needs you (mail not connected, sending paused,
 // a failed send) is said once, in the banner, with a link to where it is fixed.
@@ -64,7 +64,8 @@ function header(c) {
     ${c.queue.dryRun ? '<a class="pill pill--warn" href="/settings" title="Approved emails go through every step, but nothing is really sent. Turn it off in Settings.">Dry run</a>' : ''}
     ${rematchProgress()}
     <span class="pill js-refresh-status" role="status"></span>
-    <button type="button" class="btn btn--icon" data-refresh ${action('refreshAll', EL)} aria-label="Refresh" title="Check nvoids and Dice for new postings, and re-match resumes against everything">${icon('refresh')}</button>
+    ${rematchStatus().running ? '' : `<button type="button" class="btn btn--icon" data-rescan ${action('rescanResumes', EL)} aria-label="Rescan resumes" title="Rescan resumes: re-match every waiting draft and Dice posting against your resume folder">${icon('rescan')}</button>`}
+    <button type="button" class="btn btn--icon" data-refresh ${action('refreshAll', EL)} aria-label="Refresh" title="Check nvoids and Dice for new postings">${icon('refresh')}</button>
     <a class="btn btn--icon" href="/settings" aria-label="Settings" title="Settings">${icon('settings')}</a>
   </div>
 </div></header>`;
@@ -83,8 +84,8 @@ export function layout(page, body, { script = '' } = {}) {
   const update = u.state === 'available' ? `${plural(u.behind, 'new change')}${u.latest ? `, latest: “${u.latest}”` : ''}` : '';
   const top = page === 'home' || isSection(page);
 
-  // Heatmap and banner come first and sit in the same place on Home and on every section, so moving between them
-  // shifts nothing above the page's own content. The tabs follow on the sections only.
+  // The banner comes first and the tabs follow on the sections only, so moving between pages shifts nothing above the
+  // page's own content. The heatmap is history, not work: it sits below the page, out of the way of the jobs.
   return `${documentHead({
     title: TITLES[page] ? `${TITLES[page]} · Runner` : 'Runner',
     page,
@@ -92,10 +93,10 @@ export function layout(page, body, { script = '' } = {}) {
   })}<a class="skip-link" href="#main">Skip to content</a>
 ${header(c)}
 <main id="main" class="app-main"><div class="container">
-${top ? activityHeatmap() : ''}
 ${attention.length ? `<div class="banner" role="status">${attention.join('')}</div>` : ''}
 ${isSection(page) ? sectionTabs(page) : ''}
 <div class="page">${body}</div>
+${top ? `<footer class="app-footer">${activityHeatmap()}</footer>` : ''}
 </div></main>
 <button type="button" class="fab" data-open-paste aria-label="New email from a job description" title="New email from a job description (or paste one anywhere)">${icon('pen')}</button>
 ${script ? `<script type="module" src="/static/js/pages/${script}.js"></script>` : ''}

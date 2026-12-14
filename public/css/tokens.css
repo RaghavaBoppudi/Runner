@@ -29,6 +29,10 @@
   --color-scrim: rgb(0 0 0 / 0.3);
   --shadow-surface: 0 1px 2px rgb(0 0 0 / 0.04), 0 4px 16px rgb(0 0 0 / 0.04);
   --shadow-overlay: 0 24px 72px rgb(0 0 0 / 0.24), 0 0 0 1px var(--color-border);
+  /* Keyboard focus: a soft accent halo, as macOS draws it, rather than a hard line. */
+  --focus-ring: 3px solid color-mix(in srgb, var(--color-accent) 55%, transparent);
+  /* The header's material: the page colour, see-through enough for content to show, blurred, under it. */
+  --color-chrome: color-mix(in srgb, var(--color-page) 78%, transparent);
 
   /* Type: the system UI font (SF Pro on a Mac). Sizes in rem so they follow the reader's browser setting. */
   --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
@@ -40,7 +44,7 @@
   --text-base: 0.9375rem; /* 15px: body */
   --text-lg: 1.0625rem;   /* 17px: lede, section titles */
   --text-xl: 1.3125rem;   /* 21px: card titles */
-  --text-2xl: 1.875rem;   /* 30px: an email's title */
+  --text-2xl: 1.5rem;     /* 24px: an email's title, a clear step below the page title */
   --text-3xl: 2.125rem;   /* 34px: page titles */
   --text-display: 2.75rem;
   --leading-tight: 1.2;
@@ -61,15 +65,30 @@
   --space-9: 3rem;
   --space-10: 4rem;
 
-  /* Shape */
-  --radius-sm: 0.5rem;
+  /* Rhythm. Every distance on a page is one of these; nothing is set by eye.
+   *   section  between the blocks of a page: banner, tabs, title, each section, the cards of a page
+   *   group    between the cards of one thing: an email's cards, its notices
+   *   tight    a line and the line that explains it: a title and its meta, a title and its summary */
+  --gap-section: var(--space-6);   /* 24 */
+  --gap-group: var(--space-3);     /* 12 */
+  --gap-tight: var(--space-1);     /* 4 */
+  /* Inside every card, notice and row: 20 at the sides, so text lines up from one card to the next. Overlays get 24. */
+  --pad-surface: var(--space-5);
+  --pad-overlay: var(--space-6);
+  /* A row in a card (a field, a setting, a fold's title bar, a recruiter); a compact row (a link, a row in a notice). */
+  --row-height: 3.25rem;           /* 52 */
+  --row-height-compact: 2.75rem;   /* 44 */
+
+  /* Shape: three radii. lg for a surface on the page (card, notice, banner, dialog); md for what sits inside one (a
+   * field, a row's highlight, a nested panel); pill for controls and tags. */
   --radius-md: 0.75rem;
   --radius-lg: 1.125rem;
   --radius-pill: 999px;
 
-  /* Size */
+  /* Size: two control heights. Regular (36) on the page; small (30) in the header, on cards and in notices. */
   --control-height: 2.25rem;
   --control-height-sm: 1.875rem;
+  --tag-height: 1.375rem;
   --icon-size: 1.125rem;
   --header-height: 3.25rem;
   --content-width: 61.25rem;   /* 980px: every page's column, header included, so edges never move between pages */
@@ -127,6 +146,8 @@
     --color-border: rgb(0 0 0 / 0.24);
     --color-border-strong: rgb(0 0 0 / 0.45);
     --shadow-surface: 0 0 0 1px var(--color-border-strong);
+    --focus-ring: 2px solid var(--color-accent);
+    --color-chrome: var(--color-page);
   }
   :root[data-theme="dark"] {
     --color-text-secondary: #e5e5ea;
@@ -141,5 +162,8 @@
   :root {
     --gutter: 1rem;
     --header-height: 3rem;
+    /* A phone: every surface's inner padding steps down together, and so does the gap between sections. */
+    --pad-surface: var(--space-4);
+    --gap-section: var(--space-5);
   }
 }

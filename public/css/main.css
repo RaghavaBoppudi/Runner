@@ -10,7 +10,7 @@
  *   utilities   single-purpose helpers (.visually-hidden, .muted…), allowed to override anything
  *
  * Principles: one accent colour, used only for what to press and what is selected; red means a problem and ochre
- * "check this"; nothing moves on its own; every surface is solid. */
+ * "check this"; nothing moves on its own; content sits on solid surfaces, and only the header is a translucent material. */
 @layer tokens, base, layout, components, pages, utilities;
 
 @import url("tokens.css") layer(tokens);

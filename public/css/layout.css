@@ -13,21 +13,27 @@
   top: var(--space-2);
   left: var(--space-2);
   padding: var(--space-2) var(--space-4);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   border: 1px solid var(--color-border-strong);
   background: var(--color-surface);
   translate: 0 calc(-100% - var(--space-4));
 }
 .skip-link:focus-visible { translate: none; }
 
-/* ── Header: solid, sticky, one hairline under it ────────────────────────── */
+/* ── Header: a sticky bar of translucent material, one hairline under it ─── */
+/* The page scrolls under it, blurred, as under a Mac toolbar. Reduce Transparency and Increase Contrast make it solid. */
 .app-header {
   position: sticky;
   z-index: var(--z-header);
   top: 0;
   padding-top: env(safe-area-inset-top);
   border-bottom: 1px solid var(--color-border);
-  background: var(--color-page);
+  background: var(--color-chrome);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  backdrop-filter: saturate(180%) blur(20px);
+}
+@media (prefers-reduced-transparency: reduce) {
+  .app-header { background: var(--color-page); -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
 .app-header__inner {
   display: grid;
@@ -59,25 +65,28 @@
 .app-header__actions { justify-self: end; display: flex; align-items: center; gap: var(--space-1); margin-right: calc(-1 * var(--space-2)); }
 
 @media (width < 56rem) {
-  .header-search { width: var(--control-height); padding: 0; justify-content: center; }
+  /* Collapsed to its glyph, the search button is drawn like the header's other icon buttons: same size, no fill. */
+  .header-search { width: var(--control-height-sm); padding: 0; justify-content: center; background: transparent; color: var(--color-text-secondary); }
   .header-search span { display: none; }
 }
 
 /* ── Main column ─────────────────────────────────────────────────────────── */
-.app-main { padding-block: var(--space-6) calc(var(--space-10) + env(safe-area-inset-bottom)); }
-.page { margin-top: var(--space-6); }
+/* Banner, tabs, the page and the footer are a column with one gap between them, the same gap as from the header to
+ * the first of them, so the distance never depends on which of them a page happens to have. */
+.app-main { padding-block: var(--gap-section) calc(var(--space-10) + env(safe-area-inset-bottom)); }
+.app-main > .container { display: flex; flex-direction: column; gap: var(--gap-section); }
 
 .page-title { font-size: var(--text-3xl); letter-spacing: var(--tracking-tight); }
-.page > .page-title, .page > .stack > .page-title { margin-bottom: var(--space-6); }
+.page > .page-title, .page > .stack > .page-title { margin-bottom: var(--gap-section); }
 .lede { margin-top: var(--space-2); color: var(--color-text-secondary); font-size: var(--text-lg); }
 
-/* Section tabs under the heatmap on Drafts, Sent, Boards and Recruiters. */
-.section-tabs { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-top: var(--space-6); }
+/* Section tabs under the banner on Drafts, Sent, Boards and Recruiters. */
+.section-tabs { display: flex; flex-wrap: wrap; gap: var(--space-1); }
 .section-tabs a {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  min-height: 2.125rem;
+  min-height: var(--control-height);
   padding: 0 var(--space-4);
   border-radius: var(--radius-pill);
   color: var(--color-text-secondary);
@@ -88,17 +97,18 @@
 .section-tabs a:active { background: var(--color-fill); }
 .section-tabs a[aria-current="page"] { background: var(--color-fill); color: var(--color-text); }
 
-/* Only what needs attention, each item a link to where it is fixed. */
+/* Only what needs attention, each item a link to where it is fixed. Quiet gray for a state you chose (sending paused);
+ * tinted red only when something is actually broken. */
 .banner {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1) var(--space-5);
-  margin-top: var(--space-5);
-  padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-md);
-  background: var(--color-bad-soft);
+  padding: var(--space-3) var(--pad-surface);
+  border-radius: var(--radius-lg);
+  background: var(--color-fill);
   font-size: var(--text-sm);
 }
+.banner:has(.text-bad) { background: var(--color-bad-soft); }
 .banner a { color: var(--color-text); font-weight: 500; }
 .banner a.text-bad { color: var(--color-bad); }
 
@@ -138,13 +148,14 @@
 .fab:active { scale: 0.92; }
 
 /* Generic arrangements. */
-.stack { display: flex; flex-direction: column; gap: var(--space-5); }
+.stack { display: flex; flex-direction: column; gap: var(--gap-section); }
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
 .toolbar > .page-title { margin-right: auto; }
-.page > .toolbar:first-child { margin-bottom: var(--space-6); }
+/* A page title, alone or in its toolbar, stands one section's distance above the page's content. */
+.toolbar:has(> .page-title):not(.page-head > *) { margin-bottom: var(--gap-section); }
 /* A page title with its toolbar and a line of context under it. */
-.page-head { margin-bottom: var(--space-6); }
-.page-head__summary { margin-top: var(--space-1); color: var(--color-text-secondary); font-size: var(--text-sm); }
+.page-head { margin-bottom: var(--gap-section); }
+.page-head__summary { margin-top: var(--gap-tight); color: var(--color-text-secondary); font-size: var(--text-sm); }
 .inline-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 
 .empty-state {
@@ -157,14 +168,17 @@
   font-size: var(--text-lg);
   text-align: center;
 }
-.empty-state h1, .empty-state h2 { color: var(--color-text); font-size: 1.625rem; letter-spacing: var(--tracking-tight); }
+.empty-state h1, .empty-state h2 { color: var(--color-text); font-size: var(--text-2xl); letter-spacing: var(--tracking-tight); }
 .empty-state--small { min-height: 0; padding: var(--space-6) var(--space-4); font-size: var(--text-base); }
 
 @media (width < 47.5rem) {
-  .app-main { padding-top: var(--space-4); }
   /* The four tabs stay on one line and scroll sideways if they must, rather than wrapping. */
   .section-tabs { flex-wrap: nowrap; gap: 0; margin-inline: calc(-1 * var(--gutter)); padding-inline: var(--gutter); overflow-x: auto; scrollbar-width: none; }
   .section-tabs a { flex: none; padding-inline: var(--space-3); }
   .page-title { font-size: 1.75rem; }
   .fab { width: 3rem; height: 3rem; }
 }
+
+/* The activity heatmap, below the page's own content: set apart by a hairline and space, so it reads as history and
+ * never competes with the jobs above it. */
+.app-footer { margin-top: var(--gap-section); padding-top: var(--gap-section); border-top: 1px solid var(--color-border); }

@@ -10,8 +10,11 @@ import { icon } from '../icons.js';
 
 // Insight Global has no date filter and a loose keyword search, so: single terms, Contract only, newest first.
 const insightGlobalUrl = (slug) => `https://insightglobal.com/jobs/search/all/${slug}?${new URLSearchParams({ jobTypes: 'Contract', sortBy: 'mostRecent', page: '1', size: '50' })}`;
-// Indeed: last 24 hours, Contract, newest first. Quotes keep multi-word terms together.
-const indeedUrl = (q) => `https://www.indeed.com/jobs?${new URLSearchParams({ q, l: 'United States', fromage: '1', sort: 'date', sc: '0kf:jt(contract);' })}`;
+// Indeed: last 3 days, Contract, newest first, nationwide. Quotes keep multi-word terms together.
+// Each of these was a way to get "no results": l='United States' (Indeed wants a city, ZIP, "Remote" or nothing, and an
+// unparsed location returns zero jobs), the contract filter packed into sc= (jt=contract is the plain filter), and a
+// 24-hour window on top of an exact phrase and Contract (Indeed's day buckets are 1, 3, 7, 14; 1 is too thin for niche contracts).
+const indeedUrl = (q) => `https://www.indeed.com/jobs?${new URLSearchParams({ q, l: '', jt: 'contract', fromage: '3', sort: 'date' })}`;
 // Monster: today only, United States (otherwise it guesses a city and searches around it). No contract filter.
 const monsterUrl = (q) => `https://www.monster.com/jobs/search?${new URLSearchParams({ q, where: 'United States', page: '1', recency: 'today' })}`;
 
@@ -29,7 +32,7 @@ const BOARDS = [
     searches: [['Machine Learning', insightGlobalUrl('machine-learning')], ['LLM', insightGlobalUrl('llm')], ['Generative AI', insightGlobalUrl('generative-ai')], ['MLOps', insightGlobalUrl('mlops')]],
   },
   {
-    name: 'Indeed', sub: 'Last 24 hours · Contract · newest first',
+    name: 'Indeed', sub: 'Last 3 days · Contract · newest first',
     note: 'Indeed may ask you to verify you’re human first. No Third Party filter, so direct-client contracts show too; many posts repeat Dice and staffing-firm listings.',
     searches: TERMS.map(([label, q]) => [label, indeedUrl(q)]),
   },

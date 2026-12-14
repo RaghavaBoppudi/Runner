@@ -1,4 +1,4 @@
-/* The activity heatmap: one square per day, one column per week, at the left edge of the page column.
+/* The activity heatmap: one square per day, one column per week, at the foot of the page column.
  * The squares are a fixed size, like GitHub's; the grid grows rightward as history piles up, and once it is wider
  * than the column it scrolls sideways (opening on the newest week). */
 

@@ -28,7 +28,7 @@ function quickActions() {
     title: 'Quick actions',
     body: row({
       label: 'Refresh',
-      detail: `Checks nvoids and Dice for new postings, re-reads your resume folder, and re-matches everything in Ready and every Apply on Dice / Low resume fit posting (emails you edited keep their text). ${when} <span class="js-refresh-status" role="status"></span>`,
+      detail: `Checks nvoids and Dice for new postings. Waiting drafts keep their resume match until you click Rescan resumes in the header. ${when} <span class="js-refresh-status" role="status"></span>`,
       control: `<button type="button" class="btn btn--small" data-refresh ${action('refreshAll', EL)}>${swapLabel('Refresh', 'Refreshing…')}</button>`,
     }) + row({
       label: 'Appearance', detail: 'Stays as you set it.',

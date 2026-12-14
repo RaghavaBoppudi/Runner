@@ -2,10 +2,13 @@
 
 *, *::before, *::after { box-sizing: border-box; }
 
+/* The root keeps the reader's own font size (16px by default), so 1rem is always that and every rem token means what
+ * its comment says. Body text is set a step smaller on body, never on html: on html it would shrink 1rem itself and
+ * with it every space, radius and control in the app. */
 html {
   background: var(--color-page);
   color: var(--color-text);
-  font: 400 var(--text-base) / var(--leading-normal) var(--font-sans);
+  font: 400 1rem / var(--leading-normal) var(--font-sans);
   -webkit-text-size-adjust: 100%;
   -webkit-font-smoothing: antialiased;
   /* No grey flash over a tapped control: every control shows its own pressed state instead. */
@@ -19,7 +22,7 @@ html {
 /* An open dialog or drawer holds the page still behind it. */
 html:has(dialog[open], .drawer.is-open) { overflow: hidden; }
 
-body { margin: 0; min-height: 100dvh; }
+body { margin: 0; min-height: 100dvh; font-size: var(--text-base); }
 
 h1, h2, h3, h4, p, ul, ol, figure, blockquote, pre { margin: 0; }
 h1, h2, h3, h4 { font-weight: 600; line-height: var(--leading-tight); text-wrap: balance; }
@@ -35,7 +38,7 @@ a { color: var(--color-accent-text); text-decoration: none; }
 @media (hover: hover) { a:hover { text-decoration: underline; text-underline-offset: 0.15em; } }
 
 /* A ring for keyboard focus only: browsers match :focus-visible on Tab, not on a click or tap. */
-:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+:focus-visible { outline: var(--focus-ring); outline-offset: 1px; }
 
 ::selection { background: color-mix(in srgb, var(--color-accent) 30%, transparent); }
 
@@ -82,6 +85,8 @@ textarea {
 :where(input, select, textarea):disabled { color: var(--color-text-secondary); }
 :where(input, textarea)[aria-invalid="true"] { border-color: var(--color-bad); }
 input[type="checkbox"], input[type="radio"] { width: 1rem; height: 1rem; margin: 0; accent-color: var(--color-accent); }
+/* Every search field is a capsule, like every button; text fields and text areas keep the rounded rectangle. */
+:where(input[type="search"]) { border-radius: var(--radius-pill); }
 input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; }
 
 summary { list-style: none; cursor: pointer; }

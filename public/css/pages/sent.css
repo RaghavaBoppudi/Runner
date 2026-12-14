@@ -1,6 +1,6 @@
 /* Sent: today and this week against the cap. */
 .stats { display: grid; grid-template-columns: 1fr 1fr; }
-.stat { min-width: 0; padding: var(--space-6); }
+.stat { min-width: 0; padding: var(--pad-surface); }
 .stat + .stat { border-left: 1px solid var(--color-border); }
 .stat__label { color: var(--color-text-secondary); font-size: var(--text-md); }
 .stat__value { display: flex; align-items: baseline; gap: var(--space-2); margin-top: 2px; }

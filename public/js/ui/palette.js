@@ -4,7 +4,7 @@ import { closest, el } from '../core/dom.js';
 import { post, testSend } from './common-actions.js';
 import { closeDialog } from './dialogs.js';
 import { openPasteSheet } from './paste-sheet.js';
-import { refreshAll } from './refresh.js';
+import { refreshAll, rescanResumes } from './refresh.js';
 import { toggleTheme } from './theme.js';
 
 const flag = (name) => document.body.dataset[name] === '1';
@@ -29,7 +29,8 @@ function commands() {
     ['Log', '', go('/logs')],
     ['Postings read from nvoids', '', go('/scraped')],
     ['Sent_History.md', '', go('/history')],
-    ['Refresh listings and resumes', '', closeThen(refreshAll)],
+    ['Check for new postings', '', closeThen(refreshAll)],
+    ['Rescan resumes', '', closeThen(() => rescanResumes(null))],
     [flag('sendPaused') ? 'Resume sending' : 'Pause sending', '', () => post('/api/pause-sending', { on: !flag('sendPaused') })],
     [flag('dryRun') ? 'Turn dry run off (really send)' : 'Turn dry run on (send nothing)', '', () => post('/api/dry-run', { on: !flag('dryRun') })],
     [flag('watcherPaused') ? 'Resume the nvoids watcher' : 'Pause the nvoids watcher', '', () => post('/api/pause-watcher', { on: !flag('watcherPaused') })],

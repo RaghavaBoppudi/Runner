@@ -82,11 +82,19 @@ function toldField(app) {
 function resumeOptions(app, ranked) {
   const lock = lockFor(app.to_email);
   return ranked.map((r) => {
-    const notes = [`${r.score}%`, r === ranked[0] && 'best', lock && r.folder === lock.resume_folder && 'locked'].filter(Boolean).join(', ');
+    const notes = [`${r.score}%`, r === ranked[0] && 'best', r.uploaded && 'uploaded', lock && r.folder === lock.resume_folder && 'locked'].filter(Boolean).join(', ');
     const disabled = lock && r.folder !== lock.resume_folder;
     return `<option value="${esc(r.folder)}"${r.folder === app.resume_folder ? ' selected' : ''}${disabled ? ' disabled' : ''}>${esc(r.name ?? r.folder)} (${notes})</option>`;
-  }).join('');
+  }).join('') + `<hr><option value="${UPLOAD}">Upload Resume…</option>`;
 }
+
+/**
+ * Upload a resume for this email only: it is scored against this job, added to the menu and picked. Like "Other…" in a
+ * Mac pop-up menu, it is the Resume menu's last item; picking it opens this hidden file chooser (public/js/pages/queue.js).
+ * No name attribute, so the file is never part of what Approve sends.
+ */
+const UPLOAD = '__upload__';
+const uploadInput = (app) => `<input type="file" class="visually-hidden" tabindex="-1" aria-hidden="true" data-upload-resume accept=".docx,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" ${onChange('uploadResume', app.id, EL)}>`;
 
 /**
  * Cc is one pick from your saved list (Settings), defaulting to the first saved address alphabetically. A stored Cc
@@ -140,7 +148,7 @@ export function draftView(app, job) {
     : [skip,
       `<button type="button" class="btn" data-act="rematch" ${action('cardAction', `/api/rematch/${app.id}`, app.id, EL, '')}>Re-match</button>`,
       status,
-      `<button type="button" class="btn btn--primary btn--large" data-act="approve" ${action('approveCard', app.id, EL)} title="Approve and queue">Approve</button>`]
+      `<button type="button" class="btn btn--primary" data-act="approve" ${action('approveCard', app.id, EL)} title="Approve and queue">Approve</button>`]
   ).join('');
 
   // The message each resume would send. An edited message is yours and stays whatever you pick (body: null).
@@ -165,7 +173,7 @@ export function draftView(app, job) {
   return `<article class="draft" id="app-${app.id}" data-id="${app.id}">
 ${jobHeader(job, { kicker, notices: current.notices })}
 <section class="card form" aria-label="Email">
-  <div class="field"><label class="field__label" for="resume-${app.id}">Resume</label><span class="select"><select id="resume-${app.id}" name="resume_folder">${resumeOptions(app, ranked)}</select></span></div>
+  <div class="field"><label class="field__label" for="resume-${app.id}">Resume</label><span class="select"><select id="resume-${app.id}" name="resume_folder">${resumeOptions(app, ranked)}</select></span>${uploadInput(app)}</div>
   <div class="field"><label class="field__label" for="to-${app.id}">To</label><input id="to-${app.id}" name="to_email" type="email" value="${esc(app.to_email)}"${disabled}></div>
   <div class="field"><label class="field__label" for="cc-${app.id}">Cc</label>${ccSelect(app, disabled)}</div>
   <div class="field"><label class="field__label" for="subject-${app.id}">Subject</label><input id="subject-${app.id}" type="text" name="subject" value="${esc(app.subject)}"${disabled}></div>

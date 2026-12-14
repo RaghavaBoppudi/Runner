@@ -1,4 +1,5 @@
-/* Buttons: .btn, with --primary (the one thing to press), --ghost, --danger, --icon (icon only), --small, --large. */
+/* Buttons: .btn, with --primary (the one thing to press), --ghost, --danger, --icon (icon only), --small. One height per row:
+ * the primary action stands out by its fill, never by being bigger than its neighbours. */
 
 .btn {
   display: inline-flex;
@@ -33,9 +34,11 @@
 .btn--danger { color: var(--color-bad); }
 
 .btn--small { height: var(--control-height-sm); padding: 0 var(--space-3); font-size: var(--text-sm); }
-.btn--large { height: 2.875rem; padding: 0 var(--space-7); font-size: 1rem; font-weight: 600; }
 
 .btn--icon { width: var(--control-height); padding: 0; background: transparent; color: var(--color-text-secondary); }
+/* In the header every control is the small height, the search field's (here, not in layout.css: the components layer
+ * comes later, so a layout rule could never win over .btn--icon). */
+.app-header .btn--icon { width: var(--control-height-sm); height: var(--control-height-sm); }
 @media (hover: hover) { .btn--icon:hover:not(:disabled) { background: var(--color-fill); color: var(--color-text); } }
 
 /* A busy icon button (Refresh while it runs) spins its glyph. */
