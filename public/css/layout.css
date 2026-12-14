@@ -71,7 +71,7 @@
 .page > .page-title, .page > .stack > .page-title { margin-bottom: var(--space-6); }
 .lede { margin-top: var(--space-2); color: var(--color-text-secondary); font-size: var(--text-lg); }
 
-/* Section tabs under the heatmap on Drafts, Sent, Boards and Recruiters. */
+/* Section tabs under the banner on Drafts, Sent, Boards and Recruiters. */
 .section-tabs { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-top: var(--space-6); }
 .section-tabs a {
   display: inline-flex;
@@ -168,3 +168,7 @@
   .page-title { font-size: 1.75rem; }
   .fab { width: 3rem; height: 3rem; }
 }
+
+/* The activity heatmap, below the page's own content: set apart by a hairline and space, so it reads as history and
+ * never competes with the jobs above it. */
+.app-footer { margin-top: var(--space-10); padding-top: var(--space-6); border-top: 1px solid var(--color-border); }
