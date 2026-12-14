@@ -16,7 +16,7 @@ export function postingLink(job, { text = job.title } = {}) {
 export const manualTag = (job) => (job.source === 'manual' ? `<span class="tag">Manual #${job.id ?? job.job_id}</span>` : '');
 
 /** One quiet line under the title: who, where, when. */
-export const jobMeta = (job) =>
+const jobMeta = (job) =>
   joinParts([job.company || job.recruiter_name, location(job) || 'Location not given', job.source === 'manual' ? 'pasted by you' : postedWhen(job), `#${job.id}`].map((p) => p && esc(p)));
 
 /**

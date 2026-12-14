@@ -1,7 +1,8 @@
 // Sent: today and this week against the cap, then every email that left the Queue (sent, skipped, failed, expired or
 // waiting) in one card, searchable by anything in it. Picking one opens it in place. Behaviour: public/js/pages/sent.js.
 import { dailyCap } from '../../core/config.js';
-import { db, getApp, getJob, now } from '../../core/db.js';
+import { db, dbVersion, getApp, getJob, now } from '../../core/db.js';
+import { escapeRegExp } from '../../core/text.js';
 import { toldPlaces } from '../../mail/told.js';
 import { emailView } from '../components/email.js';
 import { fold } from '../components/job.js';
@@ -10,7 +11,8 @@ import { EL, action, esc } from '../html.js';
 import { icon } from '../icons.js';
 import { count, likeTerm, searchTerms } from '../queries.js';
 
-const ROW_LIMIT = 2000;
+const ROW_LIMIT = 2000;     // emails listed
+const SEARCH_LIMIT = 300;   // search results: each carries a snippet of the message or JD, and a search runs as you type
 
 // ── Today and this week against the cap ─────────────────────────────────────
 // Every email that went out, as a big number with a thin bar under it. Accent = sends that count toward the cap
@@ -48,7 +50,7 @@ function meter(label, sent, cap, queued) {
 </div>`;
 }
 
-export function sendMeters() {
+function sendMeters() {
   const today = new Date();
   today.setHours(12, 0, 0, 0);                                       // noon dodges DST edges
   const monday = new Date(today);
@@ -63,15 +65,16 @@ export function sendMeters() {
 
 // ── The list ────────────────────────────────────────────────────────────────
 
-// Searchable by anything in an email: recruiter, address, CC, company, title, subject, message, location, JD.
-const SEARCHABLE = `lower(coalesce(j.title,'') || ' ' || coalesce(j.recruiter_name,'') || ' ' || coalesce(j.recruiter_email,'') || ' ' ||
-  coalesce(j.company,'') || ' ' || coalesce(j.location_jd,'') || ' ' || coalesce(j.location_listed,'') || ' ' || coalesce(j.ref_id,'') || ' ' ||
-  coalesce(a.to_email,'') || ' ' || coalesce(a.sent_cc, a.cc_emails, '') || ' ' || coalesce(a.subject,'') || ' ' || coalesce(a.body,'') || ' ' ||
-  coalesce(a.resume_path,'') || ' ' || coalesce(j.jd_text,''))`;
+// Searchable by anything in an email: recruiter, address, CC, company, title, subject, message, location, JD. Each word
+// must be in one of these columns. Testing them one by one (LIKE ignores ASCII case) stops at the first column that has
+// it, which is much cheaper than lower-casing one long string of every column, JD included, for every email.
+const SEARCHABLE = ['j.title', 'j.recruiter_name', 'j.recruiter_email', 'j.company', 'j.location_jd', 'j.location_listed', 'j.ref_id',
+  'a.to_email', 'coalesce(a.sent_cc, a.cc_emails)', 'a.subject', 'a.body', 'a.resume_path', 'j.jd_text'];
+const wordIn = `(${SEARCHABLE.map((column) => `${column} LIKE ? ESCAPE '\\'`).join(' OR ')})`;
 
 /** "…words around the first hit…" with every searched word in bold: subject, then the message, then the JD. */
 function snippet(row, terms) {
-  const pattern = new RegExp(terms.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'gi');
+  const pattern = new RegExp(terms.map(escapeRegExp).join('|'), 'gi');
   for (const [prefix, source] of [['', row.subject], ['', row.body], ['JD: ', row.jd_text], ['', row.company]]) {
     const text = String(source ?? '').replace(/\*\*/g, '').replace(/\s+/g, ' ');
     const lower = text.toLowerCase();
@@ -121,24 +124,30 @@ ${body}<span class="list-row__status">${statusText(r)}<button type="button" clas
 ${body}<span class="list-row__status">${statusText(r)}</span></a>${detail}`;
 }
 
-/** The list, its count line, and the meters: the whole page minus the frame, for the page and for in-place refresh. */
-export function sentList({ q = '', open = 0 } = {}) {
+/**
+ * The list, its count line, and the meters: the whole page minus the frame, for the page and for in-place refresh.
+ * stamp: the dbVersion the page's list was drawn at. When the database hasn't changed since, the list is left out
+ * (unchanged: true), so an open Sent page polling every 15 s costs almost nothing while nothing is happening.
+ */
+export function sentList({ q = '', open = 0, stamp = '' } = {}) {
   const query = String(q).trim().slice(0, 200);
   const terms = searchTerms(query);
+  const limit = terms.length ? SEARCH_LIMIT : ROW_LIMIT;
+  const version = dbVersion();
+  if (stamp && stamp === version) {
+    return { stamp: version, unchanged: true, count: listCount(terms, null), stats: sendMeters() };
+  }
   // A duplicate draft retired because nvoids reposted the job (repostedAs in drafts/rules.js) was never your decision
   // and never sent, so it isn't listed. The newer copy is the one in the Queue.
   const where = `a.status IN ('sent','failed','skipped','sending','expired','queued')
     AND NOT (a.status = 'skipped' AND (a.error LIKE 'Reposted on nvoids as #%' OR a.error LIKE 'repost of #%'))
-    ${terms.map(() => ` AND ${SEARCHABLE} LIKE ? ESCAPE '\\'`).join('')}`;
+    ${terms.map(() => ` AND ${wordIn}`).join('')}`;
   // Body and JD only when searching (for the snippet); the plain list stays light.
   const rows = db.prepare(`
     SELECT a.id, a.to_email, a.resume_folder, a.match_score, a.error, a.status, a.sent_at, a.updated_at, a.delivered_as,
            j.title, j.recruiter_name, j.company${terms.length ? ', a.subject, a.body, j.jd_text' : ''}
     FROM applications a JOIN jobs j ON j.id = a.job_id
-    WHERE ${where} ORDER BY COALESCE(a.sent_at, a.updated_at) DESC LIMIT ${ROW_LIMIT}`).all(...terms.map(likeTerm));
-  // The count is emails that actually went out; skipped, expired, failed and queued rows are listed but never counted.
-  const total = count(`SELECT COUNT(*) n FROM applications WHERE status = 'sent'`);
-  const shownSent = rows.filter((r) => r.status === 'sent').length;
+    WHERE ${where} ORDER BY COALESCE(a.sent_at, a.updated_at) DESC LIMIT ${limit}`).all(...terms.flatMap((t) => SEARCHABLE.map(() => likeTerm(t))));
   const told = toldPlaces();
   const list = rows.map((r) => sentRow(r, { terms, open, told })).join('')
     || `<div class="empty-state empty-state--small">${terms.length ? `No email matches “${esc(query)}”.` : 'Nothing has been sent yet.'}</div>`;
@@ -146,9 +155,21 @@ export function sentList({ q = '', open = 0 } = {}) {
     query,
     searching: terms.length > 0,
     list,
-    count: terms.length ? `${shownSent}${rows.length >= ROW_LIMIT ? '+' : ''} of ${fmtN(total)} sent` : `${fmtN(total)} sent`,
+    count: listCount(terms, rows, limit),
     stats: sendMeters(),
+    stamp: version,
   };
+}
+
+/**
+ * "1,105 sent", or for a search "42 of 1,105 sent" (rows: the results; null keeps a search's count as it was). The count
+ * is emails that actually went out; skipped, expired, failed and queued rows are listed but never counted.
+ */
+function listCount(terms, rows, limit) {
+  const total = fmtN(count(`SELECT COUNT(*) n FROM applications WHERE status = 'sent'`));
+  if (!terms.length) return `${total} sent`;
+  if (!rows) return null;
+  return `${rows.filter((r) => r.status === 'sent').length}${rows.length >= limit ? '+' : ''} of ${total} sent`;
 }
 
 export function sentPage({ q = '', open = 0 } = {}) {
@@ -161,6 +182,6 @@ ${s.stats}
   <a class="btn" href="/export/applications.csv">Export CSV</a>
 </div>
 ${fold({ title: s.searching ? 'Results' : 'All sent emails', summary: s.count, open: true, className: 'sent-card',
-    body: `<div class="list-rows" id="sent-list">${s.list}</div>` })}
+    body: `<div class="list-rows" id="sent-list" data-stamp="${esc(s.stamp)}">${s.list}</div>` })}
 </div>`;
 }

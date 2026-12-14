@@ -9,6 +9,7 @@
 import { cleanJd } from './matcher.js';
 import { db } from '../core/db.js';
 import { config } from '../core/config.js';
+import { escapeRegExp } from '../core/text.js';
 
 // nvoids' own ads on the listing: skipped without fetching the job page.
 const ADVERT = /resumes? for just|hrtech offerings|job board software/i;
@@ -152,17 +153,26 @@ const TECH_ROLE_TITLE = /\b(?:engineers?|developers?|programmers?|scientists?|re
 // Vendor blacklist (Vendors tab). A term matches the recruiter's email domain or address, the company
 // name, or appears as a phrase in the JD (e.g. "acme systems" in a gmail posting's signature).
 const blacklistTerms = () => db.prepare(`SELECT term FROM vendor_blacklist`).all().map(r => r.term);
+
+// An address term (abc@cdf.com) blocks that address; a domain or name term (cdf.com, @cdf.com, cdf) blocks every
+// address at a domain containing it.
+function termBlocksAddress(term, address) {
+  const t = term.toLowerCase().trim().replace(/^@/, '');
+  if (!t) return false;
+  return t.includes('@') ? address === t : (address.split('@')[1] ?? '').includes(t);
+}
+
 export function blacklistHit(job) {
   const terms = blacklistTerms();
   if (!terms.length) return '';
-  const email = String(job.recruiter_email ?? job.to_email ?? '').toLowerCase();
+  const email = String(job.recruiter_email ?? job.to_email ?? '').toLowerCase().trim();
   const company = String(job.company ?? '').toLowerCase();
   const text = `${job.title ?? ''}\n${job.jd_text ?? ''}`.toLowerCase();
   for (const term of terms) {
     const t = term.toLowerCase().trim();
     if (!t) continue;
-    if (t.includes('@') ? email === t : email.split('@')[1]?.includes(t.replace(/^@/, ''))) return term;
-    const re = new RegExp(`(?<![a-z0-9])${t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s*')}(?![a-z0-9])`, 'i');
+    if (termBlocksAddress(term, email)) return term;
+    const re = new RegExp(`(?<![a-z0-9])${escapeRegExp(t).replace(/\s+/g, '\\s*')}(?![a-z0-9])`, 'i');
     if (re.test(company) || re.test(text)) return term;
   }
   return '';
@@ -171,12 +181,8 @@ export function blacklistHit(job) {
 // The address-only check used at the last step (deliver) and for CC lists: an address term blocks that address;
 // a domain or name term blocks every address at a matching domain.
 export function blockedAddress(address) {
-  const e = String(address ?? '').toLowerCase().trim(), d = e.split('@')[1] ?? '';
-  for (const term of blacklistTerms()) {
-    const t = term.toLowerCase().trim().replace(/^@/, '');
-    if (t && (t.includes('@') ? e === t : d.includes(t))) return term;
-  }
-  return '';
+  const e = String(address ?? '').toLowerCase().trim();
+  return blacklistTerms().find((term) => termBlocksAddress(term, e)) ?? '';
 }
 
 export function classify(job) {

@@ -2,8 +2,8 @@
 // in four groups: New (posted in the last few minutes), Needs attention (held or failed), Ready, and Queued in sending
 // order. ‹ › step through it without opening it. Behaviour: public/js/pages/queue.js.
 import { config } from '../../core/config.js';
-import { db, getApp, getJob } from '../../core/db.js';
-import { repostedAs } from '../../drafts/rules.js';
+import { db, getApp, getJob, rankingOf } from '../../core/db.js';
+import { isOpen, repostedAs } from '../../drafts/rules.js';
 import { isPriority, queuedInOrder } from '../../mail/mailer.js';
 import { expireStaleDrafts } from '../../sources/pipeline.js';
 import { draftView, queuedView } from '../components/draft.js';
@@ -12,24 +12,44 @@ import { EL, action, esc, swapLabel } from '../html.js';
 import { icon } from '../icons.js';
 
 const LIST_LIMIT = 250;   // drafts rendered per group; the rest are counted and found by filtering
-const OPEN = new Set(['draft', 'held', 'failed']);
 
 const bestScore = (r) => r.best_match_score ?? r.match_score ?? -1;
 const byMatch = (a, b) => bestScore(b) - bestScore(a) || b.job_id - a.job_id;
 const byNewest = (a, b) => listedAt(b) - listedAt(a) || b.id - a.id;
 const isHot = (r) => r.status === 'draft' && r.source !== 'manual' && isPriority(r);
 
-function queueRows() {
+// Each draft's best-scoring resume, kept per draft: ranking_json holds every resume's matched and missing skills, so
+// parsing it for every draft on every draw (and every 8 s while the Queue polls) was most of the cost of the list. An
+// entry is reused while the draft's updated_at and the ranking's length are unchanged (updateApp always moves
+// updated_at), so a re-match is picked up on the next draw.
+const bestCache = new Map();   // application id → { stamp, best }
+const RANKING_OF = db.prepare(`SELECT ranking_json FROM applications WHERE id = ?`);
+function bestOf(row) {
+  const stamp = `${row.updated_at}|${row.ranking_length}`;
+  const hit = bestCache.get(row.id);
+  if (hit?.stamp === stamp) return hit.best;
+  const best = rankingOf(RANKING_OF.get(row.id) ?? {})
+    .reduce((top, c) => (Number.isFinite(c.score) && (!top || c.score > top.score) ? c : top), null);
+  bestCache.set(row.id, { stamp, best });
+  return best;
+}
+
+/** Every draft waiting on you (Ready, Needs attention), newest posting first; with after, only drafts newer than it. */
+function queueRows({ after = 0 } = {}) {
   expireStaleDrafts();
-  return db.prepare(`
-    SELECT a.id, a.job_id, a.status, a.resume_folder, a.match_score, a.ranking_json, a.to_email, a.created_at, a.hold_kind,
-           j.title, j.company, j.recruiter_name, j.posted_utc, j.scraped_at, j.source
+  const rows = db.prepare(`
+    SELECT a.id, a.job_id, a.status, a.resume_folder, a.match_score, a.to_email, a.created_at, a.updated_at, a.hold_kind,
+           octet_length(a.ranking_json) ranking_length, j.title, j.company, j.recruiter_name, j.posted_utc, j.scraped_at, j.source
     FROM applications a JOIN jobs j ON j.id = a.job_id
-    WHERE a.status IN ('draft','held','failed') ORDER BY a.job_id DESC`).all().map((row) => {
-    const best = JSON.parse(row.ranking_json || '[]')
-      .reduce((top, c) => (Number.isFinite(c.score) && (!top || c.score > top.score) ? c : top), null);
+    WHERE a.status IN ('draft','held','failed') AND a.id > ? ORDER BY a.job_id DESC`).all(after).map((row) => {
+    const best = bestOf(row);
     return { ...row, best_match_score: best?.score ?? row.match_score, best_resume_folder: best?.folder ?? row.resume_folder };
   });
+  if (!after && bestCache.size > rows.length * 2) {   // drafts that left the Queue
+    const open = new Set(rows.map((r) => r.id));
+    for (const id of bestCache.keys()) if (!open.has(id)) bestCache.delete(id);
+  }
+  return rows;
 }
 
 /** One row in the drafts list. kind: hot | attention | ready | queued. */
@@ -56,16 +76,16 @@ function listItem(r, kind) {
 /** Drafts newer than `after`, for the list to add in place. replaces: older drafts of the same job (reposts). */
 export function freshItems(after) {
   const replaced = db.prepare(`SELECT id FROM applications WHERE status = 'skipped' AND error = ?`);
-  return queueRows().filter((r) => r.id > after && r.status === 'draft').reverse().slice(-50).map((r) => {
+  return queueRows({ after }).filter((r) => r.status === 'draft').reverse().slice(-50).map((r) => {
     const kind = isHot(r) ? 'hot' : 'ready';
     return { id: r.id, kind, title: cleanTitle(r.title ?? ''), html: listItem(r, kind), replaces: replaced.all(repostedAs(r.job_id)).map((x) => x.id) };
   });
 }
 
 /** The card for one email in the Queue, or '' when it is no longer there. */
-export function queueCard(app) {
+function queueCard(app) {
   if (!app) return '';
-  if (OPEN.has(app.status)) return draftView(app, getJob(app.job_id));
+  if (isOpen(app.status)) return draftView(app, getJob(app.job_id));
   if (app.status === 'queued') return queuedView(app, getJob(app.job_id));
   return '';
 }

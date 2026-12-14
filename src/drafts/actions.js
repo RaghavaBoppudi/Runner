@@ -1,12 +1,13 @@
 // Everything you can do to a draft from the dashboard. Approving only QUEUES the email — the paced
 // mailer (mailer.js) sends it, after re-checking the vendor rules.
-import { db, now, logEvent, audit, setJobStatus, getApp, getJob, updateApp, getState, setState } from '../core/db.js';
+import { db, now, today, logEvent, audit, setJobStatus, getApp, getJob, updateApp, rankingOf, rankingEntry, getState, setState } from '../core/db.js';
 import { existsSync } from 'node:fs';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { isUploadId, listResumeFiles, rankResumes, scoreUploadAt, scoreUploadedResume } from '../matching/resumes.js';
 import { config } from '../core/config.js';
 import { buildDraft, assertNoSourceMention, assertNoJobDetails, normalizeCcEmails, ccFor } from '../mail/email.js';
-import { lockFor, lockLabel, parseVendor, tomorrow, nextMonday, whereIs } from './rules.js';
-import { blacklistHit, blockedAddress, classify } from '../matching/filters.js';
+import { isOpen, lockFor, lockLabel, parseVendor, tomorrow, nextMonday, whereIs } from './rules.js';
+import { blacklistHit, classify } from '../matching/filters.js';
 
 const jobOf = (app) => getJob(app.job_id);
 
@@ -16,7 +17,6 @@ function mustGet(id) {
   return app;
 }
 
-// Switch a draft to another resume folder. Rewrites the text unless you've edited it.
 // CC for one email. If it is just your saved CC list (Status → Cc on every email), store null: the list is then
 // read at send time, so changing it later reaches emails already in the queue. Only a CC you changed on this
 // email is kept as its own.
@@ -31,7 +31,7 @@ function ccToStore(raw, to) {
 // A resume this email can use: one in your resume folder, or one you uploaded for this email (kept in its ranking).
 function resumeFileFor(app, folder) {
   if (isUploadId(folder)) {
-    const up = JSON.parse(app.ranking_json || '[]').find(r => r.uploaded && r.folder === String(folder));
+    const up = rankingOf(app).find(r => r.uploaded && r.folder === String(folder));
     if (!up) throw new Error('That uploaded resume belongs to another email. Upload it again on this one.');
     if (!existsSync(up.path)) throw new Error(`The uploaded file ${up.name} is missing from ${up.path}. Upload it again.`);
     return { folder: up.folder, path: up.path };
@@ -41,11 +41,11 @@ function resumeFileFor(app, folder) {
   return file;
 }
 
+// Switch a draft to another resume folder. Rewrites the text unless you've edited it.
 function switchResume(app, folder) {
   const file = resumeFileFor(app, folder);
   if (file.folder === app.resume_folder) return app;
-  const ranked = JSON.parse(app.ranking_json || '[]');
-  const entry = ranked.find(r => r.folder === file.folder) ?? { folder: file.folder, matched: [] };
+  const entry = rankingEntry(app, file.folder);
   const fields = { resume_folder: file.folder, resume_path: file.path, match_score: entry.score ?? null };
   if (app.body === app.auto_body) {
     const d = buildDraft(jobOf(app), entry, { thin: Boolean(app.thin) });
@@ -60,7 +60,7 @@ function switchResume(app, folder) {
 // rewritten for the new resume (switchResume), matching what the page already shows.
 export function setResume(id, folder) {
   const app = mustGet(id);
-  if (!['draft', 'failed', 'held'].includes(app.status)) throw new Error(`Can't change the resume: this email is ${whereIs(app.status)}.`);
+  if (!isOpen(app.status)) throw new Error(`Can't change the resume: this email is ${whereIs(app.status)}.`);
   const lock = lockFor(app.to_email);
   if (lock && String(folder) !== lock.resume_folder) throw new Error(`${lockLabel(lock)} is locked to the ${lock.resume_folder} resume (Settings → Resume locks).`);
   const before = app.resume_folder, after = switchResume(app, folder);
@@ -72,16 +72,16 @@ export function setResume(id, folder) {
 // file with the same name again replaces it. Returns the new entry's score.
 export async function uploadResume(id, fileName, bytes) {
   const app = mustGet(id);
-  if (!['draft', 'failed', 'held'].includes(app.status)) throw new Error(`Can't change the resume: this email is ${whereIs(app.status)}.`);
+  if (!isOpen(app.status)) throw new Error(`Can't change the resume: this email is ${whereIs(app.status)}.`);
   const job = jobOf(app);
   const entry = await scoreUploadedResume({ appId: app.id, fileName, bytes, jdText: job.jd_text || job.title, title: job.title });
   const now_ = mustGet(id);   // scoring takes a moment: start from the email as it is now
-  const ranked = JSON.parse(now_.ranking_json || '[]').filter(r => r.folder !== entry.folder);
+  const ranked = rankingOf(now_).filter(r => r.folder !== entry.folder);
   updateApp(now_.id, { ranking_json: JSON.stringify([...ranked, entry]) });
   logEvent('info', 'resume_uploaded', app.job_id, `Uploaded ${entry.name} for this email: ${entry.score}% match`, { path: entry.path });
   const lock = lockFor(now_.to_email);
   if (lock) return { folder: entry.folder, score: entry.score, picked: false, locked: lock.resume_folder };
-  if (['draft', 'failed', 'held'].includes(now_.status)) {
+  if (isOpen(now_.status)) {
     // Same folder (an upload replaced) still needs the new score and text: clear the pick so switchResume applies it.
     const fresh = getApp(now_.id);
     const base = fresh.resume_folder === entry.folder ? { ...fresh, resume_folder: '' } : fresh;
@@ -95,7 +95,7 @@ export async function uploadResume(id, fileName, bytes) {
 // so switching resumes on an unedited draft gets text rewritten for the new resume.
 export function approve(id, edits = {}) {
   let app = mustGet(id);
-  if (!['draft', 'failed', 'held'].includes(app.status)) throw new Error(`Can't approve: this email is ${whereIs(app.status)}.`);
+  if (!isOpen(app.status)) throw new Error(`Can't approve: this email is ${whereIs(app.status)}.`);
   const to = String(edits.to_email ?? app.to_email).trim();
   if (!parseVendor(to)) throw new Error(`“${to}” isn't a valid email address.`);
   const bl = blacklistHit({ ...jobOf(app), recruiter_email: to });
@@ -133,7 +133,7 @@ export function setVendorStatus({ address, status, on_date = '', note = '' }) {
     return;
   }
   if (!VENDOR_STATUSES[status]) throw new Error(`Unknown status: ${status}`);
-  const d = /^\d{4}-\d{2}-\d{2}$/.test(on_date) ? on_date : now().slice(0, 10);
+  const d = /^\d{4}-\d{2}-\d{2}$/.test(on_date) ? on_date : today();
   db.prepare(`INSERT INTO vendor_status (address, status, on_date, note, updated_at) VALUES (?, ?, ?, ?, ?)
               ON CONFLICT(address) DO UPDATE SET status = excluded.status, on_date = excluded.on_date, note = excluded.note, updated_at = excluded.updated_at`)
     .run(v.address, status, d, String(note).slice(0, 500), now());
@@ -185,7 +185,7 @@ export function skip(id) {
   const app = mustGet(id);
   if (app.status === 'skipped') return;
   if (app.status === 'queued') throw new Error('This email is approved and in Queued, waiting to send. Click Stop and Edit first if you want to skip it.');
-  if (!['draft', 'held', 'failed'].includes(app.status)) throw new Error(`Can't skip: this email is ${whereIs(app.status)}.`);
+  if (!isOpen(app.status)) throw new Error(`Can't skip: this email is ${whereIs(app.status)}.`);
   updateApp(app.id, { status: 'skipped' });
   setJobStatus(app.job_id, 'skipped', 'skipped by you');
   logEvent('info', 'skipped', app.job_id, 'You skipped this draft');
@@ -263,7 +263,7 @@ export async function rematch(id) {
   if (!ranked.length) throw new Error('No resumes found in your resume folder.');
   // Resumes you uploaded for this email are scored again too and stay in the menu, after the library ones.
   const uploads = [];
-  for (const up of JSON.parse(app.ranking_json || '[]').filter(r => r.uploaded)) {
+  for (const up of rankingOf(app).filter(r => r.uploaded)) {
     if (!existsSync(up.path)) continue;
     try { uploads.push(await scoreUploadAt(up.path, job.jd_text || job.title, job.title)); }
     catch (e) { logEvent('warn', 'rematch_upload_failed', app.job_id, `Could not re-score uploaded ${up.name}: ${e.message}`); uploads.push(up); }
@@ -331,7 +331,7 @@ export function rematchSome(ids) {
         try { if ((await rematch(id)).changed) changed++; } catch (e) { logEvent('warn', 'rematch_failed', null, `Draft ${id}: ${e.message}`); }
         done++;
         saveProgress({ done, total: ids.length, changed, running: true });
-        await new Promise(r => setTimeout(r, 40));   // a turn for the dashboard between drafts
+        await sleep(40);   // a turn for the dashboard between drafts
       }
     } finally {
       rematchRunning = false;
@@ -368,14 +368,12 @@ export function refreshDrafts() {
   let n = 0;
   // Approved-but-unsent emails keep your edits; only the old "(City – Job ID: …)" subject tag is fixed.
   for (const app of db.prepare(`SELECT * FROM applications WHERE status IN ('queued','held','failed') AND (subject LIKE '%Job ID%' OR subject LIKE 'Application:%')`).all()) {
-    const ranked = JSON.parse(app.ranking_json || '[]');
-    const entry = ranked.find(r => r.folder === app.resume_folder) ?? { folder: app.resume_folder, matched: [] };
+    const entry = rankingEntry(app, app.resume_folder);
     updateApp(app.id, { subject: buildDraft(jobOf(app), entry, { thin: Boolean(app.thin) }).subject });
     n++;
   }
   for (const app of db.prepare(`SELECT * FROM applications WHERE status = 'draft'`).all()) {
-    const ranked = JSON.parse(app.ranking_json || '[]');
-    const entry = ranked.find(r => r.folder === app.resume_folder) ?? { folder: app.resume_folder, matched: [] };
+    const entry = rankingEntry(app, app.resume_folder);
     const d = buildDraft(jobOf(app), entry, { thin: Boolean(app.thin) });
     if (d.body === app.body && d.subject === app.subject) continue;
     updateApp(app.id, { subject: d.subject, body: d.body, auto_body: d.body });

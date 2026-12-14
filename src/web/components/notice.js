@@ -1,7 +1,7 @@
 // A warning box on a draft. Every warning uses one pattern: a header (title, optional weekly pips, status, a Held
 // badge), its notes, optional actions, then the earlier emails it is about, one row each, linking to Sent.
 // The notice objects come from src/drafts/rules.js (draftNotices) and src/web/components/draft.js.
-//   tone: 'bad' (red) | 'warn' (ochre) | 'info' (plain)
+//   tone: 'bad' (red) | 'warn' (yellow) | 'info' (plain)
 import { capitalize } from '../format.js';
 import { esc, joinParts } from '../html.js';
 

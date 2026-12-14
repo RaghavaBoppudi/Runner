@@ -239,7 +239,7 @@ const CORE_SKILLS = ['Java', 'Spring Boot', 'Microservices', 'REST APIs', 'SQL']
 // changes, so edits apply without a restart. It's your own (gitignored); without one, the neutral
 // resume-lanes.example.json that ships with Runner is used.
 let lanesCache = { mtimeMs: -1, value: null };
-export const lanesPath = () => { const own = join(ROOT, 'resume-lanes.json'); return existsSync(own) ? own : join(ROOT, 'resume-lanes.example.json'); };
+const lanesPath = () => { const own = join(ROOT, 'resume-lanes.json'); return existsSync(own) ? own : join(ROOT, 'resume-lanes.example.json'); };
 function lanes() {
   const path = lanesPath();
   const fallback = { tie_gap: 3 };
@@ -317,10 +317,10 @@ export async function rankResumes(jdText, title = '') {
 // RESUMES_DIR, so it is scored against that one job only and never competes for any other. Its ID starts with
 // UPLOAD_PREFIX, so it can't clash with a library resume of the same file name.
 export const UPLOAD_PREFIX = 'upload:';
-export const UPLOAD_TYPES = new Set(['.docx', '.pdf']);
+const UPLOAD_TYPES = new Set(['.docx', '.pdf']);
 export const UPLOAD_MAX_BYTES = 5 * 1024 * 1024;
 export const isUploadId = (folder) => String(folder ?? '').startsWith(UPLOAD_PREFIX);
-export const uploadsDir = (appId) => join(config.dataDir, 'uploads', String(Number(appId)));
+const uploadsDir = (appId) => join(config.dataDir, 'uploads', String(Number(appId)));
 
 // A safe file name: letters, digits, spaces, dots, dashes and underscores only, no path, the extension kept.
 export function safeUploadName(original) {

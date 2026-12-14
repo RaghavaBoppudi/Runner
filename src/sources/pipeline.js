@@ -1,15 +1,15 @@
 // One poll cycle: new listings → detail → filter → match resume → draft (waits for your approval).
 // processJob returns true when it made a draft.
 import { createHash } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { config } from '../core/config.js';
 import { fetchNewListings, fetchJobDetail, extractPhone, rereadJobDetail } from './nvoids.js';
 import { classify, isAdvert, blacklistHit } from '../matching/filters.js';
 import { rankResumes } from '../matching/resumes.js';
 import { buildDraft } from '../mail/email.js';
 import { lockFor, lockLabel, sameJdAtVendor, openTwins, touched, repostedAs, repostOf } from '../drafts/rules.js';
-import { db, now, logEvent, getState, setState, setJobStatus, getJob, updateApp } from '../core/db.js';
+import { db, now, logEvent, getState, setState, setJobStatus, getJob } from '../core/db.js';
 
-const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const DETAIL_DELAY_MS = 300;   // short pause between one worker's detail-page requests
 const DETAIL_CONCURRENCY = 6;  // detail pages fetched at once
 

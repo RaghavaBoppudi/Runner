@@ -25,7 +25,7 @@ export function fit(textarea) {
   page.scrollTop = y;   // shrinking to auto for a moment must not move the page
 }
 
-export function fitWithin(root) {
+function fitWithin(root) {
   if (nativeSizing || !(root instanceof Element)) return;
   if (root instanceof HTMLTextAreaElement) fit(root);
   else root.querySelectorAll('textarea').forEach(fit);

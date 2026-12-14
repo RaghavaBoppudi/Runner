@@ -16,6 +16,7 @@
 // the posted time. Some posts add "From:" / "Reply to:" blocks and a "Job Description -" heading; both
 // shapes are read. A job page whose name no longer exists is retried under the other name. Which listing
 // layout is live is remembered, and a switch is logged once (Logs tab).
+import { setTimeout as sleep } from 'node:timers/promises';
 import * as cheerio from 'cheerio';
 import { config } from '../core/config.js';
 import { getState, setState, logEvent } from '../core/db.js';
@@ -38,7 +39,6 @@ function otherDetailUrl(url) {
   return DETAIL_LINK.test(url) ? url.replace(/(j|job)_details\.jsp/i, (_, p) => (p.toLowerCase() === 'j' ? 'job_details.jsp' : 'j_details.jsp')) : null;
 }
 
-const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
 async function fetchText(url, attempt = 1) {
   const res = await fetch(url, {
@@ -123,7 +123,7 @@ export function parseListing(html) {
 
 // Source health: when nvoids answers but Runner can't read it (no job links on a full page, or detail pages with no
 // recruiter email), the dashboard says so instead of going quiet. Cleared as soon as reading works again.
-export const SOURCE_PROBLEM = 'source_problem';
+const SOURCE_PROBLEM = 'source_problem';
 function sourceProblem(msg) {
   if (getState(SOURCE_PROBLEM, '') === msg) return;
   setState(SOURCE_PROBLEM, msg);
@@ -131,7 +131,7 @@ function sourceProblem(msg) {
   else logEvent('info', 'source_ok', null, 'nvoids reads normally again');
 }
 
-export async function fetchListingPage(page = 0) {
+async function fetchListingPage(page = 0) {
   const html = await fetchText(`${config.baseUrl}/index.jsp?p=${page}`);
   const { jobs, kinds } = parseListing(html);
   if (jobs.length) { noteLayout(kinds.old > kinds.new ? 'old' : 'new'); if (getState(SOURCE_PROBLEM, '').startsWith('nvoids changed its listing')) sourceProblem(''); }
@@ -144,7 +144,7 @@ export async function fetchListingPage(page = 0) {
 
 // Detail pages: if the last 10 in a row had no recruiter email, the detail layout has probably changed.
 let noEmailStreak = 0;
-export function noteDetail(parsed) {
+function noteDetail(parsed) {
   if (parsed.recruiter_email) {
     noEmailStreak = 0;
     if (getState(SOURCE_PROBLEM, '').startsWith('nvoids changed its job pages')) sourceProblem('');
@@ -183,7 +183,7 @@ function isChromeCell(c, i) {
   if (i === 0 && / at /.test(t) && t.length < 200 && !/\n/.test(c.trim())) return true; // title row
   return false;
 }
-export function postBody(cells) {
+function postBody(cells) {
   const lines = cells.filter((c, i) => !isChromeCell(c, i)).join('\n')
     .split('\n').map(l => l.replace(/[ \t]+/g, ' ').trim());
 

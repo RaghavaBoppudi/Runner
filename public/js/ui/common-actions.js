@@ -1,5 +1,5 @@
 // Actions any page's markup can name (data-action / data-change, see core/actions.js).
-import { post as postJSON } from '../core/api.js';
+import { getJSON, post as postJSON } from '../core/api.js';
 import { plainClick, setLabel } from '../core/dom.js';
 import { alert, choose, confirm } from './dialogs.js';
 
@@ -46,7 +46,7 @@ export async function stopQueued(id, button) {
 
 export async function testSend(button) {
   let resumes = [];
-  try { ({ resumes } = await (await fetch('/api/resumes')).json()); } catch { /* handled below */ }
+  try { ({ resumes } = await getJSON('/api/resumes')); } catch { /* handled below */ }
   if (!resumes.length) { alert('No resumes found. Add a .docx resume to your resume folder first.'); return; }
   const folder = await choose('Send a test email to your own address with which resume?',
     resumes.map((r) => ({ value: r.folder, label: r.name })), resumes[0].folder, { ok: 'Send Test' });

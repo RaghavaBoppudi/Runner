@@ -6,7 +6,7 @@
 // first paint. Keep the two in step.
 
 const STORE_KEY = 'rv-theme';
-const THEME_COLOR = { light: '#f5f5f7', dark: '#000000' };
+const THEME_COLOR = { light: '#f2f2f5', dark: '#151517' };
 const root = document.documentElement;
 
 function savedMode() {
@@ -30,7 +30,7 @@ function change(mode) {
   document.startViewTransition(() => apply(mode)).finished.finally(settle);
 }
 
-export function setTheme(mode) {
+function setTheme(mode) {
   if (mode !== 'light' && mode !== 'dark') return;
   try {
     if (mode === 'dark') localStorage.removeItem(STORE_KEY);

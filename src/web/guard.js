@@ -7,7 +7,7 @@ import { config } from '../core/config.js';
 import { CSP } from './document.js';
 import { invalidateCounts } from './queries.js';
 
-export const localHosts = (port) => new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
+const localHosts = (port) => new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
 const LOCAL = localHosts(config.port);
 
 export function guard(req, res, next) {

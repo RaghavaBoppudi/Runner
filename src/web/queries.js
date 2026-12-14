@@ -2,8 +2,7 @@
 import { config } from '../core/config.js';
 import { db } from '../core/db.js';
 import { queueStatus } from '../mail/mailer.js';
-import { auditedRecruiters } from '../mail/recruiter-audit.js';
-import { gmailPhones, toldPlaces } from '../mail/told.js';
+import { toldPlaces } from '../mail/told.js';
 import { expireStaleDrafts } from '../sources/pipeline.js';
 import { mondayYmd } from './format.js';
 
@@ -64,33 +63,25 @@ export function recruiterRoster() {
   const people = new Set(statuses.keys());
   for (const { addr } of db.prepare(`SELECT lower(to_email) addr FROM applications WHERE status = 'sent' GROUP BY lower(to_email) ORDER BY MAX(sent_at) DESC`).all()) people.add(addr);
   for (const addr of toldPlaces().keys()) people.add(addr);
-  for (const { address } of auditedRecruiters()) people.add(address);
+  for (const { address } of db.prepare(`SELECT address FROM recruiter_contacts ORDER BY last_at DESC`).all()) people.add(address);
   return { statuses, people: [...people] };
 }
 
-/** The name a recruiter signs with: from their newest posting that has one, else the name on their emails in Gmail. */
-export const recruiterName = (address) =>
-  db.prepare(`SELECT recruiter_name FROM jobs WHERE lower(recruiter_email) = ? AND coalesce(recruiter_name, '') != '' ORDER BY id DESC LIMIT 1`)
-    .get(address)?.recruiter_name
-  ?? db.prepare(`SELECT name FROM recruiter_contacts WHERE address = ? AND coalesce(name, '') != ''`).get(address)?.name
-  ?? '';
+// Names and phones are looked up one address at a time through idx_jobs_recruiter_lower and idx_jobs_phone_lower
+// (src/core/db.js): for the recruiters on the list that is far cheaper than grouping every posting Runner has ever read
+// by address. A name is from their newest posting that has one, else the name on their emails in Gmail; a phone is
+// their own Gmail signature if Runner has read one, else the newest of their postings that has one.
+const NAME = `coalesce((SELECT recruiter_name FROM jobs WHERE lower(recruiter_email) = e.value AND coalesce(recruiter_name, '') != '' ORDER BY id DESC LIMIT 1),
+  (SELECT name FROM recruiter_contacts c WHERE c.address = e.value AND coalesce(c.name, '') != ''), '')`;
+const PHONE = `coalesce((SELECT phone FROM recruiter_phones p WHERE p.address = e.value),
+  (SELECT recruiter_phone FROM jobs WHERE lower(recruiter_email) = e.value AND recruiter_phone != '' ORDER BY id DESC LIMIT 1), '')`;
+const DETAILS = db.prepare(`SELECT e.value address, ${NAME} name, ${PHONE} phone FROM json_each(?) e`);
 
-/** Every recruiter's name at once, the same way as recruiterName: Map(address → name). */
-export function recruiterNames() {
-  const names = new Map(db.prepare(`SELECT address, name FROM recruiter_contacts WHERE coalesce(name, '') != ''`).all().map((r) => [r.address, r.name]));
-  // SQLite returns the name from the row holding MAX(id): the newest posting with one. Postings win over Gmail.
-  for (const r of db.prepare(`SELECT lower(recruiter_email) addr, recruiter_name name, MAX(id) FROM jobs WHERE coalesce(recruiter_name, '') != '' GROUP BY 1`).all()) names.set(r.addr, r.name);
-  return names;
-}
+/** Name and phone of each of these recruiters (lower-cased addresses), in one query: Map(address → { name, phone }). */
+export const recruiterDetails = (addresses) => new Map(DETAILS.all(JSON.stringify(addresses)).map((r) => [r.address, { name: r.name, phone: r.phone }]));
 
-/**
- * Each recruiter's phone: their own Gmail signature if Runner has read one, otherwise the newest of their postings that
- * has one (stored per posting when it is read).
- */
-export function recruiterPhones() {
-  // SQLite returns the phone from the row holding MAX(id): the newest posting with a number.
-  const phones = new Map(db.prepare(`SELECT lower(recruiter_email) addr, recruiter_phone phone, MAX(id) FROM jobs WHERE recruiter_phone != '' GROUP BY 1`)
-    .all().map((r) => [r.addr, r.phone]));
-  for (const [addr, phone] of gmailPhones()) phones.set(addr, phone);
-  return phones;
-}
+/** One recruiter's name and phone, as recruiterDetails. */
+export const recruiterDetail = (address) => recruiterDetails([address]).get(address);
+
+/** The name a recruiter signs with, or ''. */
+export const recruiterName = (address) => recruiterDetail(address).name;

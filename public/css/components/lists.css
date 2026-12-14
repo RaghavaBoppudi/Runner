@@ -46,7 +46,9 @@ div.list-row { cursor: pointer; }
   color: var(--color-text-secondary);
   font-size: var(--text-sm);
 }
-@media (hover: hover) { .chips a:hover { color: var(--color-text); text-decoration: none; } }
+.chips a { transition: background-color var(--duration-fast), color var(--duration-fast), scale var(--duration-medium) var(--ease-emphasized); }
+@media (hover: hover) { .chips a:hover { background: var(--color-fill-strong); color: var(--color-text); text-decoration: none; } }
+.chips a:active { scale: var(--scale-press); transition-duration: var(--duration-press); }
 .chips a[aria-current] { background: var(--color-text); color: var(--color-page); }
 @media (pointer: coarse) { .chips a { min-height: 2.75rem; } }
 

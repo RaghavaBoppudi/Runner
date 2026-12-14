@@ -31,8 +31,8 @@ pageRoutes.get('/', (_req, res) => res.send(layout('home', homePage())));
 pageRoutes.get('/queue', (req, res) => res.send(layout('queue', queuePage({ open: int(req.query.open) }), { script: 'queue' })));
 pageRoutes.get('/sent', (req, res) => res.send(layout('sent', sentPage({ q: text(req.query.q), open: int(req.query.open) }), { script: 'sent' })));
 pageRoutes.get('/sent/rows', (req, res) => {
-  const { list, count, stats } = sentList({ q: text(req.query.q) });
-  res.json({ list, count, stats });
+  const { list, count, stats, stamp, unchanged } = sentList({ q: text(req.query.q), stamp: text(req.query.stamp) });
+  res.json({ list, count, stats, stamp, unchanged });
 });
 pageRoutes.get('/boards', (_req, res) => res.send(layout('boards', boardsPage())));
 pageRoutes.get('/settings', (_req, res) => res.send(layout('settings', settingsPage(), { script: 'settings' })));

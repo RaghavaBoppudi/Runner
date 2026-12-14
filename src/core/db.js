@@ -150,13 +150,38 @@ const hasColumn = (table, col) => db.prepare(`PRAGMA table_info(${table})`).all(
 if (!hasColumn('jobs', 'recruiter_phone')) db.exec(`ALTER TABLE jobs ADD COLUMN recruiter_phone TEXT`);
 if (!hasColumn('jobs', 'jd_reread')) db.exec(`ALTER TABLE jobs ADD COLUMN jd_reread INTEGER`);   // 1 once re-read with the Dec 2026 JD parser
 if (!hasColumn('applications', 'delivered_as')) db.exec(`ALTER TABLE applications ADD COLUMN delivered_as TEXT`);   // 'draft' when saved to Drafts instead of sent
-db.exec(`CREATE INDEX IF NOT EXISTS idx_jobs_phone ON jobs(recruiter_phone, recruiter_email, id) WHERE recruiter_phone != ''`);
+db.exec(`DROP INDEX IF EXISTS idx_jobs_phone`);   // replaced by idx_jobs_phone_lower: phones are looked up per address now
+// Addresses are compared lower-cased everywhere (recruiter pages, the warning boxes on a draft, the per-recipient
+// limits): these let SQLite find one address directly instead of reading every row. The expressions must stay
+// written exactly as the queries write them, lower(to_email) and lower(recruiter_email), or SQLite won't use them.
+db.exec(`CREATE INDEX IF NOT EXISTS idx_apps_status_to ON applications(status, lower(to_email), sent_at)`);
+db.exec(`CREATE INDEX IF NOT EXISTS idx_jobs_recruiter_lower ON jobs(lower(recruiter_email), id)`);
+db.exec(`CREATE INDEX IF NOT EXISTS idx_jobs_phone_lower ON jobs(lower(recruiter_email), id) WHERE recruiter_phone != ''`);
+// A token that changes whenever anything in the database changes: writes through this connection (total_changes),
+// commits from any other (data_version), and a restart. Pages poll with it to skip redrawing what hasn't changed.
+const STARTED = Date.now().toString(36);
+const TOTAL_CHANGES = db.prepare(`SELECT total_changes() n`);
+const DATA_VERSION = db.prepare(`PRAGMA data_version`);
+export const dbVersion = () => `${STARTED}.${DATA_VERSION.get().data_version}.${TOTAL_CHANGES.get().n}`;
+
+/** SQL for the domain of an address column (a.to_email → cdf.com). Queries must use this to get idx_apps_status_domain. */
+export const domainOf = (column) => `substr(lower(${column}), instr(${column}, '@') + 1)`;
+// "Others at the same company" on a draft: sends to the same domain, found directly rather than by reading every send.
+db.exec(`CREATE INDEX IF NOT EXISTS idx_apps_status_domain ON applications(status, ${domainOf('to_email')}, sent_at)`);
+db.exec(`CREATE INDEX IF NOT EXISTS idx_apps_status_made ON applications(status, created_at)`);   // the activity heatmap's daily counts
 
 const p = (n) => String(n).padStart(2, '0');
 // Local wall-clock time, sortable: "2026-10-21 14:05:09"
 export const fmtLocal = (d) => `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
 export const now = () => fmtLocal(new Date());
 export const today = () => now().slice(0, 10);
+/** Monday 00:00 of this week, local time. */
+export function startOfWeek() {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  return d;
+}
 
 export function logEvent(level, type, jobId, message, data) {
   const ts = now();
@@ -192,6 +217,10 @@ export function setDryRun(on) {
 
 export const getJob = (id) => db.prepare(`SELECT * FROM jobs WHERE id = ?`).get(Number(id));
 export const getApp = (id) => db.prepare(`SELECT * FROM applications WHERE id = ?`).get(Number(id));
+/** An email's resume ranking: every resume's score and the skills it matched, best first. */
+export const rankingOf = (app) => JSON.parse(app.ranking_json || '[]');
+/** One resume's entry in an email's ranking, or a bare entry when that resume wasn't ranked. */
+export const rankingEntry = (app, folder) => rankingOf(app).find((r) => r.folder === folder) ?? { folder, matched: [] };
 
 export function setJobStatus(id, status, reason = null) {
   db.prepare(`UPDATE jobs SET status = ?, status_reason = ?, updated_at = ? WHERE id = ?`).run(status, reason, now(), id);

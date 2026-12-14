@@ -4,8 +4,8 @@
 // away, then the actions. Everything on the card that depends on the chosen resume (warnings, actions, message, match
 // details) is built for every ranked resume up front and embedded as JSON, so the Resume menu swaps them instantly in
 // the browser (public/js/pages/queue.js) and the page always shows what Approve would send.
-import { ccFor } from '../../mail/email.js';
-import { buildDraft } from '../../mail/email.js';
+import { rankingOf } from '../../core/db.js';
+import { buildDraft, ccFor } from '../../mail/email.js';
 import { queuedInOrder, isPriority } from '../../mail/mailer.js';
 import { conversationWith, gmailLink, toldCheck, toldLine } from '../../mail/told.js';
 import { draftNotices, lockFor, noticeFacts } from '../../drafts/rules.js';
@@ -95,8 +95,7 @@ function resumeOptions(app, ranked) {
  * file chooser on the click itself. (A menu item that opened it from script did nothing in Firefox, which only lets a
  * click or a key press open a file chooser.) No name attribute, so the file is never part of what Approve sends.
  */
-const uploadButton = (app) => `<label class="btn btn--text" title="Score a .docx or .pdf against this job and use it for this email only">${icon('plus')}Add custom resume
-    <input type="file" class="visually-hidden" accept=".docx,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" ${onChange('uploadResume', app.id, EL)}></label>`;
+const uploadButton = (app) => `<label class="btn btn--text" title="Score a .docx or .pdf against this job and use it for this email only">${icon('plus')}<span>Add custom resume</span><input type="file" class="visually-hidden" accept=".docx,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" ${onChange('uploadResume', app.id, EL)}></label>`;
 
 /**
  * Cc is one pick from your saved list (Settings), defaulting to the first saved address alphabetically. A stored Cc
@@ -122,7 +121,7 @@ const keywordsHtml = (r) => {
 // ── The card ────────────────────────────────────────────────────────────────
 
 export function draftView(app, job) {
-  const ranked = JSON.parse(app.ranking_json || '[]');
+  const ranked = rankingOf(app);
   const chosen = ranked.find((r) => r.folder === app.resume_folder) ?? ranked[0] ?? { matched: [], missing: [] };
   const held = app.status === 'held';
   const disabled = held ? ' disabled' : '';

@@ -5,7 +5,7 @@ import { el, reducedMotion } from '../core/dom.js';
 let toast = null;
 let hideTimer = 0;
 
-export function hideToast() {
+function hideToast() {
   clearTimeout(hideTimer);
   if (!toast || toast.hidden) return;
   const node = toast;

@@ -4,11 +4,11 @@
 //
 // After each REAL send it waits a random PACE_MIN..PACE_MAX seconds (60–120 by default). A posting still
 // within PRIORITY_WINDOW_MINUTES of its nvoids posting time is "priority": it goes first and only waits
-// PRIORITY_PACE_MIN..MAX (10–20 s), because a fresh C2C posting is worth answering fast. There is no wait
+// PRIORITY_PACE_MIN..MAX (50–70 s by default), because a fresh C2C posting is worth answering fast. There is no wait
 // after a held or failed email, and none before the first send after idle.
 import { existsSync } from 'node:fs';
 import { config, dailyCap } from '../core/config.js';
-import { db, now, logEvent, audit, getState, setState, setJobStatus, getApp, getJob, updateApp, isDryRun, deliveryMode } from '../core/db.js';
+import { db, now, today, logEvent, audit, getState, setState, setJobStatus, getApp, getJob, updateApp, rankingEntry, isDryRun, deliveryMode } from '../core/db.js';
 import { resolveForSend, sentTodayCount, dailyCapSentTodayCount } from '../drafts/rules.js';
 import { buildDraft, deliver, appendHistory, assertNoJobDetails, snapshotResume } from './email.js';
 
@@ -32,7 +32,7 @@ let expiredCheckedAt = 0;
 function expireStale() {
   if (Date.now() - expiredCheckedAt < 30_000) return;   // called on every page load; once per 30s is plenty
   expiredCheckedAt = Date.now();
-  const startOfToday = `${now().slice(0, 10)} 00:00:00`;
+  const startOfToday = `${today()} 00:00:00`;
   const stale = db.prepare(`SELECT id, job_id, to_email FROM applications
                             WHERE status = 'queued' AND send_after IS NULL AND queued_at < ?`).all(startOfToday);
   for (const a of stale) {
@@ -84,7 +84,7 @@ async function sendNext() {
   if (!next) return;
 
   // The daily cap applies to scraped nvoids jobs, not JDs you added yourself.
-  const day = now().slice(0, 10);
+  const day = today();
   const buffer = config.freshBufferMin + (Number(day.replace(/-/g, '')) % (config.freshBufferMax - config.freshBufferMin + 1));
   if (sent >= cap && next.source !== 'manual' && !(next.priority && sent < cap + buffer)) {
     if (capLoggedFor !== day) {
@@ -109,8 +109,7 @@ async function sendNext() {
   }
 
   if (res.rebuild) {       // a vendor lock switched the resume: rewrite the text for that resume
-    const ranked = JSON.parse(app.ranking_json || '[]');
-    const entry = ranked.find(r => r.folder === res.folder) ?? { folder: res.folder, matched: [] };
+    const entry = rankingEntry(app, res.folder);
     const d = buildDraft(job, entry, { thin: Boolean(app.thin) });
     updateApp(app.id, { resume_folder: res.folder, resume_path: res.path, body: d.body, auto_body: d.body, match_score: entry.score ?? null, locked: 1 });
     logEvent('info', 'lock_applied', app.job_id, `Vendor lock: switched to resume folder ${res.folder} and rebuilt the email text`);

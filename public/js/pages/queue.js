@@ -67,14 +67,19 @@ function flushWhenSteady() {
 }
 
 // ── Showing one email ───────────────────────────────────────────────────────
-const prefetched = new Map();   // draft id → its card HTML, fetched before you get there (each used once)
+const prefetched = new Map();   // draft id → its card HTML (a promise), fetched before you get there (each used once)
 
 async function fetchCard(id) {
   try { return (await getJSON(`/api/card/${id}`)).html || null; } catch { return null; }
 }
+// Both neighbours, so ‹ and › (or ↑ ↓) show the next email at once in either direction.
 function prefetchNext() {
-  const next = neighbour();
-  if (next && !prefetched.has(next.dataset.id)) fetchCard(next.dataset.id).then((html) => { if (html) prefetched.set(next.dataset.id, html); });
+  const rows = visibleRows();
+  const i = rows.indexOf(current);
+  for (const row of [rows[i + 1], rows[i - 1]]) {
+    const id = row?.dataset.id;
+    if (id && !prefetched.has(id)) prefetched.set(id, fetchCard(id));
+  }
 }
 function neighbour() {
   const rows = visibleRows();
@@ -116,12 +121,13 @@ async function openRow(row, { focus = false, refetch = false } = {}) {
     prefetchNext();
     return;
   }
-  let html = refetch ? null : prefetched.get(id);
+  // A prefetch still on its way is waited for rather than asked again. "Loading…" shows only for a real wait.
+  const pending = refetch ? null : prefetched.get(id);
   prefetched.delete(id);
-  if (!html) {
-    stage.innerHTML = '<p class="empty-state">Loading…</p>';
-    html = await fetchCard(id);
-  }
+  const loading = setTimeout(() => { if (current === row) stage.innerHTML = '<p class="empty-state">Loading…</p>'; }, 100);
+  let html = pending && await pending;
+  if (!html && current === row) html = await fetchCard(id);
+  clearTimeout(loading);
   if (current !== row) return;   // moved on meanwhile
   showHtml(html || '<p class="empty-state">Could not load this email. Pick it again from All drafts.</p>');
   enter(stage);

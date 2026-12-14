@@ -10,6 +10,7 @@ import {
   addBlacklist, approve, rematch, rematchAll, rematchSome, rematchStatus, removeBlacklist, removeLock, resolveHold,
   setLock, setResume, setVendorStatus, skip, stopQueued, stopRematch, unskip, uploadResume,
 } from '../../drafts/actions.js';
+import { isOpen } from '../../drafts/rules.js';
 import { sendTestToSelf, setCcEmails, verifyEmail } from '../../mail/email.js';
 import { queueStatus, setSendingPaused } from '../../mail/mailer.js';
 import { setToldManually, sweepNow } from '../../mail/told.js';
@@ -54,7 +55,7 @@ apiRoutes.get('/api/card/:id', (req, res) => {
   const app = getApp(req.params.id);
   if (!app) return res.json({ ok: false, html: notFound('This email no longer exists.') });
   const job = getJob(app.job_id);
-  const html = ['draft', 'held', 'failed'].includes(app.status) ? draftView(app, job)
+  const html = isOpen(app.status) ? draftView(app, job)
     : app.status === 'queued' && req.query.view !== 'sent' ? queuedView(app, job) : emailView(app, job);
   res.json({ ok: true, html });
 });

@@ -21,7 +21,7 @@ const GROUPS = {
 };
 
 // What became of a posting, in the Queue's words.
-export const POSTING_STATUS = {
+const POSTING_STATUS = {
   new: 'not read yet', filtered_out: 'skipped by your filters', low_match: 'low match, not added', no_email: 'no recruiter email', no_resume: 'no resume found',
   pending_approval: 'in Ready', queued: 'approved, in Queued', held: 'in Needs attention', sending: 'sending', sent: 'sent', skipped: 'skipped',
   failed: 'send failed', expired: 'expired, never sent', error: 'error',

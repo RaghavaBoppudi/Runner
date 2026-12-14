@@ -8,6 +8,7 @@ import MailComposer from 'nodemailer/lib/mail-composer';
 import { ImapFlow } from 'imapflow';
 import { config, emailConfigured, ROOT } from '../core/config.js';
 import { now, getState, setState, logEvent } from '../core/db.js';
+import { escapeRegExp } from '../core/text.js';
 import { familyForTitle } from '../matching/resumes.js';
 import { blockedAddress } from '../matching/filters.js';
 // Same JD-cleaning pass filtering/matching use (strips nvoids' auto "Keywords:" line and the recruiter's
@@ -37,7 +38,7 @@ function fill(tpl, vars) {
 
 // Only greet by name when it looks like a real name ("Maya"), not a mailbox handle ("jdoe24").
 // Falls back to a first.last address ("maya.rao@…" → "Maya").
-export function firstName(name, email) {
+function firstName(name, email) {
   const w = (name ?? '').trim().split(/\s+/)[0]?.replace(/[^A-Za-z'-]/g, '');
   // "Maya", "maya" or "MAYA" → "Maya"; never a role word ("Hi Hr,", "Hi Team,").
   if (w && w.length > 1 && /^[A-Za-z]/.test(w) && !/^(?:hr|team|recruiter|recruiters|recruiting|recruitment|admin|info|jobs|careers|hiring|talent|sales|support|staffing|contact|hello|dear|mr|ms|mrs|company|logo|profile)$/i.test(w))
@@ -50,7 +51,10 @@ export function firstName(name, email) {
 // "URGENT REQUIREMENT : AI APP Engineer-W2-Onsite.-Atlanta, GA", "Only :: Contract :: Senior AI Engineer :: Fort Worth, TX".
 // The headline is split into pieces at its separators; pieces that are only noise (urgency, visa, W2/C2C, local-only,
 // work mode, cities/states, pay, durations, ticket numbers) are dropped, and the piece that names the role is kept.
-const ROLE_NOUN = /\b(?:engineers?|engineering|developers?|architects?|scientists?|leads?|consultants?|analysts?|managers?|specialists?|programmers?|administrators?|admins?|fde|sre|devsecops|devops|experts?|sme|directors?|researchers?|designers?|testers?|owners?)\b/gi;
+// Words that name a role. ROLE_NOUN also counts a few that only mark where a role ends inside a title ("Admin",
+// "Product Owner"); NAMES_ROLE, which decides whether a line names a role at all, leaves those out.
+const ROLE_WORDS = 'engineers?|engineering|developers?|architects?|scientists?|leads?|consultants?|analysts?|managers?|specialists?|programmers?|administrators?|fde|sre|devsecops|devops|experts?|directors?|researchers?';
+const ROLE_NOUN = new RegExp(String.raw`\b(?:${ROLE_WORDS}|admins?|sme|designers?|testers?|owners?)\b`, 'gi');
 const AI_WORD = /\b(?:AI|A\.I\.|ML|GenAI|Gen AI|LLMs?|NLP|MLOps|LLMOps|RAG|Agentic)\b/;
 const STATE_CODES = 'AL|AK|AZ|AR|CA|CO|CT|DE|FL|Fl|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY|DC';
 // State codes that are also everyday words in titles ("Engineer OR Developer") only count as a place after a comma.
@@ -69,7 +73,8 @@ const NOISE = new RegExp([
 ].join('|'), 'i');
 const HAS_PLACE = new RegExp(String.raw`(?:^|[\s,/(])(?:${LOOSE_CODES})(?=$|[\s,/)\d])|,\s*(?:${STATE_CODES})\b|\b(?:${STATE_NAMES})\b`);
 const isNoise = (p) => NOISE.test(p.trim()) || HAS_PLACE.test(p);
-const NAMES_ROLE = (s) => /\b(?:engineers?|engineering|developers?|architects?|scientists?|leads?|consultants?|analysts?|managers?|specialists?|programmers?|administrators?|fde|sre|devsecops|devops|experts?|directors?|researchers?)\b/i.test(s);
+const NAMES_ROLE_RE = new RegExp(String.raw`\b(?:${ROLE_WORDS})\b`, 'i');
+const NAMES_ROLE = (s) => NAMES_ROLE_RE.test(s);
 
 function tidyPiece(p) {
   let s = p.trim()
@@ -144,8 +149,8 @@ function cleanTitle(t) {
 
 // How skill names read in "I bring 10+ years of engineering experience across …".
 const SPOKEN = {
-  'LLM': 'LLMs', 'Agents': 'AI agents', 'Vector DB': 'vector databases', 'Generative AI': 'Generative AI',
-  'Machine learning': 'AI/ML', 'Deep learning': 'deep learning', 'Computer vision': 'computer vision',
+  'LLM': 'LLMs', 'Agents': 'AI agents', 'Vector DB': 'vector databases', 'generative AI': 'Generative AI',
+  'Deep learning': 'deep learning', 'Computer vision': 'computer vision',
   'Fine-tuning': 'fine-tuning', 'Prompt engineering': 'prompt engineering', 'Model serving': 'model serving',
   'Evaluation': 'model evaluation', 'Responsible AI': 'responsible AI', 'ETL': 'scalable ETL pipelines',
 };
@@ -153,8 +158,8 @@ const SPOKEN = {
 const joinAnd = (xs) => xs.length < 2 ? xs.join('') : xs.length === 2 && !xs[0].includes(',') ? `${xs[0]} and ${xs[1]}` : `${xs.slice(0, -1).join(', ')}, and ${xs.at(-1)}`;
 
 // How the experience is described, by the kind of role.
-function experienceKind(title, jd) {
-  const t = `${title}`;
+function experienceKind(title) {
+  const t = String(title);
   if (/data scien|applied scien|research scien|machine learning scien/i.test(t)) return { what: 'enterprise data science and engineering experience', prep: 'with' };
   if (/data engineer|etl|data architect|analytics engineer|data platform/i.test(t)) return { what: 'enterprise data engineering experience', prep: 'with' };
   if (/data analyst|bi\b|business intelligence|reporting/i.test(t)) return { what: 'data analytics and engineering experience', prep: 'with' };
@@ -308,7 +313,7 @@ export function cityState(job) {
     const code = US_STATES[listed[2].trim().toLowerCase()] ?? (US_CODES.has(listed[2].trim()) ? listed[2].trim() : '');
     const city = listed[1].trim();
     const hay = `${job.title ?? ''}\n${jd}`;
-    const named = (w) => new RegExp(String.raw`(?<![A-Za-z])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z])`, 'i').test(hay);
+    const named = (w) => new RegExp(String.raw`(?<![A-Za-z])${escapeRegExp(w)}(?![A-Za-z])`, 'i').test(hay);
     if (code && !/^remote$/i.test(city) && named(city) && (new RegExp(String.raw`\b${code}\b`).test(hay) || named(listed[2].trim()))) return `${city}, ${code}`;
   }
   if (/\b(?:100\s*%\s*)?remote\b/i.test(`${loc} ${job.title ?? ''}`)) return 'Remote';
@@ -335,10 +340,6 @@ export function buildDraft(job, chosen, { thin = false } = {}) {
   const jdHasAi = /\bA\.?I\.?\b|artificial intelligence/i.test(`${job.title}\n${jdText}`);
   const say = (k) => {
     if (/^machine learning$/i.test(k)) return jdHasAi ? 'AI/ML' : 'machine learning';
-    if (k === 'generative AI') return 'Generative AI';
-    if (k === 'LLM') return 'LLMs';
-    if (k === 'ETL') return 'scalable ETL pipelines';
-    if (k === 'agentic AI') return 'agentic AI';
     if (k === 'Databricks' && /azure databricks/i.test(jdText)) return 'Azure Databricks';
     return SPOKEN[k] ?? k;
   };
@@ -361,7 +362,7 @@ export function buildDraft(job, chosen, { thin = false } = {}) {
   }
   const skills = clean(raw).slice(0, 5);
   const title = withoutPlace(roleTitle(job), job);
-  const kind = experienceKind(title, jdText);
+  const kind = experienceKind(title);
   const client = clientName(jdText);
   const first = firstName(job.recruiter_name, job.recruiter_email);
   const years = config.senderYears;
@@ -428,7 +429,7 @@ function placeStrings(job) {
 function withoutPlace(title, job) {
   let t = title;
   for (const p of placeStrings(job)) {
-    const re = new RegExp(String.raw`\s*(?:[-–|,:/]|\b(?:in|at|for)\b)?\s*\(?${p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\)?`, 'ig');
+    const re = new RegExp(String.raw`\s*(?:[-–|,:/]|\b(?:in|at|for)\b)?\s*\(?${escapeRegExp(p)}\)?`, 'ig');
     const next = t.replace(re, '').trim();
     if (next.length >= 3) t = next;
   }
@@ -443,14 +444,14 @@ export function assertNoJobDetails(job, subject, body) {
   const text = `${subject ?? ''}\n${body ?? ''}`;
   if (/\b(?:job|req(?:uisition)?)\s*(?:id|#|no\.?|number)\b/i.test(text)) throw new Error('This email mentions a job ID. Remove it before sending: job IDs never go in your emails.');
   const ids = [job?.id, job?.ref_id].filter(v => v && String(v).length >= 4).map(String);
-  const id = ids.find(v => new RegExp(String.raw`(?<![\w-])${v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\w-])`).test(text));
+  const id = ids.find(v => new RegExp(String.raw`(?<![\w-])${escapeRegExp(v)}(?![\w-])`).test(text));
   if (id) throw new Error(`This email contains the job number ${id}. Remove it before sending.`);
   const place = placeStrings(job).find(p => String(body ?? '').toLowerCase().includes(p.toLowerCase()));
   if (place) throw new Error(`The email body mentions the job location (“${place}”). Remove it before sending: the location only goes in the subject.`);
 }
 
 let transporter = null;
-export function getTransport() {
+function getTransport() {
   const { smtp } = config.mail;
   transporter ??= nodemailer.createTransport({ host: smtp.host, port: smtp.port, secure: smtp.secure, auth: { user: config.gmailUser, pass: config.gmailAppPassword } });
   return transporter;

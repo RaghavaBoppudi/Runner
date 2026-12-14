@@ -14,6 +14,7 @@
 import * as cheerio from 'cheerio';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { resolve, sep } from 'node:path';
 import { config } from '../core/config.js';
 import { db, now, logEvent, getState, setState, setJobStatus, getJob } from '../core/db.js';
@@ -40,7 +41,7 @@ export const diceSearchUrl = (q, page = 1) => `https://www.dice.com/jobs?${new U
   q, countryCode: 'US', 'filters.postedDate': 'ONE', 'filters.employmentType': 'THIRD_PARTY', ...(page > 1 ? { page: String(page) } : {}) })}`;
 
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-export const diceJobUrl = (guid) => `https://www.dice.com/job-detail/${guid}`;
+const diceJobUrl = (guid) => `https://www.dice.com/job-detail/${guid}`;
 export const isDiceJobUrl = (url) => /^https:\/\/www\.dice\.com\/job-detail\/[0-9a-f-]{36}$/i.test(String(url ?? ''));
 
 const PAGE_SIZE = 30;          // Dice shows 30 results a page
@@ -131,7 +132,6 @@ export function parseDiceJob(html) {
 
 // ── Network ──────────────────────────────────────────────────────────────────
 
-const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 async function fetchDice(url, attempt = 1) {
   const res = await fetch(url, { headers: { 'User-Agent': config.userAgent, 'Accept': 'text/html' }, signal: AbortSignal.timeout(25_000) });
   if (res.status === 429 || res.status >= 500) {

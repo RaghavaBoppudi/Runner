@@ -12,7 +12,7 @@ function applySavedTheme() {
   let mode = 'dark';
   try { if (localStorage.getItem('rv-theme') === 'light') mode = 'light'; } catch { /* storage blocked: dark */ }
   root.dataset.theme = mode;
-  if (mode === 'light') document.querySelector('meta[name="theme-color"]').content = '#f5f5f7';
+  if (mode === 'light') document.querySelector('meta[name="theme-color"]').content = '#f2f2f5';
 }
 const THEME_SCRIPT = `(${applySavedTheme})();`;
 const sha256 = (text) => `'sha256-${createHash('sha256').update(text).digest('base64')}'`;
@@ -38,7 +38,7 @@ export const documentHead = ({ title, page = '', bodyData = {}, script = '/stati
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="color-scheme" content="dark light">
-<meta name="theme-color" content="#000000">
+<meta name="theme-color" content="#151517">
 <script>${THEME_SCRIPT}</script>
 <title>${esc(title)}</title>
 <link rel="stylesheet" href="/static/css/main.css">

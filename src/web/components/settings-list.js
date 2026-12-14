@@ -1,7 +1,7 @@
 // Grouped settings rows, used by Settings and by a recruiter's page.
 //
 // No status dots: a row that is fine is plain; one that needs a look says so in its description, in red (broken) or
-// ochre (check this). A switch you turned off is a choice, not a problem, so it is always plain.
+// yellow (check this). A switch you turned off is a choice, not a problem, so it is always plain.
 
 /** A titled card of rows. title and aside are HTML. */
 export const group = ({ title, aside = '', id = '', body }) =>
@@ -12,7 +12,7 @@ export const group = ({ title, aside = '', id = '', body }) =>
 
 /**
  * One row: a label, a description under it, and a control on the right (all HTML).
- * ok: true = plain, false = broken (red), null = check this (ochre).
+ * ok: true = plain, false = broken (red), null = check this (yellow).
  */
 export const row = ({ label, detail = '', ok = true, control = '', lead = '' }) => {
   const tone = ok === true ? '' : ok === false ? ' text-bad' : ' text-warn';

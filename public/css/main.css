@@ -9,7 +9,7 @@
  *   pages       arrangements that belong to a single page
  *   utilities   single-purpose helpers (.visually-hidden, .muted…), allowed to override anything
  *
- * Principles: one accent colour, used only for what to press and what is selected; red means a problem and ochre
+ * Principles: one accent colour, used only for what to press and what is selected; red means a problem and yellow
  * "check this"; nothing moves on its own; content sits on solid surfaces, and only the header is a translucent material. */
 @layer tokens, base, layout, components, pages, utilities;
 
@@ -24,6 +24,7 @@
 @import url("components/overlays.css") layer(components);
 @import url("components/activity.css") layer(components);
 @import url("components/job.css") layer(components);
+@import url("components/ripple.css") layer(components);
 @import url("pages/home.css") layer(pages);
 @import url("pages/queue.css") layer(pages);
 @import url("pages/sent.css") layer(pages);

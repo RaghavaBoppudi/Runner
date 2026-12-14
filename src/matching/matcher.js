@@ -7,6 +7,7 @@
 // only in a "Preferred / Nice to have" section weighs a quarter. A resume with a closely related tool
 // gets partial credit (PyTorch toward TensorFlow), and "AWS or Azure" in a JD is satisfied by either one.
 // It is explainable: every point comes from a named, matched skill.
+import { escapeRegExp } from '../core/text.js';
 import { VOCAB, GENERIC, RELATED_PAIRS } from './vocab.js';
 
 const TITLE_BOOST = 2.5;
@@ -16,8 +17,7 @@ const GENERIC_WEIGHT = 0.5;
 // Counted for scoring but never named in the email ("…experience across AI, …" reads oddly).
 export const EMAIL_OMIT = new Set(['ai']);
 
-const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const aliasPattern = (a) => a.split(/\s+/).map(esc).join('[\\s\\-]+');
+const aliasPattern = (a) => a.split(/\s+/).map(escapeRegExp).join('[\\s\\-]+');
 
 const TERMS = new Map();   // key → { key, display, weight, re }
 for (const [display, aliases] of VOCAB) {
@@ -111,7 +111,7 @@ const SKILL_STOP = new Set([
 const NON_SKILL = /\b(?:\d+\+?\s+(?:years?|months?)\s+(?:of\s+)?experience|communication\s+skills?|authorized\s+to\s+work|work\s+authorization|citizenship|visa\s+sponsorship|security\s+clearance)\b/i;
 
 function literalTermPattern(term, flags = 'g') {
-  const phrase = normalize(term).trim().split(/\s+/).map(esc).join('[\\s-]+');
+  const phrase = normalize(term).trim().split(/\s+/).map(escapeRegExp).join('[\\s-]+');
   return new RegExp(`(?<![a-z0-9])${phrase}(?![a-z0-9])`, flags);
 }
 

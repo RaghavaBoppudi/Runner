@@ -169,7 +169,7 @@ function data() {
   let size = '';
   try { size = `${(statSync(DB_PATH).size / 1e6).toFixed(1)} MB`; } catch { /* unknown */ }
   const history = existsSync(HISTORY_PATH);
-  const exports = [['applications', 'Emails'], ['jobs', 'Postings'], ['events', 'Log'], ['locks', 'Locks'], ['vendors', 'Recruiter statuses']];
+  const exports = [['applications', 'Emails'], ['jobs', 'Postings'], ['events', 'Log'], ['locks', 'Locks'], ['vendors', 'Recruiter statuses'], ['recruiters', 'Recruiter phones']];
   return group({
     title: 'Data',
     body: [

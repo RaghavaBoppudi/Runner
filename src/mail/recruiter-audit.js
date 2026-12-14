@@ -157,9 +157,6 @@ export function auditStatus() {
   };
 }
 
-/** Everyone the audit found, newest contact first. */
-export const auditedRecruiters = () => db.prepare(`SELECT * FROM recruiter_contacts ORDER BY last_at DESC`).all();
-
 // ── A pass ──────────────────────────────────────────────────────────────────
 
 let running = false;

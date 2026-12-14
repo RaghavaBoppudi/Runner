@@ -39,6 +39,7 @@ function commands() {
     ['Export sent emails (CSV)', '', go('/export/applications.csv')],
     ['Export postings (CSV)', '', go('/export/jobs.csv')],
     ['Export log (CSV)', '', go('/export/events.csv')],
+    ['Export recruiters with phones (CSV)', '', go('/export/recruiters.csv')],
   ];
 }
 
@@ -102,7 +103,7 @@ function paint() {
   else input.removeAttribute('aria-activedescendant');
 }
 
-export function openPalette(query = '') {
+function openPalette(query = '') {
   if (!dialog) build();
   input.value = query;
   render();

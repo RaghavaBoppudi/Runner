@@ -14,6 +14,11 @@ document.addEventListener('input', (event) => {
   cancelAnimationFrame(frame);
   frame = requestAnimationFrame(() => {
     const words = box.value.toLowerCase().split(/\s+/).filter(Boolean);
-    for (const row of document.querySelectorAll(box.dataset.filter)) row.hidden = !words.every((w) => textOf(row).includes(w));
+    // Only rows whose state changes are touched: each write makes the browser restyle the row, and on a list of
+    // thousands most keystrokes change few rows.
+    for (const row of document.querySelectorAll(box.dataset.filter)) {
+      const hide = !words.every((w) => textOf(row).includes(w));
+      if (row.hidden !== hide) row.hidden = hide;
+    }
   });
 });

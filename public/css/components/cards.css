@@ -15,7 +15,7 @@
 .fold[open] > summary { border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
 .fold > summary { transition: background-color var(--duration-fast); }
 @media (hover: hover) { .fold > summary:hover { background: var(--color-surface-hover); } }
-.fold > summary:active { background: var(--color-surface-hover); }
+.fold > summary:active { background: color-mix(in srgb, var(--color-surface) 92%, var(--color-text)); }
 .fold__title { flex: none; font-size: var(--text-lg); font-weight: 600; }
 .fold__summary { flex: 1; min-width: 0; overflow: hidden; color: var(--color-text-secondary); font-size: var(--text-md); text-align: right; text-overflow: ellipsis; white-space: nowrap; }
 .fold__chevron { margin-left: auto; color: var(--color-text-tertiary); transition: rotate var(--duration-medium) var(--ease-emphasized); }
@@ -25,7 +25,10 @@
 
 /* A plain disclosure inside a card ("Add a lock…", "Change history"). */
 .disclosure { border-top: 1px solid var(--color-border); }
-.disclosure > summary { display: flex; align-items: center; gap: var(--space-2); min-height: 2.75rem; color: var(--color-accent-text); font-size: var(--text-md); }
+.disclosure > summary { display: flex; align-items: center; gap: var(--space-2); min-height: 2.75rem; color: var(--color-accent-text); font-size: var(--text-md); transition: opacity var(--duration-fast); }
+/* Accent words answer like the text buttons: dimmer under the pointer, dimmer still while pressed. */
+@media (hover: hover) { .disclosure > summary:hover { opacity: 0.75; } }
+.disclosure > summary:active { opacity: 0.5; transition-duration: var(--duration-press); }
 
 /* ── Grouped settings: a titled card of rows ──────────────────────────────── */
 .settings-group { padding: var(--space-2) var(--pad-surface) var(--space-3); }
@@ -50,6 +53,12 @@
 .setting__value { color: var(--color-text-secondary); text-align: right; }
 .setting > input:not([type]), .setting > input[type="text"] { flex: 1; }
 .setting--wrap { flex-wrap: wrap; gap: var(--space-2); }
+/* Fields in a row stand at the row's button height (small, as everything on a card), so a field and its Save or
+ * Block button share one top and one bottom. */
+.setting :is(input:not([type="checkbox"], [type="radio"]), select) { height: var(--control-height-sm); }
+.setting .segmented span { height: calc(var(--control-height-sm) - 4px); }
+/* Email rows in a group card: their text starts on the card's text column, their highlight 8px inside its edge. */
+.settings-group > .list-rows { margin-inline: calc(-1 * var(--space-3)); }
 
 .audit-line { padding-block: 2px; color: var(--color-text-secondary); font-size: var(--text-sm); }
 

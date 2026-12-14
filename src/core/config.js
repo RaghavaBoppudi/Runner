@@ -17,12 +17,12 @@ export const config = {
   gmailUser:        process.env.MAIL_USER || process.env.GMAIL_USER || '',
   gmailAppPassword: (process.env.MAIL_APP_PASSWORD || process.env.GMAIL_APP_PASSWORD || '').replace(/\s+/g, ''),
   mail:             mailServers(process.env),   // { id, name, smtp: {host, port, secure}, imap: {host, port} }
-  // send: emails go out. drafts: they're saved to your mailbox's Drafts for you to send yourself. The switch in
-  // Settings overrides this once used.
   senderName:       process.env.SENDER_NAME ?? '',
   senderSignature:  process.env.SENDER_SIGNATURE ?? '',
   senderPhone:      process.env.SENDER_PHONE ?? '',
   senderEmail:      process.env.SENDER_EMAIL || process.env.MAIL_USER || process.env.GMAIL_USER || '',
+  // send: emails go out. drafts: they're saved to your mailbox's Drafts for you to send yourself. The switch in
+  // Settings overrides this once used.
   deliveryMode:     /^drafts?$/i.test(process.env.DELIVERY_MODE ?? '') ? 'drafts' : 'send',
   senderYears:      process.env.SENDER_YEARS ?? '10+',
   // CC'd on every recruiter email (comma-separated). Not on "Test email to me".
@@ -33,7 +33,6 @@ export const config = {
   pollSeconds:     Math.max(60, num(process.env.POLL_SECONDS, 60)),
   // Hard ceiling on how many listing pages one check will walk back after a gap (e.g. the Mac was asleep).
   // The normal case stops itself well before this (see fetchNewListings); this just bounds the worst case.
-  // Matches the documented/shipped default in env.example — previously drifted (code said 25, example said 3).
   maxCatchupPages: num(process.env.MAX_CATCHUP_PAGES, 3),
   // Dice: read today's Third Party AI/ML searches every DICE_POLL_MINUTES (logged out). DICE_WATCH=0 turns it off.
   diceWatch:       bool(process.env.DICE_WATCH, true),
@@ -61,7 +60,6 @@ export const config = {
   priorityWindowMinutes:  num(process.env.PRIORITY_WINDOW_MINUTES, 10),
   freshBufferMin:         num(process.env.FRESH_BUFFER_MIN, 20),
   freshBufferMax:         num(process.env.FRESH_BUFFER_MAX, 30),
-  // Matches the documented/shipped default in env.example — previously drifted (code said 10-20s, example said 50-70s).
   priorityPaceMinSeconds: num(process.env.PRIORITY_PACE_MIN_SECONDS, 50),
   priorityPaceMaxSeconds: num(process.env.PRIORITY_PACE_MAX_SECONDS, 70),
 
@@ -75,10 +73,6 @@ export const config = {
   // pairs that were really one job scored 0.85–1.00; different jobs under one title scored 0.41 or less.
   sameJobContainment:     num(process.env.SAME_JOB_CONTAINMENT, 0.60),
   companyConflictDays:    num(process.env.COMPANY_CONFLICT_DAYS, 30),
-  // RECRUITER_COOLDOWN_DAYS was removed here — it was loaded but never read anywhere (the actual per-recruiter
-  // rate limiting is maxPerRecipientPerDay/Week and repostCooldownHours, above). If you want a blanket
-  // "don't email this recruiter again about anything for N days" rule, it still needs to be built — this
-  // config key alone never did that.
 
   port: num(process.env.PORT, 7892),
 

@@ -10,7 +10,7 @@ import { rematchStatus } from '../drafts/actions.js';
 import { DICE_PROBLEM } from '../sources/dice.js';
 import { activityHeatmap } from './components/activity-heatmap.js';
 import { documentHead } from './document.js';
-import { EL, action, esc, plural, swapLabel } from './html.js';
+import { EL, action, esc, plural } from './html.js';
 import { icon } from './icons.js';
 import { counts } from './queries.js';
 

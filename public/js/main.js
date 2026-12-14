@@ -7,6 +7,7 @@ import './ui/filter.js';
 import './ui/motion.js';
 import './ui/navigation.js';
 import './ui/palette.js';
+import './ui/press.js';
 import './ui/paste-sheet.js';
 import './ui/theme.js';
 import './ui/update-offer.js';

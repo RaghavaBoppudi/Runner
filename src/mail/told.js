@@ -91,16 +91,12 @@ const PHRASES = ['location', 'based in', 'based out of', 'located in', 'live in'
 const SCAN_EVERY_MIN = 30;
 // Bump when the reader learns something new (2: skill-matrix forms and tables): the next sweep re-reads all your
 // sent mail with it, and every recruiter's newest emails are read again.
-const READER_VERSION = '3';   // 3: keeps every statement (told_history), not just the newest     // a recruiter's sent mail is re-read at most this often
+const READER_VERSION = '3';   // 3: keeps every statement (told_history), not just the newest
 const TICK_SECONDS = 120;
 const MAX_MESSAGES = 25;       // newest emails read per recruiter
 
 export const conversationWith = (address) => db.prepare(`SELECT * FROM conversations WHERE address = ?`).get(String(address ?? '').trim().toLowerCase()) ?? null;
 export const gmailPhoneFor = (address) => db.prepare(`SELECT * FROM recruiter_phones WHERE address = ?`).get(String(address ?? '').trim().toLowerCase()) ?? null;
-// Every recruiter whose phone came from their own Gmail signature: Map(address → phone).
-export function gmailPhones() {
-  return new Map(db.prepare(`SELECT address, phone FROM recruiter_phones`).all().map(r => [r.address, r.phone]));
-}
 const savePhoneStmt = db.prepare(`INSERT INTO recruiter_phones (address, phone, message_id, said_at, updated_at) VALUES (?, ?, ?, ?, ?)
             ON CONFLICT(address) DO UPDATE SET phone = excluded.phone, message_id = excluded.message_id, said_at = excluded.said_at, updated_at = excluded.updated_at
             WHERE excluded.said_at >= recruiter_phones.said_at`);
@@ -166,7 +162,7 @@ const LEAD_RE = new RegExp(LEAD, 'gi');
 const NOT_PLACE = /^(?:the|a|an|my|your|this|that|touch|town|contact|need|search|process|between|good|position|interview|office|us|usa|united|states|india|remote|hybrid|onsite|it|ai|ml|data|tech|need|middle|talks?|discussion|loop|charge|line|time|today|tomorrow)$/i;
 
 // The place in one of your own sentences, or ''. "I'm based in Dallas, TX" → "Dallas, TX"; "I live in Austin." → "Austin".
-export function placeIn(sentence) {
+function placeIn(sentence) {
   for (const m of String(sentence).matchAll(LEAD_RE)) {
     if (/\b(?:we|they|he|she|it|client|company|office|team|role|position|job)\s+(?:are|is|was|were)\s*$/i.test(sentence.slice(Math.max(0, m.index - 25), m.index))) continue;   // about someone else
     const after = sentence.slice(m.index + m[0].length, m.index + m[0].length + 60).replace(/\s+/g, ' ').replace(/^the\s+(?=[A-Z])/, '');
@@ -185,7 +181,7 @@ export function placeIn(sentence) {
 }
 
 // Your own words only: cut the quoted email under a reply, and your signature block.
-export function ownText(text) {
+function ownText(text) {
   const lines = String(text ?? '').replace(/\r/g, '').split('\n');
   const out = [];
   for (const l of lines) {
@@ -216,7 +212,7 @@ const labelRank = (label) => {
   return LABELS.find(([, re]) => re.test(l))?.[0] ?? 0;
 };
 // "Dallas, TX", "Dallas, Texas", "Dallas TX", "Jersey City" → a place; "Yes", "Open to relocate", "" → ''.
-export function placeValue(v) {
+function placeValue(v) {
   const t = String(v ?? '').replace(/[*_]+/g, '').replace(/\s+/g, ' ').replace(/^(?:with\s+)?zip\s*(?:code)?\s*[:\-–]?\s*/i, '').trim();
   if (!t || t.length > 60 || BAD_VALUE.test(t)) return '';
   const cs = findCityState(t, true);
@@ -293,7 +289,7 @@ function ownHtml(html) {
 // The best "where you live" in one email you wrote. body: { plain, html } (either may be empty), or a plain string.
 // A filled-in form or "I'm based in…" sentence (rank 1) beats DL Location / City+State (2), which beats a bare
 // "Location:" (3). Within a rank, the first one in the email.
-export function findStatement(body) {
+function findStatement(body) {
   const { plain = '', html = '' } = typeof body === 'string' ? { plain: body } : body;
   const own = ownText(plain || htmlToText(ownHtml(html)));
   const hits = [...tableHits(ownHtml(html)), ...labelHits(own), ...labelHits(ownText(htmlToText(ownHtml(html))))];

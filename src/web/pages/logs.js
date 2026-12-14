@@ -23,7 +23,7 @@ export function logEntries({ limit = 0, level = '' } = {}) {
 export function logsPage({ limit = 0, level = '' } = {}) {
   const lvl = level === 'warn' || level === 'error' ? level : '';
   const tabs = LEVELS.map(([value, label]) => `<a href="/logs${value ? `?level=${value}` : ''}"${value === lvl ? ' aria-current="true"' : ''}>${label}</a>`).join('');
-  return titleBar('Log', '<label class="visually-hidden" for="log-filter">Filter the entries shown</label><input type="search" id="log-filter" class="grow" placeholder="Filter the entries shown" data-filter="#log-rows > .setting"><a class="btn btn--small" href="/export/events.csv">Export</a>')
+  return titleBar('Log', '<label class="visually-hidden" for="log-filter">Filter the entries shown</label><input type="search" id="log-filter" class="grow" placeholder="Filter the entries shown" data-filter="#log-rows > .setting"><a class="btn" href="/export/events.csv">Export</a>')
     + `<nav class="chips log-levels" aria-label="Level">${tabs}</nav>`
     + `<div id="log-entries">${logEntries({ limit, level })}</div>`;
 }

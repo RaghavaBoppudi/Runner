@@ -1,31 +1,32 @@
 // Formatting shared by every page: dates in this Mac's local time, numbers, and the quieter display version of a
-// posting's title. Nothing here touches the database.
+// posting's title. Nothing here queries the database.
+import { fmtLocal, startOfWeek } from '../core/db.js';
 
 // Timestamps Runner stores itself ("2026-12-11 14:03:22") are local wall-clock time; parse them as local.
 export const parseLocal = (ts) => new Date(String(ts ?? '').replace(' ', 'T'));
 
-export const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+/** A local date as YYYY-MM-DD. */
+export const ymd = (d) => fmtLocal(d).slice(0, 10);
 
 /** The Monday that starts this calendar week, as YYYY-MM-DD. */
-export function mondayYmd(from = new Date()) {
-  const d = new Date(from);
-  d.setHours(0, 0, 0, 0);
-  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
-  return ymd(d);
-}
+export const mondayYmd = () => ymd(startOfWeek());
 
-const SHORT = { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' };
+// One formatter each, made once: toLocaleString with options builds a new Intl formatter on every call, which made
+// date formatting the costliest part of drawing long lists (2,000 Sent rows, the heatmap's days).
+const SHORT = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+const DAY = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+const NUMBER = new Intl.NumberFormat('en-US');
 
 /** "Dec 3, 1:32 PM", or '' for a missing or unreadable time. */
 export function shortWhen(ts) {
   const d = parseLocal(ts);
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('en-US', SHORT);
+  return Number.isNaN(d.getTime()) ? '' : SHORT.format(d);
 }
 
 /** "Dec 3, 2026" for a YYYY-MM-DD day. */
-export const dayLabel = (iso) => new Date(`${iso}T00:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+export const dayLabel = (iso) => DAY.format(new Date(`${iso}T00:00:00`));
 
-export const fmtN = (n) => Number(n).toLocaleString('en-US');
+export const fmtN = (n) => NUMBER.format(Number(n));
 
 /** Whole minutes since a local timestamp, or null when there is none. */
 export const minutesSince = (ts) => (ts ? Math.round((Date.now() - parseLocal(ts).getTime()) / 60_000) : null);
@@ -36,7 +37,7 @@ export const minutesSince = (ts) => (ts ? Math.round((Date.now() - parseLocal(ts
  */
 export function postedWhen(job) {
   const t = job.posted_utc ? Date.parse(job.posted_utc) : NaN;
-  if (Number.isFinite(t)) return `posted ${new Date(t).toLocaleString('en-US', SHORT)}`;
+  if (Number.isFinite(t)) return `posted ${SHORT.format(new Date(t))}`;
   return job.posted_raw ? `posted ${String(job.posted_raw).replace(/\s+/g, ' ').trim()}` : '';
 }
 

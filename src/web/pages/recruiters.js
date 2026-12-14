@@ -4,7 +4,7 @@
 import { config } from '../../core/config.js';
 import { db } from '../../core/db.js';
 import { VENDOR_STATUSES } from '../../drafts/actions.js';
-import { lockFor, lockLabel, parseVendor } from '../../drafts/rules.js';
+import { FREE_MAIL, lockFor, lockLabel, parseVendor } from '../../drafts/rules.js';
 import { cityState } from '../../mail/email.js';
 import { auditStatus } from '../../mail/recruiter-audit.js';
 import { gmailLink, toldFor, toldHistory, toldPlaces } from '../../mail/told.js';
@@ -15,12 +15,9 @@ import { cleanTitle, fmtN, mondayYmd, shortWhen, telHref } from '../format.js';
 import { EL, action, esc, joinParts, plural } from '../html.js';
 import { icon } from '../icons.js';
 import { notFound } from '../layout.js';
-import { recruiterName, recruiterNames, recruiterPhones, recruiterRoster } from '../queries.js';
+import { recruiterDetail, recruiterDetails, recruiterRoster } from '../queries.js';
 
-export const recruiterHref = (address) => `/recruiter/${encodeURIComponent(String(address).toLowerCase())}`;
-
-// Free mail domains: a lock can only cover one address there, never "everyone at gmail.com".
-const PERSONAL_DOMAINS = new Set(['gmail.com', 'googlemail.com', 'yahoo.com', 'outlook.com', 'hotmail.com']);
+const recruiterHref = (address) => `/recruiter/${encodeURIComponent(String(address).toLowerCase())}`;
 
 /** One line on where the list comes from, and how far the Gmail audit has got. */
 function auditSummary(total) {
@@ -34,17 +31,15 @@ function auditSummary(total) {
 
 export function recruitersPage() {
   const { statuses, people } = recruiterRoster();
-  const phones = recruiterPhones();
+  const details = recruiterDetails(people);
   const told = toldPlaces();
-  const names = recruiterNames();
   const filter = people.length > 6
     ? `<label class="search-pill">${icon('search')}<span class="visually-hidden">Filter recruiters</span><input type="search" placeholder="Filter" data-filter="#recruiter-list > a" autocomplete="off"></label>`
     : '';
   const rows = people.map((addr) => {
     const status = statuses.get(addr);
     const places = told.get(addr) ?? [];
-    const name = names.get(addr) ?? '';
-    const phone = phones.get(addr);
+    const { name, phone } = details.get(addr);
     return `<a class="recruiter-row" href="${recruiterHref(addr)}">
   <span class="recruiter-row__who"><span class="recruiter-row__name">${esc(name || addr)}${status ? ` <span class="pill">${esc(VENDOR_STATUSES[status.status])}</span>` : ''}</span>${name ? `<span class="recruiter-row__address">${esc(addr)}</span>` : ''}</span>
   <span class="recruiter-row__places${places.length ? '' : ' is-empty'}" title="${places.length ? `Location mentioned: ${esc(places.join(' · '))}` : 'No location mentioned yet'}">${places.length ? places.map((p) => `<span>${esc(p)}</span>`).join('') : '–'}</span>
@@ -53,7 +48,7 @@ export function recruitersPage() {
 </a>`;
   }).join('');
   return `<header class="page-head">
-  <div class="toolbar"><h1 class="page-title">Recruiters</h1>${filter}</div>
+  <div class="toolbar"><h1 class="page-title">Recruiters</h1>${filter}${[...details.values()].some((d) => d.phone) ? '<a class="btn btn--small" href="/export/recruiters.csv" title="Name, email and phone of every recruiter with a phone number. Nothing else, never a location.">Export</a>' : ''}</div>
   <p class="page-head__summary">${auditSummary(people.length)}</p>
 </header>
 <div class="recruiter-table" id="recruiter-list">
@@ -80,8 +75,9 @@ function toldRow(t) {
     control: link ? `<a class="btn btn--small btn--ghost" href="${esc(link)}" target="_blank" rel="noopener noreferrer" title="Opens the email in Gmail">Open Email</a>` : '' });
 }
 
+// A free-mail domain is people, not a company: a lock there covers one address, never "everyone at gmail.com".
 const lockForm = (vendor, address) => {
-  const scope = `${PERSONAL_DOMAINS.has(vendor.domain) ? '' : `<option value="domain">Everyone at ${esc(vendor.domain)}</option>`}<option value="local">Only ${esc(address)}</option>`;
+  const scope = `${FREE_MAIL.has(vendor.domain) ? '' : `<option value="domain">Everyone at ${esc(vendor.domain)}</option>`}<option value="local">Only ${esc(address)}</option>`;
   return `<div class="setting setting--wrap" id="recruiter-lock" data-domain="${esc(vendor.domain)}" data-local="${esc(vendor.local)}">
   <span class="select"><select name="resume_folder" aria-label="Resume">${listResumeFiles().map((f) => `<option value="${esc(f.folder)}">${esc(f.name)}</option>`).join('')}</select></span>
   <span class="select"><select name="scope" aria-label="Who the lock covers">${scope}</select></span>
@@ -94,9 +90,8 @@ export function recruiterPage(rawAddress) {
   const address = String(rawAddress ?? '').trim().toLowerCase();
   const vendor = parseVendor(address);
   if (!vendor) return notFound(`“${esc(rawAddress)}” isn't an email address.`);
-  const name = recruiterName(address);
+  const { name, phone } = recruiterDetail(address);
   const company = db.prepare(`SELECT company FROM jobs WHERE lower(recruiter_email) = ? AND coalesce(company, '') != '' ORDER BY id DESC LIMIT 1`).get(address)?.company ?? '';
-  const phone = recruiterPhones().get(address);
   const status = db.prepare(`SELECT * FROM vendor_status WHERE address = ?`).get(address);
   const lock = lockFor(address);
   const block = blockedAddress(address);

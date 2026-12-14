@@ -15,7 +15,8 @@ let current = null;   // the open row
 let detail = null;    // its expanded email
 let searchTimer = 0;
 let searchRequest = null;
-let lastList = list.innerHTML;
+let lastStats = document.getElementById('send-meters')?.outerHTML ?? '';
+let stamp = list.dataset.stamp ?? '';   // the database version the list was drawn at (see sentList on the server)
 
 const pageUrl = (query, id) => {
   const params = new URLSearchParams();
@@ -80,40 +81,63 @@ document.addEventListener('keydown', (event) => {
   else if (event.key === 'ArrowUp') { event.preventDefault(); open(all[Math.max(0, i - 1)], 'nearest'); }
 });
 
+// The whole list (no search) is kept aside while a search shows, so clearing the box puts it back at once, without
+// fetching and re-reading a couple of thousand rows. catchUp then asks the server whether it changed meanwhile.
+let fullList = null;   // { rows: [nodes], stamp, count }
+let showingResults = Boolean(search.value.trim());   // the list on screen is a search's results
+
+function showList(query, rowsOrHtml, replyStamp, count) {
+  if (query && !showingResults && !list.querySelector('.list-row__detail')) {
+    fullList = { rows: [...list.childNodes], stamp, count: countText.textContent };
+  }
+  current = null;
+  detail = null;
+  if (typeof rowsOrHtml === 'string') list.innerHTML = rowsOrHtml; else list.replaceChildren(...rowsOrHtml);
+  stamp = replyStamp;
+  countText.textContent = count;
+  heading.textContent = query ? 'Results' : 'All sent emails';
+  if (query) card.open = true;
+  history.replaceState(history.state, '', pageUrl(query));
+  showingResults = Boolean(query);
+}
+
 search.addEventListener('input', () => {
   clearTimeout(searchTimer);
+  searchRequest?.abort();
+  if (!search.value.trim() && fullList) {   // cleared: the whole list, straight away
+    const { rows: saved, stamp: savedStamp, count } = fullList;
+    fullList = null;
+    searchTimer = 0;
+    showList('', saved, savedStamp, count);
+    catchUp();
+    return;
+  }
   searchTimer = setTimeout(async () => {
     searchTimer = 0;
     const query = search.value.trim();
-    searchRequest?.abort();
     searchRequest = new AbortController();
     try {
       const reply = await getJSON(`/sent/rows?q=${encodeURIComponent(query)}`, { signal: searchRequest.signal });
-      current = null;
-      detail = null;
-      list.innerHTML = lastList = reply.list;
-      countText.textContent = reply.count;
-      heading.textContent = query ? 'Results' : 'All sent emails';
-      if (query) card.open = true;
-      history.replaceState(history.state, '', pageUrl(query));
+      showList(query, reply.list, reply.stamp, reply.count);
     } catch (error) {
       if (error.name !== 'AbortError') countText.textContent = 'Search failed';
     }
-  }, 180);
+  }, 120);
 });
 
 // Sends keep happening while the page is open: every 15 s (and on returning to the tab) the meters, the count and the
-// list catch up. The list is not redrawn while an email is open or a search is being typed.
+// list catch up. The server sends the list only when something changed since it was drawn (stamp), and it is not
+// redrawn while an email is open or a search is being typed.
 async function catchUp() {
   if (document.visibilityState !== 'visible' || searchTimer) return;
   const query = search.value.trim();
   let reply;
-  try { reply = await getJSON(`/sent/rows?q=${encodeURIComponent(query)}`); } catch { return; }
+  try { reply = await getJSON(`/sent/rows?q=${encodeURIComponent(query)}&stamp=${encodeURIComponent(stamp)}`); } catch { return; }
   if (query !== search.value.trim()) return;   // typed meanwhile: the search answers instead
   const meters = document.getElementById('send-meters');
-  if (meters && reply.stats) meters.outerHTML = reply.stats;
-  countText.textContent = reply.count;
-  if (!current && reply.list !== lastList) list.innerHTML = lastList = reply.list;
+  if (meters && reply.stats && reply.stats !== lastStats) { meters.outerHTML = lastStats = reply.stats; }
+  if (reply.count) countText.textContent = reply.count;
+  if (!current && !reply.unchanged) { list.innerHTML = reply.list; stamp = reply.stamp; }
 }
 setInterval(catchUp, 15_000);
 document.addEventListener('visibilitychange', catchUp);
