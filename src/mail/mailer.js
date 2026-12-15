@@ -8,7 +8,7 @@
 // after a held or failed email, and none before the first send after idle.
 import { existsSync } from 'node:fs';
 import { config, dailyCap } from '../core/config.js';
-import { db, now, today, logEvent, audit, getState, setState, setJobStatus, getApp, getJob, updateApp, rankingEntry, isDryRun, deliveryMode } from '../core/db.js';
+import { db, fmtLocal, now, today, logEvent, audit, getState, setState, setJobStatus, getApp, getJob, updateApp, rankingEntry, isDryRun, deliveryMode } from '../core/db.js';
 import { resolveForSend, sentTodayCount, dailyCapSentTodayCount } from '../drafts/rules.js';
 import { buildDraft, deliver, appendHistory, assertNoJobDetails, snapshotResume } from './email.js';
 
@@ -75,9 +75,17 @@ export function queueStatus() {
 
 let capLoggedFor = '';
 
+// Every approval waits at least this long before it can go out, so a wrong recruiter, resume or location can still be
+// caught with Stop (the toast after Approve, or Stop and Edit in Queued). approved_at is set by Approve and by every
+// hold decision that puts an email back in the line.
+export const APPROVE_GRACE_MS = 10_000;
+const pastGrace = (row) => !row.approved_at || row.approved_at <= fmtLocal(new Date(Date.now() - APPROVE_GRACE_MS));
+/** The queue the sender may take from now: in line, and approved at least APPROVE_GRACE_MS ago. */
+export const readyToSend = () => queuedInOrder().filter(pastGrace);
+
 async function sendNext() {
   if (sendingPaused()) return;
-  const queue = queuedInOrder();
+  const queue = readyToSend();
   const sent = dailyCapSentTodayCount();
   const cap = dailyCap();
   const next = nextForCap(queue, sent, cap);

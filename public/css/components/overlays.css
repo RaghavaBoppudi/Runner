@@ -26,6 +26,25 @@ dialog[open]::backdrop { animation: backdrop-in var(--duration-medium) ease-out;
 .dialog__text .select { width: 100%; }
 .dialog__buttons { display: flex; flex-flow: row-reverse wrap; gap: var(--space-3); padding: 0 var(--space-6) var(--space-6); }
 
+/* Approve's second screen (pickRecipients in public/js/ui/dialogs.js): recruiter rows, company first, then the Cc. */
+.dialog--pick { width: 33.75rem; }
+.pick { display: flex; flex-direction: column; gap: var(--space-3); max-height: calc(100dvh - 10rem); overflow-y: auto; padding: var(--space-6) var(--space-6) var(--space-5); }   /* one scroll for both groups; the buttons stay in view */
+.pick__title { font-size: var(--text-xl); letter-spacing: var(--tracking-tight); }
+.pick__hint { color: var(--color-text-secondary); font-size: var(--text-sm); }
+.pick__legend { margin-top: var(--space-2); color: var(--color-text-secondary); font-size: var(--text-sm); font-weight: 600; }
+.pick__list { display: flex; flex-direction: column; gap: var(--space-2); }
+.pick__option.is-disabled { opacity: 0.45; cursor: not-allowed; }
+.pick__summary { min-height: 1.4em; color: var(--color-text-secondary); font-size: var(--text-sm); }
+.pick__option { display: flex; align-items: flex-start; gap: var(--space-3); padding: var(--space-3) var(--space-4); border: 1px solid var(--color-border); border-radius: var(--radius-md); cursor: pointer; }
+.pick__option:has(.pick__radio:checked) { border-color: var(--color-accent); box-shadow: inset 0 0 0 1px var(--color-accent); }
+.pick__radio { flex: none; margin-top: 0.2em; }
+.pick__who { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.pick__company { font-weight: 600; overflow-wrap: anywhere; }
+.pick__address { font-size: var(--text-sm); overflow-wrap: anywhere; }
+.pick__meta { color: var(--color-text-secondary); font-size: var(--text-xs); }
+.pick__other-input { width: 100%; margin-top: var(--space-1); }
+.dialog--pick .dialog__buttons .btn--primary { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 /* ⌘K */
 .palette { width: 38.75rem; margin-top: 14vh; }
 .palette__input { width: 100%; height: 3.625rem; padding: 0 var(--space-5); border: 0; border-bottom: 1px solid var(--color-border); border-radius: 0; background: none; font-size: 1.125rem; }

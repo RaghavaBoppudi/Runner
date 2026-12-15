@@ -25,7 +25,7 @@ test('stop: a queued email goes back to Ready, keeping its queue time', () => {
 test('stop: approving the corrected email puts it back in its old place in line', () => {
   const id = queued('2026-12-04 08:00:00');
   stopQueued(id);
-  approve(id, { body: 'Hi Maya,\n\nFixed.' });
+  approve(id, { recipient: 'maya@northwind-talent.com', cc_emails: '', body: 'Hi Maya,\n\nFixed.' });
   assert.equal(app(id).status, 'queued');
   assert.equal(app(id).queued_at, '2026-12-04 08:00:00');
   assert.equal(app(id).body, 'Hi Maya,\n\nFixed.');

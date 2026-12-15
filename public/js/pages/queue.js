@@ -4,7 +4,7 @@
 import { register } from '../core/actions.js';
 import { getJSON, post } from '../core/api.js';
 import { closest, dialogOpen, el, setLabel, typingIn } from '../core/dom.js';
-import { alert, confirm } from '../ui/dialogs.js';
+import { alert, confirm, pickRecipients } from '../ui/dialogs.js';
 import { createDrawer } from '../ui/drawer.js';
 import { enter } from '../ui/motion.js';
 import { DRAFTED_EVENT } from '../ui/refresh.js';
@@ -247,7 +247,7 @@ function offerUndo(row, id, kind) {
   const skip = kind === 'skip';
   const title = rowTitle(row);
   showToast({
-    text: `${skip ? 'Skipped' : 'Approved'}${title ? ` “${title}”` : ''}`,
+    text: `${skip ? 'Skipped' : 'Approved'}${title ? ` “${title}”` : ''}${skip ? '' : '. It waits at least 10 seconds before sending.'}`,
     timeout: skip ? 6000 : 10000,
     actions: [{
       label: skip ? 'Undo' : 'Stop',
@@ -262,12 +262,27 @@ function offerUndo(row, id, kind) {
 
 // ── Card actions (named in the card's markup) ───────────────────────────────
 
+// Approve is two screens. The card has no To or Cc: Next opens the second screen, where you pick the recruiter and the
+// Cc (nothing is picked for you, whatever the email came from), and only its Approve sends the request. The choices
+// are the addresses on the posting and in the JD, and your saved Cc list.
+function recipientChoicesOf(card) {
+  try {
+    const data = JSON.parse(card.querySelector('.js-recipients')?.textContent || '{}');
+    return { recruiters: data.recruiters ?? [], cc: data.cc ?? [] };
+  } catch { return { recruiters: [], cc: [] }; }
+}
+
 async function approveCard(id, button) {
   const card = document.getElementById(`app-${id}`);
   const data = {};
   for (const field of card.querySelectorAll('[name]')) {
     if (field.name === 'body') { if (field.value !== field.defaultValue) data.body = field.value; } else data[field.name] = field.value;
   }
+  const title = card.querySelector('.job-header__title')?.textContent.trim() ?? '';
+  const picked = await pickRecipients(recipientChoicesOf(card), { title });
+  if (!picked) return;
+  data.recipient = picked.to;
+  data.cc_emails = picked.cc;
   button.disabled = true;
   const row = rowFor(id);
   const reply = await post(`/api/approve/${id}`, data);

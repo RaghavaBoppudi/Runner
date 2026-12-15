@@ -5,9 +5,9 @@ import { existsSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { isUploadId, listResumeFiles, rankResumes, scoreUploadAt, scoreUploadedResume } from '../matching/resumes.js';
 import { config } from '../core/config.js';
-import { buildDraft, assertNoSourceMention, assertNoJobDetails, normalizeCcEmails, ccFor } from '../mail/email.js';
+import { buildDraft, assertNoSourceMention, assertNoJobDetails, normalizeCcEmails } from '../mail/email.js';
 import { isOpen, lockFor, lockLabel, parseVendor, tomorrow, nextMonday, whereIs } from './rules.js';
-import { blacklistHit, classify } from '../matching/filters.js';
+import { blacklistHit, blockedAddress, classify } from '../matching/filters.js';
 
 const jobOf = (app) => getJob(app.job_id);
 
@@ -15,17 +15,6 @@ function mustGet(id) {
   const app = getApp(Number(id));
   if (!app) throw new Error('This email no longer exists.');
   return app;
-}
-
-// CC for one email. If it is just your saved CC list (Status → Cc on every email), store null: the list is then
-// read at send time, so changing it later reaches emails already in the queue. Only a CC you changed on this
-// email is kept as its own.
-function ccToStore(raw, to) {
-  if (raw === null || raw === undefined) return null;
-  const mine = normalizeCcEmails(String(raw)).filter(c => c.toLowerCase() !== to.toLowerCase());
-  const def = ccFor(to);
-  const same = mine.length === def.length && mine.every(c => def.some(d => d.toLowerCase() === c.toLowerCase()));
-  return same ? null : mine.join(',');
 }
 
 // A resume this email can use: one in your resume folder, or one you uploaded for this email (kept in its ranking).
@@ -91,13 +80,23 @@ export async function uploadResume(id, fileName, bytes) {
   return { folder: entry.folder, score: entry.score, picked: true };
 }
 
-// edits: { subject, to_email, resume_folder, body } — the dashboard sends `body` only when you edited it,
+// edits: { recipient, cc_emails, subject, resume_folder, body } — the dashboard sends `body` only when you edited it,
 // so switching resumes on an unedited draft gets text rewritten for the new resume.
+// `recipient` and `cc_emails` are both required: the recruiter and the Cc you picked on the second screen (Next →
+// Approve). `cc_emails` is '' for No Cc. Nothing falls back to the draft's own To address (the posting's, or a pasted
+// JD's) or to your saved Cc list, so an email is only ever approved to the people you chose just now, and the Cc is
+// stored exactly as picked (never NULL, which would mean "whatever the saved list says at send time").
 export function approve(id, edits = {}) {
   let app = mustGet(id);
   if (!isOpen(app.status)) throw new Error(`Can't approve: this email is ${whereIs(app.status)}.`);
-  const to = String(edits.to_email ?? app.to_email).trim();
-  if (!parseVendor(to)) throw new Error(`“${to}” isn't a valid email address.`);
+  const picked = String(edits.recipient ?? '').trim();
+  if (!picked) throw new Error('Pick the recruiter this email goes to before approving.');
+  const to = parseVendor(picked)?.address;
+  if (!to || /[\s,;]/.test(picked)) throw new Error(`“${picked}” isn't a single valid email address.`);
+  if (edits.cc_emails === undefined || edits.cc_emails === null) throw new Error('Choose a Cc, or No Cc, before approving.');
+  const cc = normalizeCcEmails(String(edits.cc_emails)).filter(c => c.toLowerCase() !== to);
+  const blockedCc = cc.find(c => blockedAddress(c));
+  if (blockedCc) throw new Error(`${blockedCc} is on your Blocked list, so it can't be CC'd.`);
   const bl = blacklistHit({ ...jobOf(app), recruiter_email: to });
   if (bl) throw new Error(`${to} is on your Blocked list (“${bl}”). It can't be approved; skip it instead.`);
 
@@ -111,13 +110,13 @@ export function approve(id, edits = {}) {
   // A stopped email keeps its old queue time (stopQueued), so approving it again puts it back in its place in line.
   const fields = { to_email: to, status: 'queued', queued_at: app.status === 'draft' && app.queued_at ? app.queued_at : now(), approved_at: now(), hold_kind: null, hold_reason: null, todays_folder: null, error: null };
   if (edits.subject !== undefined) fields.subject = String(edits.subject);
-  fields.cc_emails = ccToStore(edits.cc_emails !== undefined ? String(edits.cc_emails) : app.cc_emails, to);
+  fields.cc_emails = cc.join(',');
   if (edits.body !== undefined) fields.body = String(edits.body);
   assertNoSourceMention(fields.subject ?? app.subject, fields.body ?? app.body);
   assertNoJobDetails(jobOf(app), fields.subject ?? app.subject, fields.body ?? app.body);
   updateApp(app.id, fields);
   setJobStatus(app.job_id, 'queued', `resume folder ${getApp(app.id).resume_folder}`);
-  logEvent('info', 'approved', app.job_id, `Approved and queued: ${to} with resume folder ${getApp(app.id).resume_folder}`);
+  logEvent('info', 'approved', app.job_id, `Approved and queued: ${to}${to !== String(app.to_email).trim().toLowerCase() ? ` (picked instead of ${app.to_email})` : ''}${cc.length ? `, cc ${cc.join(', ')}` : ', no Cc'}, with resume folder ${getApp(app.id).resume_folder}`);
   return getApp(app.id);
 }
 
@@ -214,7 +213,7 @@ export function resolveHold(id, decision, folder) {
     logEvent('info', 'resume_switched', app.job_id, `Held email: resume changed to ${folder}`);
   }
   const requeue = (extra = {}, why) => {
-    updateApp(app.id, { status: 'queued', queued_at: now(), hold_kind: null, hold_reason: null, todays_folder: null, ...extra });
+    updateApp(app.id, { status: 'queued', queued_at: now(), approved_at: now(), hold_kind: null, hold_reason: null, todays_folder: null, ...extra });   // approved_at: starts the 10 s grace (mailer.js)
     setJobStatus(app.job_id, 'queued', why);
     audit('hold_resolved', { job_id: app.job_id, kind: app.hold_kind, decision });
     logEvent('info', 'hold_resolved', app.job_id, `Held email (${app.hold_kind}): ${why}`);

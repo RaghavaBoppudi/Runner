@@ -8,18 +8,12 @@ import { extractLocation, signatureName, extractPhone } from './nvoids.js';
 import { makeDraft, jdHash } from './pipeline.js';
 import { roleTitle, isGreeting, stripHiring, FIELD_LABEL } from '../mail/email.js';
 import { parseVendor, similarity, whereIs } from '../drafts/rules.js';
+import { glueLines } from '../drafts/recipients.js';
 
 const MANUAL_START = 1001;
 
 const EMAIL_RE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
 
-// Rejoin an address split across lines: "maya\n.rao@x.com" (next line starts with . or @), or
-// "maya.\nrao@x.com" only when that line is nothing but the address fragment, so a sentence ending
-// "…share resumes via Email." is never glued onto the address below it ("email.sourav@…").
-function glueLines(text) {
-  return text.replace(/([A-Za-z0-9._%+-])[ \t]*\n\s*([.@])/g, '$1$2')
-    .replace(/(^|\n)[ \t]*([A-Za-z0-9._%+-]+[.@])[ \t]*\n\s*(?=[A-Za-z0-9])/g, '$1$2');
-}
 // The recruiter's address in pasted text: prefer one next to "Email:"/"Reply to:"/"Contact:", and never
 // yours or a CC address.
 function findRecruiterEmail(text) {

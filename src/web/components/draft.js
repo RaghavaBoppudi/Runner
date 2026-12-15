@@ -5,10 +5,11 @@
 // details) is built for every ranked resume up front and embedded as JSON, so the Resume menu swaps them instantly in
 // the browser (public/js/pages/queue.js) and the page always shows what Approve would send.
 import { rankingOf } from '../../core/db.js';
-import { buildDraft, ccFor } from '../../mail/email.js';
+import { buildDraft, ccFor, getCcEmails } from '../../mail/email.js';
 import { queuedInOrder, isPriority } from '../../mail/mailer.js';
 import { conversationWith, gmailLink, toldCheck, toldLine } from '../../mail/told.js';
 import { draftNotices, lockFor, noticeFacts } from '../../drafts/rules.js';
+import { recipientChoices } from '../../drafts/recipients.js';
 import { shortWhen } from '../format.js';
 import { EL, action, esc, jsonBlock, onChange, plural, swapLabel } from '../html.js';
 import { icon } from '../icons.js';
@@ -98,17 +99,35 @@ function resumeOptions(app, ranked) {
 const uploadButton = (app) => `<label class="btn btn--text" title="Score a .docx or .pdf against this job and use it for this email only">${icon('plus')}<span>Add custom resume</span><input type="file" class="visually-hidden" accept=".docx,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" ${onChange('uploadResume', app.id, EL)}></label>`;
 
 /**
- * Cc is one pick from your saved list (Settings), defaulting to the first saved address alphabetically. A stored Cc
- * that is no longer in the list stays selectable, so the menu never silently changes what Approve would send.
+ * A held email was approved already, so its To and Cc are shown read-only, exactly as they will go out. An open email
+ * has no To or Cc on its card: both are picked on the second screen (Next), with nothing preselected.
  */
-function ccSelect(app, disabled) {
-  const saved = [...ccFor(app.to_email)].sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
-  const cc = app.cc_emails ?? (saved[0] ?? '');
-  const options = cc && !saved.some((e) => e.toLowerCase() === cc.toLowerCase()) ? [cc, ...saved] : saved;
-  return `<span class="select"><select id="cc-${app.id}" name="cc_emails"${disabled}>
-    <option value=""${cc ? '' : ' selected'}>None</option>
-    ${options.map((e) => `<option value="${esc(e)}"${e.toLowerCase() === cc.toLowerCase() ? ' selected' : ''}>${esc(e)}</option>`).join('')}
-  </select></span>`;
+function heldRecipients(app) {
+  const cc = app.cc_emails != null ? (app.cc_emails.split(',').filter(Boolean).join(', ') || 'None')
+    : (ccFor(app.to_email).join(', ') || 'None');
+  return `<div class="field"><label class="field__label" for="to-${app.id}">To</label><input id="to-${app.id}" type="email" value="${esc(app.to_email)}" disabled></div>
+  <div class="field"><label class="field__label" for="cc-${app.id}">Cc</label><input id="cc-${app.id}" type="text" value="${esc(cc)}" disabled></div>`;
+}
+
+/**
+ * An open email shows who the draft is addressed to (from the posting, or the JD you pasted), with the company, so you
+ * see it before you go on. It is read-only and only a suggestion: Next still asks you to pick the recruiter, with
+ * nothing picked, so this address goes out only if you choose it there.
+ */
+function suggestedTo(app, job) {
+  const c = recipientChoices(app, job).find((r) => r.address === String(app.to_email).trim().toLowerCase());
+  const who = [c?.company, c?.name].filter(Boolean).join(' · ');
+  return `<div class="field"><span class="field__label">To</span><span class="field__value">${esc(app.to_email)}${who ? ` <span class="muted">· ${esc(who)}</span>` : ''}</span></div>`;
+}
+
+/**
+ * The Cc addresses the second screen offers: your saved list (Settings), plus any other address this email was set to
+ * Cc before (an email you stopped and are approving again). None of them is picked: you choose one, or No Cc.
+ */
+function ccChoices(app) {
+  const saved = getCcEmails();
+  const earlier = String(app.cc_emails ?? '').split(',').map((s) => s.trim()).filter((e) => e && !saved.some((x) => x.toLowerCase() === e.toLowerCase()));
+  return [...saved, ...earlier].sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
 }
 
 const keywordsHtml = (r) => {
@@ -149,7 +168,7 @@ export function draftView(app, job) {
     : [skip,
       `<button type="button" class="btn" data-act="rematch" ${action('cardAction', `/api/rematch/${app.id}`, app.id, EL, '')}>Re-match</button>`,
       status,
-      `<button type="button" class="btn btn--primary" data-act="approve" ${action('approveCard', app.id, EL)} title="Approve and queue">Approve</button>`]
+      `<button type="button" class="btn btn--primary" data-act="approve" ${action('approveCard', app.id, EL)} title="Pick the recruiter and the Cc on the next screen, then approve">Next</button>`]
   ).join('');
 
   // The message each resume would send. An edited message is yours and stays whatever you pick (body: null).
@@ -175,8 +194,7 @@ export function draftView(app, job) {
 ${jobHeader(job, { kicker, notices: current.notices })}
 <section class="card form" aria-label="Email">
   <div class="field"><label class="field__label" for="resume-${app.id}">Resume</label><div class="field__stack"><span class="select"><select id="resume-${app.id}" name="resume_folder">${resumeOptions(app, ranked)}</select></span>${uploadButton(app)}</div></div>
-  <div class="field"><label class="field__label" for="to-${app.id}">To</label><input id="to-${app.id}" name="to_email" type="email" value="${esc(app.to_email)}"${disabled}></div>
-  <div class="field"><label class="field__label" for="cc-${app.id}">Cc</label>${ccSelect(app, disabled)}</div>
+  ${held ? heldRecipients(app) : suggestedTo(app, job)}
   <div class="field"><label class="field__label" for="subject-${app.id}">Subject</label><input id="subject-${app.id}" type="text" name="subject" value="${esc(app.subject)}"${disabled}></div>
   ${phoneField(job)}
   ${toldField(app)}
@@ -186,6 +204,7 @@ ${fold({ title: 'Message', summary: edited ? 'Edited by you' : 'Your standard me
 ${fold({ title: 'Why this resume', summary: `${(chosen.matched ?? []).length} found, ${(chosen.missing ?? []).length} missing`, summaryClass: 'js-keyword-count',
     body: `<div class="keywords">${keywordsHtml(chosen)}</div>` })}
 <script type="application/json" class="js-variants">${jsonBlock(variants)}</script>
+${held ? '' : `<script type="application/json" class="js-recipients">${jsonBlock({ recruiters: recipientChoices(app, job), cc: ccChoices(app) })}</script>`}
 ${jobDescription(job)}
 <div class="draft__actions">${current.actions}</div>
 </article>`;
