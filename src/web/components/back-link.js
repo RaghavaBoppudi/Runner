@@ -2,7 +2,7 @@
 // from. That page is read from the Referer header, so the label is right however you got here (Settings → a recruiter
 // → an email → its resume). With no usable Referer (a bookmark), it falls back to the page's natural parent. In the
 // browser, clicking it goes back in history when that is the same page, so the page keeps its scroll and open folds
-// (public/js/ui/back-link.js).
+// (public/js/ui/navigation.js).
 import { config } from '../../core/config.js';
 import { recruiterName } from '../queries.js';
 import { esc } from '../html.js';
@@ -37,5 +37,5 @@ export function backLink(referer, here, [href, label]) {
   } catch { /* no Referer: the natural parent */ }
   if (label.length > 24) label = 'Back';
   const name = label === 'Back' ? 'the previous page' : label;
-  return `<nav class="back-nav" aria-label="Back"><a class="back-link" href="${esc(href)}" data-back aria-label="Back to ${esc(name)}">${icon('back')}<span>${esc(label)}</span></a></nav>`;
+  return `<nav class="back-nav" aria-label="Back"><a class="back-link" href="${esc(href)}" data-back aria-label="Back to ${esc(name)}">${icon('left')}<span>${esc(label)}</span></a></nav>`;
 }

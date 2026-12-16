@@ -14,7 +14,7 @@ import { pageRoutes } from './routes/pages.js';
 
 const PUBLIC = join(ROOT, 'public');
 
-export function createApp() {
+function createApp() {
   const app = express();
   app.disable('x-powered-by');
   app.use(guard);

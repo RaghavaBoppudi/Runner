@@ -1,5 +1,5 @@
 // Email providers Runner can send through, with an app password (a password made for one app, not your real one).
-// Used by src/config.js, src/email.js and the setup page. No imports: setup loads this before .env exists.
+// Used by core/config.js and the setup page. No imports: setup loads this before .env exists.
 //
 // Outlook.com / Hotmail is missing on purpose: Microsoft no longer lets apps sign in with a password over SMTP/IMAP.
 export const PROVIDERS = {

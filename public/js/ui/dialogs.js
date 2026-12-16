@@ -63,10 +63,6 @@ function ask({ message, ok = 'OK', cancel = null, choices = null, selected = '' 
     dialog.setAttribute('aria-labelledby', text.id);
     document.body.append(dialog);
 
-    // Return with nothing picked does nothing (it would otherwise press Cancel, the only enabled button).
-    form.addEventListener('keydown', (event) => {
-      if (event.key === 'Enter' && !picked() && event.target.tagName !== 'BUTTON') event.preventDefault();
-    });
     form.addEventListener('submit', (event) => { event.preventDefault(); closeDialog(dialog, event.submitter?.value ?? 'ok'); });
     dialog.addEventListener('close', () => {
       const accepted = dialog.returnValue === 'ok';

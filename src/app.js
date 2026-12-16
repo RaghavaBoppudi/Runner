@@ -2,7 +2,7 @@
 // Started by src/index.js once setup is done.
 import { config, emailConfigured, validateConfig } from './core/config.js';
 import { db, logEvent, now, isDryRun } from './core/db.js';
-import { pollOnce, backfillPhones, rereadOldJds } from './sources/pipeline.js';
+import { pollOnce } from './sources/pipeline.js';
 import { listResumeFiles } from './matching/resumes.js';
 import { startServer } from './web/server.js';
 import { startMailer } from './mail/mailer.js';
@@ -37,9 +37,6 @@ if (once) {
 }
 
 await startServer();
-let stopping = false;
-backfillPhones().catch(e => logEvent('error', 'phones', null, `Could not read phone numbers: ${e.message}`));
-rereadOldJds({ shouldStop: () => stopping, refresh: refreshDrafts }).catch(e => logEvent('error', 'jd_reread', null, `Could not re-read old postings: ${e.message}`));
 const stopMailer = startMailer();
 const stopToldScanner = startToldScanner();
 const stopRecruiterAudit = startRecruiterAudit();
@@ -47,6 +44,7 @@ const stopDice = startDiceWatcher();
 startUpdateChecks();
 
 let timer;
+let stopping = false;
 const loop = async () => {
   // New postings are matched against your resumes as they are drafted. Drafts already waiting are never
   // re-matched on their own: that only happens when you click Rescan resumes.

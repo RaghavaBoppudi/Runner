@@ -5,7 +5,7 @@ import { config } from '../../core/config.js';
 import { db, getApp, getJob, rankingOf } from '../../core/db.js';
 import { isOpen, repostedAs } from '../../drafts/rules.js';
 import { isPriority, queuedInOrder } from '../../mail/mailer.js';
-import { expireStaleDrafts } from '../../sources/pipeline.js';
+import { recentSql } from '../../core/listing-window.js';
 import { draftView, queuedView } from '../components/draft.js';
 import { age, cleanTitle, listedAt } from '../format.js';
 import { EL, action, esc, swapLabel } from '../html.js';
@@ -34,14 +34,17 @@ function bestOf(row) {
   return best;
 }
 
-/** Every draft waiting on you (Ready, Needs attention), newest posting first; with after, only drafts newer than it. */
+/**
+ * Every draft waiting on you (Ready, Needs attention), newest posting first; with after, only drafts newer than it.
+ * Recent listings only hides Ready drafts for postings older than its window (pasted, held and failed ones always show).
+ */
 function queueRows({ after = 0 } = {}) {
-  expireStaleDrafts();
+  const recent = recentSql('j.');
   const rows = db.prepare(`
     SELECT a.id, a.job_id, a.status, a.resume_folder, a.match_score, a.to_email, a.created_at, a.updated_at, a.hold_kind,
            octet_length(a.ranking_json) ranking_length, j.title, j.company, j.recruiter_name, j.posted_utc, j.scraped_at, j.source
     FROM applications a JOIN jobs j ON j.id = a.job_id
-    WHERE a.status IN ('draft','held','failed') AND a.id > ? ORDER BY a.job_id DESC`).all(after).map((row) => {
+    WHERE a.status IN ('draft','held','failed') AND a.id > ? AND (a.status != 'draft' OR j.source = 'manual' OR ${recent.sql}) ORDER BY a.job_id DESC`).all(after, ...recent.params).map((row) => {
     const best = bestOf(row);
     return { ...row, best_match_score: best?.score ?? row.match_score, best_resume_folder: best?.folder ?? row.resume_folder };
   });

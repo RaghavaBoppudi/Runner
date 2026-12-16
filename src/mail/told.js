@@ -16,7 +16,8 @@
 // does little there. A requirement blast you were BCC'd on doesn't count.
 import { config, emailConfigured } from '../core/config.js';
 import { db, now, fmtLocal, logEvent, getState, setState } from '../core/db.js';
-import { findCityState, cityState, US_STATES } from './email.js';
+import { ownAddresses } from './cc.js';
+import { US_STATES, cityState, findCityState } from './place.js';
 import { extractPhone } from '../sources/nvoids.js';
 import { bodyOf, gmailAfter, htmlToText, withAllMail } from './gmail.js';
 
@@ -78,10 +79,7 @@ export function toldPlaces() {
   }
   return out;
 }
-// Cities saved before the history existed (typed on a draft, or from the first sweeps): copied in once, so the
-// Recruiters column and the recruiter page show them.
-db.exec(`INSERT OR IGNORE INTO told_history (address, place, source, said_at, message_id, quote, subject)
-         SELECT address, place, source, said_at, coalesce(message_id, 'manual:' || coalesce(said_at, updated_at)), quote, subject FROM told_locations`);
+
 const addHistory = db.prepare(`INSERT OR IGNORE INTO told_history (address, place, source, said_at, message_id, quote, subject) VALUES (?, ?, ?, ?, ?, ?, ?)`);
 
 const SWEEP_HOURS = String(process.env.TOLD_SWEEP_HOURS ?? '8,19').split(',').map(Number).filter(h => h >= 0 && h < 24).sort((a, b) => a - b);
@@ -89,9 +87,9 @@ const SWEEP_HOURS = String(process.env.TOLD_SWEEP_HOURS ?? '8,19').split(',').ma
 // "location" covers every form label (Current Location, Candidate Location, DL Location…).
 const PHRASES = ['location', 'based in', 'based out of', 'located in', 'live in', 'living in', 'residing', 'reside in', 'staying in', 'current city', 'I am in', "I'm in"];
 const SCAN_EVERY_MIN = 30;
-// Bump when the reader learns something new (2: skill-matrix forms and tables): the next sweep re-reads all your
-// sent mail with it, and every recruiter's newest emails are read again.
-const READER_VERSION = '3';   // 3: keeps every statement (told_history), not just the newest
+// Bump when the reader learns something new: the next sweep re-reads all your sent mail with it, and every recruiter's
+// newest emails are read again. (2: skill-matrix forms and tables; 3: every statement kept in told_history.)
+const READER_VERSION = '3';
 const TICK_SECONDS = 120;
 const MAX_MESSAGES = 25;       // newest emails read per recruiter
 
@@ -347,15 +345,12 @@ async function scanAddresses(addresses) {
 
 // ── The twice-a-day sweep ───────────────────────────────────────────────────
 
-/** Your own addresses (and the ones you Cc), which are never a recruiter. */
-export const myAddresses = () => new Set([config.gmailUser, config.senderEmail, ...config.ccEmails].filter(Boolean).map(s => String(s).toLowerCase()));
-
 // full: your whole sent history. Otherwise from a day before the last sweep (Gmail's after: is by day on some servers).
 async function sweep({ full = false } = {}) {
   if (!emailConfigured()) throw new Error('Gmail is not configured');
   const since = full ? '' : getState('told_sweep_at', '');
   const query = `from:me (${PHRASES.map(p => `"${p}"`).join(' OR ')})${since ? ` ${gmailAfter(since)}` : ''}`;
-  const mine = myAddresses();
+  const mine = ownAddresses();
   let read = 0, saved = 0;
   await withAllMail(async (client) => {
     const uids = (await client.search({ gmraw: query }, { uid: true })) || [];
@@ -468,7 +463,7 @@ const samePlace = (a, b) => {
 export function gmailLink(messageId) {
   if (!messageId) return '';
   const id = String(messageId).replace(/^<|>$/g, '');
-  return `https://mail.google.com/mail/?authuser=${encodeURIComponent(config.gmailUser ?? '')}#search/${encodeURIComponent(`rfc822msgid:${id}`)}`;
+  return `https://mail.google.com/mail/?authuser=${encodeURIComponent(config.mailUser ?? '')}#search/${encodeURIComponent(`rfc822msgid:${id}`)}`;
 }
 
 // The sentence to add: "I'm currently based in Dallas, TX."

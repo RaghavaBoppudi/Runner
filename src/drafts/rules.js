@@ -18,7 +18,7 @@ import { config } from '../core/config.js';
 import { db, domainOf, fmtLocal, rankingOf, startOfWeek, today } from '../core/db.js';
 import { listResumeFiles } from '../matching/resumes.js';
 import { blacklistHit } from '../matching/filters.js';
-import { cityState } from '../mail/email.js';
+import { cityState } from '../mail/place.js';
 
 // ── Vendor identity ──────────────────────────────────────────────────────────
 
@@ -214,7 +214,7 @@ export function sameJdAtVendor(address, job) {
   return null;
 }
 
-// An nvoids posting you already applied to through a JD pasted on the Manual tab (#1001+): same title from
+// An nvoids posting you already applied to through a JD you pasted (#1001+): same title from
 // the same vendor company, or ≥ REPOST_SIMILARITY identical text from anyone, within DUPLICATE_WINDOW_DAYS.
 function manualMatch(job) {
   const v = parseVendor(job.recruiter_email);
@@ -280,28 +280,19 @@ function sendsById(ids) {
   return db.prepare(`SELECT ${SEND_COLS} FROM applications a JOIN jobs j ON j.id = a.job_id WHERE a.id IN (${want.map(() => '?').join(',')}) ORDER BY COALESCE(a.sent_at, a.queued_at)`)
     .all(...want).map(describeSend);
 }
+// This week's sends to one address. text names each by place, adding the role when two went to the same place.
 function weeklySends(address) {
   const v = parseVendor(address); if (!v) return [];
-  const rows = db.prepare(`SELECT ${SEND_COLS} FROM applications a JOIN jobs j ON j.id = a.job_id
-                           WHERE a.status = 'sent' AND lower(a.to_email) = ? AND a.sent_at >= ? ORDER BY a.sent_at`)
-    .all(v.address, fmtLocal(startOfWeek()));
-  const items = rows.map(r => {
-    const d = describeSend(r);
-    return { ...d, meta: sendMeta(r) };
+  const sends = db.prepare(`SELECT ${SEND_COLS} FROM applications a JOIN jobs j ON j.id = a.job_id
+                            WHERE a.status = 'sent' AND lower(a.to_email) = ? AND a.sent_at >= ? ORDER BY a.sent_at`)
+    .all(v.address, fmtLocal(startOfWeek())).map(describeSend);
+  const perPlace = new Map();
+  for (const s of sends) if (s.place) perPlace.set(s.place.toLowerCase(), (perPlace.get(s.place.toLowerCase()) ?? 0) + 1);
+  return sends.map(s => {
+    const meta = [s.day, s.folder && `${s.folder} resume`].filter(Boolean).join(', ') || 'unknown send';
+    const text = !s.place ? `${s.role} (no location, ${meta})` : perPlace.get(s.place.toLowerCase()) > 1 ? `${s.place} (${s.role}, ${meta})` : `${s.place} (${meta})`;
+    return { ...s, text };
   });
-  const seen = new Map();
-  for (const i of items) if (i.place) seen.set(i.place.toLowerCase(), (seen.get(i.place.toLowerCase()) ?? 0) + 1);
-  return items.map(i => ({ ...i, dup: Boolean(i.place && seen.get(i.place.toLowerCase()) > 1),
-    text: !i.place ? `${i.role} (no location, ${i.meta})` : seen.get(i.place.toLowerCase()) > 1 ? `${i.place} (${i.role}, ${i.meta})` : `${i.place} (${i.meta})` }));
-}
-// "Mon, agentic resume": the day it went out (or "today") and the resume folder attached.
-function sendDay(r) {
-  const day = String(r.sent_at ?? '').slice(0, 10);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return '';
-  return day === today() ? 'today' : new Date(`${day}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short' });
-}
-function sendMeta(r) {
-  return [sendDay(r), r.resume_folder ? `${r.resume_folder} resume` : ''].filter(Boolean).join(', ') || 'unknown send';
 }
 // Text form (held reason, log): one email per line.
 function weeklyLine(address) {
@@ -332,7 +323,8 @@ export function dailyCapSentTodayCount() {
 // Each notice is one box on the draft card: { key, tone, title, status, notes[], rows[], meter?, held }.
 // rows are earlier emails (id, day, place, role, folder, to, tag). An email is listed in one box only: the first
 // box that claims it, in the order below, so nothing shows twice. `held` marks the box that explains a hold.
-const REUSED_FLAG = /^(?:Same job already sent to |This job already went to )/;   // pipeline note, now drawn from live data as the company box
+// Older drafts carry a "this job already went to…" note the pipeline no longer writes; the company box shows it from live data.
+const REUSED_FLAG = /^(?:Same job already sent to |This job already went to )/;
 
 // Everything the warning boxes need that doesn't depend on which resume the email uses, looked up once per email.
 // The Queue builds the boxes for every resume from one set of facts (draftNotices(…, facts) per resume), so the
@@ -420,7 +412,6 @@ export function draftNotices(app, job, facts = noticeFacts(app, job)) {
       'Before you send details or take the call, ask which client the role is for and which company they work for.'] });
   return out.sort((a, b) => Number(b.held) - Number(a.held));   // the box that explains a hold comes first (stable: the rest keep their order)
 }
-
 
 export function resolveForSend(app, job) {
   let folder = app.resume_folder;

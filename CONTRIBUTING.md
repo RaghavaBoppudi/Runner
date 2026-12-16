@@ -21,11 +21,12 @@ behaviour.
 src/
   index.js            entry: first-run setup if needed, then app.js
   app.js              starts the dashboard, the watchers and the mailer
-  core/               config (.env), the SQLite database, self-update
+  core/               config (.env), the SQLite database, shared text patterns, self-update, the listings window
   sources/            where postings come from: nvoids (scraper), Dice, pasted JDs, and the pipeline that drafts them
   matching/           resume text, skill vocabulary, matching and the skip filters
   drafts/             the rules checked before a send, and the actions on drafts (approve, skip, re-match…)
-  mail/               building and sending the email, mail providers, "location mentioned" from Gmail
+  mail/               the email (role, place, template: compose.js), sending (send.js), Cc, Sent history,
+                      mail providers, the paced mailer, and what Runner reads from Gmail
   setup/              the first-run setup page and .env writing (imports nothing from core/)
   web/
     server.js         Express app: security guard, static files, routes

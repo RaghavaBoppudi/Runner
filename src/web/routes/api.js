@@ -1,31 +1,29 @@
 // The JSON API the dashboard's scripts call. Every POST passes the guard (guard.js) first. Handlers wrapped in
 // handle() answer { ok: true, ...result } or { ok: false, error }.
 import express, { Router } from 'express';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import { config } from '../../core/config.js';
-import { getApp, getJob, getState, logEvent, setDeliveryMode, setDryRun, setState } from '../../core/db.js';
+import { getApp, getJob, logEvent, setDeliveryMode, setDryRun, setState } from '../../core/db.js';
+import { openInFirefox } from '../../core/mac.js';
 import { applyUpdate, checkForUpdate } from '../../core/updates.js';
 import {
   addBlacklist, approve, rematch, rematchAll, rematchSome, rematchStatus, removeBlacklist, removeLock, resolveHold,
   setLock, setResume, setVendorStatus, skip, stopQueued, stopRematch, unskip, uploadResume,
 } from '../../drafts/actions.js';
 import { isOpen } from '../../drafts/rules.js';
-import { sendTestToSelf, setCcEmails, verifyEmail } from '../../mail/email.js';
-import { queueStatus, setSendingPaused } from '../../mail/mailer.js';
+import { setCcEmails } from '../../mail/cc.js';
+import { sendTestToSelf, verifyEmail } from '../../mail/send.js';
+import { setSendingPaused } from '../../mail/mailer.js';
 import { setToldManually, sweepNow } from '../../mail/told.js';
 import { listResumeFiles, UPLOAD_MAX_BYTES } from '../../matching/resumes.js';
 import { markDice, openDiceJob, pollDice, resyncDiceMatches, revealDiceResume } from '../../sources/dice.js';
 import { addManualJob, previewManualJob } from '../../sources/manual.js';
-import { applyAnyway, pollOnce, rematchLowMatch } from '../../sources/pipeline.js';
+import { applyAnyway, pollOnce, startBackfill } from '../../sources/pipeline.js';
+import { setWindowOn } from '../../core/listing-window.js';
 import { draftView, queuedView } from '../components/draft.js';
 import { emailView } from '../components/email.js';
 import { notFound } from '../layout.js';
 import { boardLink } from '../pages/boards.js';
 import { freshItems } from '../pages/queue.js';
-import { pendingCount, counts } from '../queries.js';
-
-const run = promisify(execFile);
 
 /** Wrap a handler: its return value (an object or nothing) is the answer; a thrown error becomes { ok: false }. */
 const handle = (fn) => async (req, res) => {
@@ -39,12 +37,6 @@ const handle = (fn) => async (req, res) => {
 const body = (req) => req.body ?? {};
 const text = (v) => String(v ?? '');
 const on = (req) => Boolean(req.body?.on);
-
-/** Open a URL in Firefox on this Mac. */
-async function openInFirefox(url) {
-  if (process.platform !== 'darwin') throw new Error('Opening in Firefox needs macOS');
-  try { await run('open', ['-a', 'Firefox', url], { timeout: 10_000 }); } catch { throw new Error('Could not open Firefox. Is it installed in Applications?'); }
-}
 
 export const apiRoutes = Router();
 
@@ -67,7 +59,6 @@ apiRoutes.get('/api/status/:id', (req, res) => {
 });
 apiRoutes.get('/api/resumes', (_req, res) => res.json({ resumes: listResumeFiles().map((r) => ({ folder: r.folder, name: r.name })) }));
 apiRoutes.get('/api/fresh', (req, res) => res.json({ ok: true, items: freshItems(Number(req.query.after) || 0) }));
-apiRoutes.get('/api/summary', (_req, res) => res.json({ pending: pendingCount(counts()), last_poll_at: getState('last_poll_at'), queue: queueStatus() }));
 apiRoutes.get('/api/rematch-progress', (_req, res) => res.json(rematchStatus()));
 
 // ── Sources ─────────────────────────────────────────────────────────────────
@@ -104,7 +95,6 @@ apiRoutes.post('/api/dice/:id/:what', handle(async (req) => {
 }));
 apiRoutes.post('/api/manual', handle((req) => addManualJob(body(req))));
 apiRoutes.post('/api/manual/preview', handle((req) => previewManualJob(body(req))));
-apiRoutes.post('/api/rematch-low/:id', handle((req) => rematchLowMatch(req.params.id)));
 apiRoutes.post('/api/apply-anyway/:id', handle((req) => applyAnyway(req.params.id)));
 
 // ── Drafts ──────────────────────────────────────────────────────────────────
@@ -128,7 +118,6 @@ apiRoutes.post('/api/resume-upload/:id', (req, res, next) => rawResume(req, res,
 apiRoutes.post('/api/hold/:id', handle((req) => {
   resolveHold(req.params.id, text(req.body?.decision), req.body?.resume_folder ? text(req.body.resume_folder) : undefined);
 }));
-apiRoutes.post('/api/rematch-all', handle((req) => rematchAll(text(req.body?.source))));
 apiRoutes.post('/api/rematch-stop', handle(() => { stopRematch(); }));
 apiRoutes.post('/api/bulk', handle(async (req) => {
   const ids = (req.body?.ids ?? []).map(Number).filter(Boolean).slice(0, 500);
@@ -159,6 +148,8 @@ apiRoutes.post('/api/blacklist/:id/delete', handle((req) => { removeBlacklist(re
 apiRoutes.post('/api/dry-run', handle((req) => { setDryRun(on(req)); }));
 apiRoutes.post('/api/delivery-mode', handle((req) => { setDeliveryMode(on(req) ? 'drafts' : 'send'); }));
 apiRoutes.post('/api/pause-sending', handle((req) => { setSendingPaused(on(req)); }));
+apiRoutes.post('/api/listing-window', handle((req) => { setWindowOn(on(req)); }));
+apiRoutes.post('/api/backfill', handle(() => startBackfill()));
 apiRoutes.post('/api/pause-watcher', handle((req) => {
   setState('watcher_paused', on(req) ? '1' : '0');
   logEvent('info', on(req) ? 'watcher_paused' : 'watcher_resumed', null, on(req) ? 'Watcher paused by you' : 'Watcher resumed');
@@ -176,5 +167,5 @@ apiRoutes.post('/api/test-send', handle(async (req) => {
   const file = resumes.find((f) => f.folder === wanted || f.name === wanted);
   if (!file) throw new Error(`Resume “${wanted}” not found`);
   await sendTestToSelf(file.path);
-  logEvent('info', 'test_send', null, `Test email sent to ${config.gmailUser} with resume ${file.name}`);
+  logEvent('info', 'test_send', null, `Test email sent to ${config.mailUser} with resume ${file.name}`);
 }));

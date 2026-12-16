@@ -12,6 +12,7 @@ import { createHash } from 'node:crypto';
 import { resumeText } from './resume-text.js';
 import { config, ROOT } from '../core/config.js';
 import { logEvent } from '../core/db.js';
+import { SIGN_OFF } from '../core/text.js';
 import { jdWeights, extraSkillWeights, altGroups, matchOne, countTerms, countLiteralTerm, cleanJd, display, EMAIL_OMIT } from './matcher.js';
 
 // ── Library ───────────────────────────────────────────────────────────────────
@@ -35,9 +36,6 @@ export function listResumeFiles() {
   }
   return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
 }
-
-
-
 
 async function loadResume(info) {
   const { path } = info;
@@ -199,7 +197,7 @@ const THEMES = [
 function jdSections(jd) {
   const lines = jd.split('\n');
   // Stop at the recruiter's sign-off: "Senior Technical Recruiter - HealthTech" is not about the job.
-  const sign = lines.findIndex((l, i) => i > 3 && /^\s*(?:thanks?(?:\s*(?:&|and)\s*regards?)?|(?:best|warm|kind)\s+regards|regards|thank\s+you|sincerely)\b[\s,.!:-]*$/i.test(l));
+  const sign = lines.findIndex((l, i) => i > 3 && SIGN_OFF.test(l));
   if (sign > 0) lines.length = sign;
   let pref = false;
   const req = [], prefd = [];
@@ -277,11 +275,11 @@ function scoreOne(r, ctx, familyKey = r.folder) {
   }
   const m = matchOne(weights, resumeTerms, groups);
   const sem = semanticScore(jdVecs, r.vecs);
-  const f = damage({ base: m.score, folder: familyKey, jobFams, jdClusters, resumeTerms: r.terms, resumeText: r.text, title, cfg });
+  const final = damage({ base: m.score, folder: familyKey, jobFams, jdClusters, resumeTerms: r.terms, resumeText: r.text, title, cfg });
   return {
     folder: r.folder, name: r.name, path: r.path,
-    score: Math.min(100, Math.round(f.final)), final: f.final, keyword: Math.round(m.score),
-    semantic: sem === null ? null : Math.round(sem * 100), depth: m.depth, formula: f.parts,
+    score: Math.min(100, Math.round(final)), final, keyword: Math.round(m.score),
+    semantic: sem === null ? null : Math.round(sem * 100), depth: m.depth,
     matched: shown(m.matched), missing: shown(m.missing),
     related: m.related.map(([k, via]) => `${display(k)} (via ${display(via)})`),
     background: backgroundFor(jdText, r.text),
@@ -309,7 +307,7 @@ export async function rankResumes(jdText, title = '') {
   if (jobFam) chosen.why += ` · ${jobFam.toUpperCase()} job`;
 
   const ranked = [chosen, ...scored.filter(r => r !== chosen)];
-  return { ranked, method: `damage formula (${ctx.method})`, jdSkills: [...ctx.weights.keys()].map(ctx.skillName), jobFamily: jobFam };
+  return { ranked, method: `damage formula (${ctx.method})`, jdSkills: [...ctx.weights.keys()].map(ctx.skillName) };
 }
 
 // ── Uploaded resumes ────────────────────────────────────────────────────────
@@ -364,8 +362,8 @@ export async function scoreUploadAt(path, jdText, title = '') {
 //   DmgType stack evidence adjustment (0.90–1.00). Breadth can preserve the score, never inflate it.
 //   Crit    small calibration factor (×1.02 for explicitly curated folders when Base ≥ 50).
 //   Res     family mismatch penalty. Family is read from configured folders or inferred from resume skills.
-//   RoleFit modestly rewards evidence aligned with senior/lead titles; mid-level stays neutral.
-//   The former 1.4–1.5 multi-stack multiplier saturated many scores at 100 despite incomplete JD coverage.
+//   RoleFit modestly rewards evidence aligned with senior/lead titles; others stay neutral.
+//   The result never exceeds Base: the factors can only take away.
 
 function familyOf(folder, cfg, resumeTerms = new Map()) {
   for (const [fam, folders] of Object.entries(cfg.families ?? {})) if (folders.map(String).includes(String(folder))) return [fam];
@@ -412,9 +410,7 @@ function clustersIn(weights, cfg) {
 }
 
 function damage({ base, folder, jobFams, jdClusters, resumeTerms, resumeText, title, cfg }) {
-  const covered = jdClusters.filter(c => c.keys.length && c.keys.filter(k => resumeTerms.has(k)).length / c.keys.length >= 0.5);
-  const jdClusterSkills = jdClusters.flatMap(c => c.keys);
-  const uniqueClusterSkills = [...new Set(jdClusterSkills)];
+  const uniqueClusterSkills = [...new Set(jdClusters.flatMap(c => c.keys))];
   const stackCoverage = uniqueClusterSkills.length
     ? uniqueClusterSkills.filter(k => resumeTerms.has(k)).length / uniqueClusterSkills.length
     : 1;
@@ -427,15 +423,13 @@ function damage({ base, folder, jobFams, jdClusters, resumeTerms, resumeText, ti
   const def = Number(cfg.seniority ?? 1) || 1;
   const leadRole = /\b(?:lead|team lead|technical lead)\b/i.test(title);
   const seniorRole = /\b(?:senior|sr\.?)\b/i.test(title);
-  const midRole = /\b(?:mid[- ]level|midlevel|mid level)\b/i.test(title);
   const leadershipEvidence = /\b(?:lead|led|mentor|mentoring|technical leadership|team of)\b/i.test(resumeText);
   const years = [...resumeText.matchAll(/\b(\d{1,2})\s*\+?\s*years?\b/gi)].map(m => Number(m[1]));
   const maxYears = Math.max(0, ...years);
   const roleFit = leadRole ? (leadershipEvidence ? 1.03 : 0.98)
     : seniorRole && maxYears >= 8 ? 1.02
     : 1.0;
-  const final = Math.min(base, base * dmgType * crit * res * def * roleFit);
-  return { final, parts: { base: Math.round(base), dmgType: Math.round(dmgType * 100) / 100, stackCoverage: Math.round(stackCoverage * 100), crit, R, res: Math.round(res * 100) / 100, def, roleFit, roleBand: leadRole ? 'lead' : seniorRole ? 'senior' : midRole ? 'mid-level' : 'unspecified', families, clusters: covered.map(c => c.name), jdClusters: jdClusters.map(c => c.name) } };
+  return Math.min(base, base * dmgType * crit * res * def * roleFit);
 }
 
 // The job family for a title, using resume-lanes.json (for neutral fallbacks elsewhere).

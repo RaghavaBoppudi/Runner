@@ -2,14 +2,10 @@
 // list every time, with nothing picked for you, whatever the email came from (nvoids, Dice or a JD you pasted). The list is every address
 // on the posting and in the job description, plus the one the draft is addressed to now, each with the company and
 // name Runner knows for it, so the wrong recruiter is easy to spot.
-import { config } from '../core/config.js';
 import { db } from '../core/db.js';
-import { getCcEmails } from '../mail/email.js';
+import { EMAILS, NOT_RECRUITER } from '../core/text.js';
+import { ownAddresses } from '../mail/cc.js';
 import { FREE_MAIL, parseVendor } from './rules.js';
-
-const EMAIL_RE = /[A-Z0-9._%+-]+@[A-Z0-9-]+(?:\.[A-Z0-9-]+)*\.[A-Z]{2,}/gi;
-// Never a recruiter: job boards, placeholders.
-const NOT_RECRUITER = /@(?:(?:[a-z0-9-]+\.)*(?:dice\.com|nvoids\.com)|example\.(?:com|org)|sentry\.io)$/i;
 
 // Rejoin an address split across lines: "maya\n.rao@x.com" (next line starts with . or @), or
 // "maya.\nrao@x.com" only when that line is nothing but the address fragment, so a sentence ending
@@ -19,15 +15,12 @@ export function glueLines(text) {
     .replace(/(^|\n)[ \t]*([A-Za-z0-9._%+-]+[.@])[ \t]*\n\s*(?=[A-Za-z0-9])/g, '$1$2');
 }
 
-/** Your own addresses (sender, mailbox, saved Cc list): never offered as the recruiter. */
-const mine = () => new Set([config.gmailUser, config.senderEmail, ...config.ccEmails, ...getCcEmails()].map((s) => String(s).trim().toLowerCase()).filter(Boolean));
-
 /** Every address in a job description, in the order they appear, lower-cased, without yours or job boards'. */
 export function addressesIn(text) {
-  const skip = mine();
+  const skip = ownAddresses();
   const seen = new Set();
   const out = [];
-  for (const m of glueLines(text).matchAll(EMAIL_RE)) {
+  for (const m of glueLines(text).matchAll(EMAILS)) {
     const v = parseVendor(m[0].replace(/\.$/, ''));
     if (!v || seen.has(v.address) || skip.has(v.address) || NOT_RECRUITER.test(v.address)) continue;
     seen.add(v.address);
@@ -50,7 +43,7 @@ export function recipientChoices(app, job = {}) {
   const posting = parseVendor(job.recruiter_email)?.address ?? '';
   const current = parseVendor(app.to_email)?.address ?? '';
   const inJd = addressesIn(job.jd_text);
-  const order = [...new Set([posting, ...inJd, current].filter(Boolean))].filter((a) => !mine().has(a));
+  const order = [...new Set([posting, ...inJd, current].filter(Boolean))].filter((a) => !ownAddresses().has(a));
   const known = KNOWN();
   return order.map((address) => {
     const k = known.get(address, address, address) ?? {};

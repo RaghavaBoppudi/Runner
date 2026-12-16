@@ -20,6 +20,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import * as cheerio from 'cheerio';
 import { config } from '../core/config.js';
 import { getState, setState, logEvent } from '../core/db.js';
+import { EMAIL, EMAILS, SIGN_OFF } from '../core/text.js';
 
 // Both detail-page names, any case ("Job_details.jsp" too).
 const DETAIL_LINK = /(?:^|\/)(j|job)_details\.jsp\?/i;
@@ -38,7 +39,6 @@ function noteLayout(kind) {
 function otherDetailUrl(url) {
   return DETAIL_LINK.test(url) ? url.replace(/(j|job)_details\.jsp/i, (_, p) => (p.toLowerCase() === 'j' ? 'job_details.jsp' : 'j_details.jsp')) : null;
 }
-
 
 async function fetchText(url, attempt = 1) {
   const res = await fetch(url, {
@@ -62,8 +62,6 @@ function decodeCfEmail(hex) {
   for (let i = 2; i < hex.length; i += 2) out += String.fromCharCode(parseInt(hex.slice(i, i + 2), 16) ^ key);
   return out;
 }
-
-const EMAIL_RE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
 
 // Turns every obfuscated email in the fragment back into plain text, in place.
 function deobfuscate($) {
@@ -151,7 +149,6 @@ function noteDetail(parsed) {
   } else if (++noEmailStreak >= 10) sourceProblem('nvoids changed its job pages: the last 10 had no recruiter email Runner could read. Check for a Runner update in Settings.');
 }
 
-
 // Fetches a job page. If the link's page name is gone (the site switched layouts since it was listed),
 // tries the other name once.
 export async function fetchJobDetail(url) {
@@ -214,22 +211,6 @@ function postBody(cells) {
   return lines.slice(start, end).join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
-// Re-reads an old posting for the JD backfill. Unlike fetchJobDetail it doesn't feed the "nvoids changed its
-// job pages" alarm, since old posts are often taken down. Gone → null.
-export async function rereadJobDetail(url) {
-  let html;
-  try { html = await fetchText(url); }
-  catch (e) {
-    if (!/HTTP (404|410)/.test(e.message)) {
-      const alt = otherDetailUrl(url);
-      if (!alt) throw e;
-      try { html = await fetchText(alt); } catch (e2) { if (/HTTP (404|410)/.test(e2.message)) return null; throw e2; }
-    } else return null;
-  }
-  const d = parseJobDetail(html);
-  return d.jd_text && d.jd_text.length >= 40 ? d : null;
-}
-
 export function parseJobDetail(html) {
   const $ = cheerio.load(html);
   // "View All" links carry the poster's address in plain text (old layout): read them before decoding.
@@ -242,14 +223,14 @@ export function parseJobDetail(html) {
   });
   const all = cells.join('\n');
 
-  const ok = (e) => e && EMAIL_RE.test(e) && !SITE_EMAIL.test(e);
+  const ok = (e) => e && EMAIL.test(e) && !SITE_EMAIL.test(e);
   const emailCell = cells.find(c => /^\s*Email:/i.test(c)) ?? '';
   const replyTo = /Reply to:\s*([^\s]+@[^\s]+)/i.exec(all)?.[1];
-  const recruiterEmail = ([replyTo, emailCell.match(EMAIL_RE)?.[0], ...linkEmails, ...(all.match(new RegExp(EMAIL_RE.source, 'gi')) ?? [])]
+  const recruiterEmail = ([replyTo, emailCell.match(EMAIL)?.[0], ...linkEmails, ...(all.match(EMAILS) ?? [])]
     .find(ok) ?? '').trim().toLowerCase();
 
   const fromBlock = /From:\s*([\s\S]*?)(?:Reply to:|Job Description)/i.exec(all)?.[1] ?? '';
-  const fromLines = fromBlock.split('\n').map(l => l.trim().replace(/,$/, '')).filter(l => l && !EMAIL_RE.test(l));
+  const fromLines = fromBlock.split('\n').map(l => l.trim().replace(/,$/, '')).filter(l => l && !EMAIL.test(l));
   const jd = postBody(cells);
   // "From:" often carries only a handle ("maya"); the signature has the full name ("Maya Rao").
   const signed = signatureName(jd);
@@ -270,7 +251,7 @@ const NOT_A_NAME = /\b(?:company|logo|profile|photo|picture|image|icon|banner|li
 export function signatureName(jd) {
   const lines = jd.split('\n').map(l => l.trim());
   for (let i = lines.length - 1; i >= 0; i--) {
-    if (!/^(?:thanks?(?:\s*(?:&|and)\s*regards?)?|(?:best|warm|kind)\s+regards|regards|thank\s+you|sincerely)\s*[,.!:-]*$/i.test(lines[i])) continue;
+    if (!SIGN_OFF.test(lines[i])) continue;
     // The name is the first name-shaped line after the sign-off. Pasted posts carry image captions there ("Company
     // Logo", "Profile Photo"), so lines with those words are passed over, up to three lines down.
     const next = lines.slice(i + 1).filter(Boolean).slice(0, 3).find(l => !NOT_A_NAME.test(l)) ?? '';
@@ -294,14 +275,22 @@ export function extractLocation(jd) {
 // the current page is new (i.e. after downtime), stopping itself once it reaches already-seen ids (the
 // normal case). maxCatchupPages is the hard ceiling on that walk-back, so a very long sleep can't turn
 // one check into an unbounded crawl.
-export async function fetchNewListings(sinceId) {
+// cutoffMs (Recent listings only, see core/listing-window.js): walk back until the listing reaches postings older than
+// this instead, first run included, so a fresh install starts with the whole window rather than one page. The
+// ceiling then grows to fit the window (nvoids lists ~3,000 postings a day, ~100 a page: ~60 pages for 48h).
+const windowPageCeiling = (hours) => Math.min(200, Math.max(config.maxCatchupPages, Math.ceil(hours * 2)));
+export async function fetchNewListings(sinceId, { cutoffMs = null, hours = 0 } = {}) {
   const fresh = [];
-  for (let p = 0; p < config.maxCatchupPages; p++) {
+  const ceiling = cutoffMs === null ? config.maxCatchupPages : windowPageCeiling(hours);
+  for (let p = 0; p < ceiling; p++) {
     const rows = await fetchListingPage(p);
     if (!rows.length) break;
     const newer = rows.filter(r => r.id > sinceId);
     fresh.push(...newer);
-    if (newer.length < rows.length || sinceId === 0) break; // reached known ground (or first run: one page only)
+    if (newer.length < rows.length) break;                        // reached known ground
+    if (cutoffMs === null && sinceId === 0) break;                // first run, no window: one page only
+    const oldest = rows[rows.length - 1];
+    if (cutoffMs !== null && oldest?.posted_utc && Date.parse(oldest.posted_utc) < cutoffMs) break;   // past the window
     await sleep(2_000);
   }
   return fresh;

@@ -14,8 +14,8 @@ const bool = (v, d) => (v === undefined || v === '' ? d : /^(1|true|yes|on)$/i.t
 
 export const config = {
   // Your mailbox. MAIL_USER / MAIL_APP_PASSWORD (any provider); GMAIL_USER / GMAIL_APP_PASSWORD still work.
-  gmailUser:        process.env.MAIL_USER || process.env.GMAIL_USER || '',
-  gmailAppPassword: (process.env.MAIL_APP_PASSWORD || process.env.GMAIL_APP_PASSWORD || '').replace(/\s+/g, ''),
+  mailUser:         process.env.MAIL_USER || process.env.GMAIL_USER || '',
+  mailPassword:     (process.env.MAIL_APP_PASSWORD || process.env.GMAIL_APP_PASSWORD || '').replace(/\s+/g, ''),
   mail:             mailServers(process.env),   // { id, name, smtp: {host, port, secure}, imap: {host, port} }
   senderName:       process.env.SENDER_NAME ?? '',
   senderSignature:  process.env.SENDER_SIGNATURE ?? '',
@@ -34,6 +34,9 @@ export const config = {
   // Hard ceiling on how many listing pages one check will walk back after a gap (e.g. the Mac was asleep).
   // The normal case stops itself well before this (see fetchNewListings); this just bounds the worst case.
   maxCatchupPages: num(process.env.MAX_CATCHUP_PAGES, 3),
+  // Recent listings only (Settings switch, on by default): hide, skip and stop fetching postings older than this many
+  // hours. While it's on, fetching walks back as far as this window instead of MAX_CATCHUP_PAGES. 0 = always off.
+  listingWindowHours: Math.max(0, num(process.env.MAX_LISTING_AGE_HOURS, 48)),
   // Dice: read today's Third Party AI/ML searches every DICE_POLL_MINUTES (logged out). DICE_WATCH=0 turns it off.
   diceWatch:       bool(process.env.DICE_WATCH, true),
   dicePollMinutes: Math.max(10, num(process.env.DICE_POLL_MINUTES, 20)),
@@ -116,4 +119,4 @@ export function dailyCap(onDate = new Date()) {
   return Math.min(config.dailyCapMax, base + config.dailyCapRampStep * Math.floor(days / config.dailyCapRampEveryDays));
 }
 
-export const emailConfigured = () => Boolean(config.gmailUser && config.gmailAppPassword);
+export const emailConfigured = () => Boolean(config.mailUser && config.mailPassword);

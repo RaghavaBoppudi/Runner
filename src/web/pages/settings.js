@@ -5,10 +5,12 @@ import { config, emailConfigured } from '../../core/config.js';
 import { DB_PATH, db, deliveryMode, getState } from '../../core/db.js';
 import { updateStatus } from '../../core/updates.js';
 import { lockLabel } from '../../drafts/rules.js';
-import { HISTORY_PATH, getCcEmails } from '../../mail/email.js';
+import { getCcEmails } from '../../mail/cc.js';
+import { HISTORY_PATH } from '../../mail/history.js';
 import { sweepStatus } from '../../mail/told.js';
 import { listResumeFiles } from '../../matching/resumes.js';
-import { breakerState } from '../../sources/pipeline.js';
+import { breakerState, pollActivity } from '../../sources/pipeline.js';
+import { recentSql, windowHours, windowOn } from '../../core/listing-window.js';
 import { footnote, group, row, subhead } from '../components/settings-list.js';
 import { minutesSince, shortWhen, ymd } from '../format.js';
 import { EL, action, esc, plural, swapLabel, toggle } from '../html.js';
@@ -50,7 +52,7 @@ function sending(q) {
       row({ label: 'Send approved emails', detail: q.paused ? 'Paused: approved emails wait in the queue.' : 'One at a time, paced like a person.',
         control: toggle({ on: !q.paused, url: '/api/pause-sending', invert: true, label: 'Send approved emails' }) }),
       row({ label: esc(mail), ok: emailConfigured(),
-        detail: emailConfigured() ? `${esc(config.gmailUser)} <span id="verify-message" role="status"></span>` : 'Not set up: open /setup',
+        detail: emailConfigured() ? `${esc(config.mailUser)} <span id="verify-message" role="status"></span>` : 'Not set up: open /setup',
         control: emailConfigured() ? smallButton('Test Login', 'verifyLogin', EL) : '' }),
       row({ label: 'Drafts mode', detail: drafts ? `On: approved emails are saved to your ${esc(mail)} Drafts for you to send yourself.` : 'Off: approved emails are sent for you.',
         control: toggle({ on: drafts, url: '/api/delivery-mode', label: 'Drafts mode' }) }),
@@ -85,8 +87,31 @@ function watcher() {
   return group({
     title: 'Watcher', id: 'watcher',
     body: row({ label: 'Watch nvoids', detail, ok: paused ? true : age !== null && age < 10 && ok,
-      control: toggle({ on: !paused, url: '/api/pause-watcher', invert: true, label: 'Watch nvoids' }) }),
+      control: toggle({ on: !paused, url: '/api/pause-watcher', invert: true, label: 'Watch nvoids' }) })
+      + recentListings(),
   });
+}
+
+/** Recent listings only (src/core/listing-window.js), and Pull to read the whole window from nvoids now. */
+function recentListings() {
+  const h = windowHours();
+  if (!h) return row({ label: 'Recent listings only', detail: 'Off: MAX_LISTING_AGE_HOURS is 0 in .env.' });
+  const on = windowOn();
+  let detail = `Off: every listing shows, however old, and Rescan resumes re-matches them all.`;
+  if (on) {
+    const recent = recentSql('j.');
+    const hidden = count(`SELECT COUNT(*) n FROM applications a JOIN jobs j ON j.id = a.job_id
+      WHERE a.status = 'draft' AND j.source IS NOT 'manual' AND NOT ${recent.sql}`, ...recent.params);
+    detail = `On: drafts and Dice postings older than ${h}h are hidden (not skipped) and left out of Rescan resumes. Fetching reaches back ${h}h.`
+      + (hidden ? ` ${plural(hidden, 'older draft')} hidden.` : '');
+  }
+  const { backfilling } = pollActivity();
+  return row({ label: 'Recent listings only', detail, control: toggle({ on, url: '/api/listing-window', label: 'Recent listings only' }) })
+    + (on ? row({ label: `Pull the last ${h}h`,
+      detail: backfilling ? 'Reading nvoids now… this takes a few minutes. New drafts appear in the Queue as they’re made.'
+        : `Reads every nvoids posting from the last ${h}h that Runner hasn’t seen yet: fills gaps from while this Mac was off. Takes a few minutes.`,
+      control: `<button type="button" class="btn btn--small" ${action('post', '/api/backfill', {}, EL)}${backfilling ? ' disabled' : ''}>Pull</button>` })
+      + (backfilling ? '<span hidden data-reload-after="8000"></span>' : '') : '');
 }
 
 /** Where you told recruiters you live: read from your sent Gmail twice a day (src/mail/told.js). */

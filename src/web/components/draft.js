@@ -5,7 +5,8 @@
 // details) is built for every ranked resume up front and embedded as JSON, so the Resume menu swaps them instantly in
 // the browser (public/js/pages/queue.js) and the page always shows what Approve would send.
 import { rankingOf } from '../../core/db.js';
-import { buildDraft, ccFor, getCcEmails } from '../../mail/email.js';
+import { ccFor, getCcEmails } from '../../mail/cc.js';
+import { buildDraft } from '../../mail/compose.js';
 import { queuedInOrder, isPriority } from '../../mail/mailer.js';
 import { conversationWith, gmailLink, toldCheck, toldLine } from '../../mail/told.js';
 import { draftNotices, lockFor, noticeFacts } from '../../drafts/rules.js';

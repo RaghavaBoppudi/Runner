@@ -2,7 +2,8 @@
 import { existsSync, statSync } from 'node:fs';
 import { basename } from 'node:path';
 import { config } from '../../core/config.js';
-import { ccFor, sentBodyHtml } from '../../mail/email.js';
+import { ccFor } from '../../mail/cc.js';
+import { sentBodyHtml } from '../../mail/compose.js';
 import { capitalize, parseLocal, shortWhen } from '../format.js';
 import { esc, joinParts } from '../html.js';
 import { jobDescription, jobHeader, manualTag, phoneField } from './job.js';
@@ -46,7 +47,7 @@ export function emailView(app, job) {
   const status = app.status === 'sent' && app.delivered_as === 'draft' ? 'In Drafts' : capitalize(app.status);
   const tone = app.status === 'failed' ? ' tag--bad' : app.status === 'sent' ? '' : ' tag--accent';
   const kicker = `<span class="tag${tone}">${esc(status)}</span>${manualTag(job)}${when ? `<span>${when}</span>` : ''}`;
-  const from = config.senderName ? `${config.senderName} <${config.gmailUser}>` : config.gmailUser;
+  const from = config.senderName ? `${config.senderName} <${config.mailUser}>` : config.mailUser;
   const to = job.recruiter_name ? `${job.recruiter_name} <${app.to_email}>` : app.to_email;
 
   const att = attachmentOf(app);
@@ -56,7 +57,7 @@ export function emailView(app, job) {
 
   return `<div class="email">
 ${jobHeader(job, { kicker, notices: app.error ? `<div class="callout">${esc(app.error)}</div>` : '' })}
-<section class="card form form--readonly" aria-label="Email">
+<section class="card form" aria-label="Email">
   ${readOnlyField('From', esc(from))}
   ${readOnlyField('To', esc(to))}
   ${phoneField(job)}

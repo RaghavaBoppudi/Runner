@@ -5,7 +5,9 @@ import { existsSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { isUploadId, listResumeFiles, rankResumes, scoreUploadAt, scoreUploadedResume } from '../matching/resumes.js';
 import { config } from '../core/config.js';
-import { buildDraft, assertNoSourceMention, assertNoJobDetails, normalizeCcEmails } from '../mail/email.js';
+import { recentSql } from '../core/listing-window.js';
+import { normalizeCcEmails } from '../mail/cc.js';
+import { assertNoJobDetails, assertNoSourceMention, buildDraft } from '../mail/compose.js';
 import { isOpen, lockFor, lockLabel, parseVendor, tomorrow, nextMonday, whereIs } from './rules.js';
 import { blacklistHit, blockedAddress, classify } from '../matching/filters.js';
 
@@ -343,10 +345,12 @@ export function rematchSome(ids) {
   return { total: ids.length };
 }
 
-// Every unapproved draft, optionally only nvoids or only manual ones.
-export function rematchAll(source = '') {
-  const where = source === 'manual' ? `AND j.source = 'manual'` : source === 'nvoids' ? `AND j.source IS NOT 'manual'` : '';
-  const ids = db.prepare(`SELECT a.id FROM applications a JOIN jobs j ON j.id = a.job_id WHERE a.status IN ('draft','failed') ${where} ORDER BY a.job_id DESC`).all().map(r => r.id);
+// Every draft waiting on you that a re-match can change (Ready and failed). Recent listings only leaves out the drafts
+// it hides in the Queue (scraped postings older than its window): re-matching drafts you can't see made a rescan slow.
+export function rematchAll() {
+  const recent = recentSql('j.');
+  const ids = db.prepare(`SELECT a.id FROM applications a JOIN jobs j ON j.id = a.job_id WHERE a.status IN ('draft','failed')
+                          AND (a.status != 'draft' OR j.source = 'manual' OR ${recent.sql}) ORDER BY a.job_id DESC`).all(...recent.params).map(r => r.id);
   return rematchSome(ids);
 }
 
@@ -365,12 +369,6 @@ export function clearStaleRematch() {
 // changes they are simply rebuilt with the current wording. Called at startup.
 export function refreshDrafts() {
   let n = 0;
-  // Approved-but-unsent emails keep your edits; only the old "(City – Job ID: …)" subject tag is fixed.
-  for (const app of db.prepare(`SELECT * FROM applications WHERE status IN ('queued','held','failed') AND (subject LIKE '%Job ID%' OR subject LIKE 'Application:%')`).all()) {
-    const entry = rankingEntry(app, app.resume_folder);
-    updateApp(app.id, { subject: buildDraft(jobOf(app), entry, { thin: Boolean(app.thin) }).subject });
-    n++;
-  }
   for (const app of db.prepare(`SELECT * FROM applications WHERE status = 'draft'`).all()) {
     const entry = rankingEntry(app, app.resume_folder);
     const d = buildDraft(jobOf(app), entry, { thin: Boolean(app.thin) });

@@ -16,9 +16,11 @@
 // they have written to you, and their phone from their signature. A few each pass, so the backlog fills gradually.
 import { config, emailConfigured } from '../core/config.js';
 import { db, fmtLocal, getState, logEvent, now, setState } from '../core/db.js';
-import { findCityState, findRole } from './email.js';
+import { findCityState } from './place.js';
+import { findRole } from './role.js';
 import { textOf, withAllMail } from './gmail.js';
-import { myAddresses, readConversation } from './told.js';
+import { ownAddresses } from './cc.js';
+import { readConversation } from './told.js';
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS recruiter_contacts (
@@ -166,7 +168,7 @@ let running = false;
  * more history to read. `client` is an ImapFlow client with All Mail open (gmail.js withAllMail); `mine` and `myName`
  * are your own addresses and name, from .env unless given.
  */
-export async function auditPass(client, { mine = myAddresses(), myName = config.senderName } = {}) {
+export async function auditPass(client, { mine = ownAddresses(), myName = config.senderName } = {}) {
   // The mailbox numbering, plus the version of these rules: either changing means reading everything again.
   const validity = `${client.mailbox?.uidValidity ?? ''}/${RULES_VERSION}`;
   if (getState(STATE.validity, '') !== validity) {

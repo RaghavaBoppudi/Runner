@@ -1,5 +1,5 @@
 // Which postings get a draft. Three tiers, checked in this order:
-//   1. SKIP   (EXCLUDE_TITLE, EXCLUDE)  — never drafted; the reason is logged under "All scraped".
+//   1. SKIP   (EXCLUDE_TITLE, OFF_LANE_TITLE, EXCLUDE) — never drafted; the reason shows on the Postings page.
 //   2. KEEP   AI/ML roles only: an AI/ML term in the title, or (for a generic technical title)
 //             at least MIN_AI_JD_TERMS distinct AI/ML technologies in the JD. Everything else is skipped.
 //   3. FLAG   (FLAGS) — still drafted, but the draft shows a warning so you read it before approving.
@@ -150,7 +150,7 @@ const OFF_LANE_TITLE = [
 // A generic title needs to at least name a technical role before the JD is allowed to qualify it.
 const TECH_ROLE_TITLE = /\b(?:engineers?|developers?|programmers?|scientists?|researchers?|architects?|modelers?|leads?|specialists?|consultants?|experts?|smes?|mlops|llmops)\b/i;
 
-// Vendor blacklist (Vendors tab). A term matches the recruiter's email domain or address, the company
+// Your Blocked list (Recruiters). A term matches the recruiter's email domain or address, the company
 // name, or appears as a phrase in the JD (e.g. "acme systems" in a gmail posting's signature).
 const blacklistTerms = () => db.prepare(`SELECT term FROM vendor_blacklist`).all().map(r => r.term);
 
@@ -185,40 +185,65 @@ export function blockedAddress(address) {
   return blacklistTerms().find((term) => termBlocksAddress(term, e)) ?? '';
 }
 
+const HOTLIST = /\bhot[\s-]?list\b/i;
+const consultantsAd = (said) => `a staffing firm advertising its consultants, not a job ("${said.trim()}")`;
+
+// Why the title alone rules a posting out (a hotlist, a title you never want, a non-AI stack), or ''.
+function titleOut(title) {
+  const hot = HOTLIST.exec(title);
+  if (hot) return consultantsAd(hot[0]);
+  const t = first(EXCLUDE_TITLE, title);
+  if (t) return `the title says "${title.match(t)[0].trim()}", which isn't one of your roles`;
+  const off = first(OFF_LANE_TITLE, title);
+  if (off) return `"${title.match(off)[0].trim()}" roles are outside AI/ML`;
+  return '';
+}
+
+// The reason classify() would drop a posting on its title alone, whatever its description says, or ''. Lets the poll
+// skip fetching the detail page of the ~90% of nvoids postings that aren't AI/ML roles: on a fresh install's 48h
+// backfill that is thousands of page loads saved. Only checks that never look at the JD (or the recruiter) are used,
+// so anything this rejects classify() would reject too.
+export function titleReject(title = '') {
+  const out = titleOut(title);
+  if (out) return out;
+  if (first(AI_TITLE, title.replace(INCIDENTAL_AI, ' '))) return '';
+  // A generic technical title can still get in on its JD's AI terms when AI_JD_ONLY is on, so it needs the JD.
+  if (config.aiJdOnly && TECH_ROLE_TITLE.test(title)) return '';
+  return 'not an AI/ML role (the title names no AI/ML work)';
+}
+
+const drop = (reason) => ({ keep: false, reason, flags: [] });
+
 export function classify(job) {
   const title = job.title ?? '';
   const jd = cleanJd(job.jd_text ?? '');   // without nvoids' auto "Keywords:" line, which names AI terms on non-AI posts
   const both = `${title}\n${jd}`;
 
   const bl = blacklistHit(job);
-  if (bl) return { keep: false, reason: `the recruiter is on your Blocked list (“${bl}”)`, flags: [] };
-  // Bench sales: consultants (job seekers) advertising themselves, not requirements. They say "NOT FOR BENCH SALES"
-  // somewhere in the post (any case/spacing), or are titled "Hotlist".
-  const bench = /\bnot\s+(?:meant\s+)?for\s+bench[\s-]*sales?\b/i.exec(both) ?? /\bhot[\s-]?list\b/i.exec(title);
-  if (bench) return { keep: false, reason: `a staffing firm advertising its consultants, not a job ("${bench[0].trim()}")`, flags: [] };
-  const t = first(EXCLUDE_TITLE, title);
-  if (t) return { keep: false, reason: `the title says "${title.match(t)[0].trim()}", which isn't one of your roles`, flags: [] };
+  if (bl) return drop(`the recruiter is on your Blocked list (“${bl}”)`);
+  const out = titleOut(title);
+  if (out) return drop(out);
+  // Bench sales: consultants (job seekers) advertising themselves say "NOT FOR BENCH SALES" somewhere in the post.
+  const bench = /\bnot\s+(?:meant\s+)?for\s+bench[\s-]*sales?\b/i.exec(both);
+  if (bench) return drop(consultantsAd(bench[0]));
   const e = first(EXCLUDE, both);
-  if (e) return { keep: false, reason: `the post says "${both.match(e)[0].trim()}"`, flags: [] };
+  if (e) return drop(`the post says "${both.match(e)[0].trim()}"`);
   const f2f = first(F2F, both);
-  if (f2f) return { keep: false, reason: `it needs a face-to-face interview ("${both.match(f2f)[0].trim()}")`, flags: [] };
-  if (CANDIDATE_SHEET.test(jd.slice(0, 4000))) return { keep: false, reason: 'it is a consultant’s profile, not a job', flags: [] };
+  if (f2f) return drop(`it needs a face-to-face interview ("${both.match(f2f)[0].trim()}")`);
+  if (CANDIDATE_SHEET.test(jd.slice(0, 4000))) return drop('it is a consultant’s profile, not a job');
   const attached = CANDIDATE_ATTACHED.exec(both);
-  if (attached) return { keep: false, reason: `it is a candidate’s profile, not a job ("${attached[0].trim()}")`, flags: [] };
+  if (attached) return drop(`it is a candidate’s profile, not a job ("${attached[0].trim()}")`);
 
   // An AI/ML term in the title is sufficient ("Gen AI Engineer", "ML Engineer II", "AI/ML Lead").
   // A generic technical title must show several distinct AI/ML technologies in the JD, so
   // incidental mentions ("exposure to AI tools") do not pull in unrelated jobs.
-  const off = first(OFF_LANE_TITLE, title);
-  if (off) return { keep: false, reason: `"${title.match(off)[0].trim()}" roles are outside AI/ML`, flags: [] };
-
   const jdHits = AI_JD_TERMS.filter(re => re.test(jd)).length;
   const aiTitle = title.replace(INCIDENTAL_AI, ' ');
   const titleHit = first(AI_TITLE, aiTitle);
   let reason;
   if (titleHit) reason = `AI/ML title ("${aiTitle.match(titleHit)[0].trim()}")`;
   else if (config.aiJdOnly && TECH_ROLE_TITLE.test(title) && jdHits >= config.minAiJdTerms) reason = `AI/ML JD (${jdHits} AI terms)`;
-  else return { keep: false, reason: `not an AI/ML role (only ${jdHits} AI terms in the description)`, flags: [] };
+  else return drop(`not an AI/ML role (only ${jdHits} AI terms in the description)`);
 
   const flags = FLAGS.filter(f => {
     const text = f.where === 'title' ? title : f.where === 'body' ? jd : both;
@@ -226,4 +251,3 @@ export function classify(job) {
   }).map(f => f.say);
   return { keep: true, reason, flags };
 }
-

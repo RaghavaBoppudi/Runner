@@ -1,5 +1,5 @@
 // Local SQLite (Node's built-in node:sqlite): the bot's log of everything.
-//   jobs              every posting scraped (or pasted on Manual), with why it was kept or dropped
+//   jobs              every posting read from nvoids or Dice, or pasted by you, with why it was kept or dropped
 //   applications      one row per drafted email: resume, recipient, queue/hold state, approve/send times
 //   vendor_locks      permanent "this vendor only ever gets resume N" rules
 //   vendor_blacklist  vendors never to email: a domain, an address or a company name
@@ -7,20 +7,16 @@
 //   audit             who/when for every lock change and hold decision
 //   events            the full automation log (polls, errors, matches, sends)
 //   state             small key/value store (last seen nvoids id, pause switches, pacing clock)
+// The mail scanners keep their own tables next to their code (mail/told.js, mail/recruiter-audit.js).
 import { DatabaseSync } from 'node:sqlite';
-import { existsSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { config } from './config.js';
 
 export const DB_PATH = join(config.dataDir, 'runner.db');
-// One-time move from the pre-rename filename. Runs before the database is opened, and only when the new file
-// doesn't exist yet, so the WAL and shared-memory files travel with it.
-// Older names, newest first: RuNvoids, then Runevoid.
-for (const legacy of ['runvoids.db', 'runevoid.db'].map(f => join(config.dataDir, f))) {
-  if (existsSync(DB_PATH) || !existsSync(legacy)) continue;
-  for (const suffix of ['', '-wal', '-shm']) if (existsSync(legacy + suffix)) renameSync(legacy + suffix, DB_PATH + suffix);
-}
 export const db = new DatabaseSync(DB_PATH);
+
+/** SQL for the domain of an address column (a.to_email → cdf.com). Queries must use this to get idx_apps_status_domain. */
+export const domainOf = (column) => `substr(lower(${column}), instr(${column}, '@') + 1)`;
 
 db.exec(`
 PRAGMA journal_mode = WAL;
@@ -38,6 +34,7 @@ CREATE TABLE IF NOT EXISTS jobs (
   posted_utc       TEXT,                          -- the same moment in UTC (ISO), for "is it fresh?"
   recruiter_email  TEXT,
   recruiter_name   TEXT,
+  recruiter_phone  TEXT,                          -- from the posting's signature ('' = none)
   company          TEXT,
   jd_text          TEXT,
   jd_hash          TEXT,
@@ -48,12 +45,18 @@ CREATE TABLE IF NOT EXISTS jobs (
   status_reason    TEXT,
   source           TEXT NOT NULL DEFAULT 'nvoids', -- nvoids | manual | dice
   ref_id           TEXT,                          -- the poster's own job number (manual JDs)
+  apply_kind       TEXT,                          -- Dice: 'easy' (Easy Apply) or '' (applied on the company's site)
   scraped_at       TEXT NOT NULL,
   updated_at       TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_jobs_status  ON jobs(status);
 CREATE INDEX IF NOT EXISTS idx_jobs_hash    ON jobs(jd_hash);
 CREATE INDEX IF NOT EXISTS idx_jobs_scraped ON jobs(scraped_at);
+CREATE INDEX IF NOT EXISTS idx_jobs_dice    ON jobs(source, uid) WHERE source = 'dice';
+-- Addresses are compared lower-cased everywhere (recruiter pages, a draft's warning boxes, the per-recipient limits).
+-- These expressions must stay written exactly as the queries write them, or SQLite won't use the index.
+CREATE INDEX IF NOT EXISTS idx_jobs_recruiter_lower ON jobs(lower(recruiter_email), id);
+CREATE INDEX IF NOT EXISTS idx_jobs_phone_lower     ON jobs(lower(recruiter_email), id) WHERE recruiter_phone != '';
 
 CREATE TABLE IF NOT EXISTS applications (
   id                INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -85,6 +88,7 @@ CREATE TABLE IF NOT EXISTS applications (
   sent_cc           TEXT,                         -- the CC list that actually went out ('' = none)
   sent_resume       TEXT,                         -- copy of the exact file attached, under data/sent-resumes/
   message_id        TEXT,
+  delivered_as      TEXT,                         -- 'draft' when saved to your mailbox's Drafts instead of sent
   error             TEXT,
   created_at        TEXT NOT NULL,
   updated_at        TEXT NOT NULL
@@ -94,6 +98,9 @@ CREATE INDEX IF NOT EXISTS idx_apps_to     ON applications(to_email);
 CREATE INDEX IF NOT EXISTS idx_apps_sent   ON applications(status, sent_at);
 CREATE INDEX IF NOT EXISTS idx_apps_upd    ON applications(status, updated_at);
 CREATE INDEX IF NOT EXISTS idx_apps_made   ON applications(created_at);
+CREATE INDEX IF NOT EXISTS idx_apps_status_to     ON applications(status, lower(to_email), sent_at);
+CREATE INDEX IF NOT EXISTS idx_apps_status_domain ON applications(status, ${domainOf('to_email')}, sent_at);   -- others at the same company
+CREATE INDEX IF NOT EXISTS idx_apps_status_made   ON applications(status, created_at);                          -- the activity heatmap
 
 CREATE TABLE IF NOT EXISTS vendor_locks (
   id             INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -121,8 +128,6 @@ CREATE TABLE IF NOT EXISTS vendor_status (
   updated_at  TEXT NOT NULL
 );
 
-DROP TABLE IF EXISTS autoreplies;               -- after-hours replies were removed (Dec 2026)
-
 CREATE TABLE IF NOT EXISTS audit (
   id      INTEGER PRIMARY KEY AUTOINCREMENT,
   ts      TEXT NOT NULL,
@@ -144,31 +149,12 @@ CREATE INDEX IF NOT EXISTS idx_events_ts ON events(ts);
 CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT);
 `);
 
-// Columns added after a database was first made (CREATE TABLE IF NOT EXISTS leaves an existing table as it was).
-const hasColumn = (table, col) => db.prepare(`PRAGMA table_info(${table})`).all().some(r => r.name === col);
-// recruiter_phone: from the posting's signature. NULL = not read yet (filled at startup), '' = the posting has none.
-if (!hasColumn('jobs', 'recruiter_phone')) db.exec(`ALTER TABLE jobs ADD COLUMN recruiter_phone TEXT`);
-if (!hasColumn('jobs', 'jd_reread')) db.exec(`ALTER TABLE jobs ADD COLUMN jd_reread INTEGER`);   // 1 once re-read with the Dec 2026 JD parser
-if (!hasColumn('applications', 'delivered_as')) db.exec(`ALTER TABLE applications ADD COLUMN delivered_as TEXT`);   // 'draft' when saved to Drafts instead of sent
-db.exec(`DROP INDEX IF EXISTS idx_jobs_phone`);   // replaced by idx_jobs_phone_lower: phones are looked up per address now
-// Addresses are compared lower-cased everywhere (recruiter pages, the warning boxes on a draft, the per-recipient
-// limits): these let SQLite find one address directly instead of reading every row. The expressions must stay
-// written exactly as the queries write them, lower(to_email) and lower(recruiter_email), or SQLite won't use them.
-db.exec(`CREATE INDEX IF NOT EXISTS idx_apps_status_to ON applications(status, lower(to_email), sent_at)`);
-db.exec(`CREATE INDEX IF NOT EXISTS idx_jobs_recruiter_lower ON jobs(lower(recruiter_email), id)`);
-db.exec(`CREATE INDEX IF NOT EXISTS idx_jobs_phone_lower ON jobs(lower(recruiter_email), id) WHERE recruiter_phone != ''`);
 // A token that changes whenever anything in the database changes: writes through this connection (total_changes),
 // commits from any other (data_version), and a restart. Pages poll with it to skip redrawing what hasn't changed.
 const STARTED = Date.now().toString(36);
 const TOTAL_CHANGES = db.prepare(`SELECT total_changes() n`);
 const DATA_VERSION = db.prepare(`PRAGMA data_version`);
 export const dbVersion = () => `${STARTED}.${DATA_VERSION.get().data_version}.${TOTAL_CHANGES.get().n}`;
-
-/** SQL for the domain of an address column (a.to_email → cdf.com). Queries must use this to get idx_apps_status_domain. */
-export const domainOf = (column) => `substr(lower(${column}), instr(${column}, '@') + 1)`;
-// "Others at the same company" on a draft: sends to the same domain, found directly rather than by reading every send.
-db.exec(`CREATE INDEX IF NOT EXISTS idx_apps_status_domain ON applications(status, ${domainOf('to_email')}, sent_at)`);
-db.exec(`CREATE INDEX IF NOT EXISTS idx_apps_status_made ON applications(status, created_at)`);   // the activity heatmap's daily counts
 
 const p = (n) => String(n).padStart(2, '0');
 // Local wall-clock time, sortable: "2026-10-21 14:05:09"

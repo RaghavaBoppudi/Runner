@@ -5,7 +5,7 @@ import { config } from '../../core/config.js';
 import { db } from '../../core/db.js';
 import { VENDOR_STATUSES } from '../../drafts/actions.js';
 import { FREE_MAIL, lockFor, lockLabel, parseVendor } from '../../drafts/rules.js';
-import { cityState } from '../../mail/email.js';
+import { cityState } from '../../mail/place.js';
 import { auditStatus } from '../../mail/recruiter-audit.js';
 import { gmailLink, toldFor, toldHistory, toldPlaces } from '../../mail/told.js';
 import { blockedAddress } from '../../matching/filters.js';

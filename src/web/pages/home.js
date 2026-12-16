@@ -3,11 +3,11 @@ import { fmtN } from '../format.js';
 import { esc } from '../html.js';
 import { icon } from '../icons.js';
 import { SECTIONS } from '../layout.js';
-import { counts, pendingCount, recruiterRoster } from '../queries.js';
+import { counts, recruiterRoster } from '../queries.js';
 
 export function homePage() {
   const c = counts();
-  const metric = { queue: pendingCount(c), sent: c.queue.sentToday, recruiters: recruiterRoster().people.length };
+  const metric = { queue: c.pending, sent: c.queue.sentToday, recruiters: recruiterRoster().people.length };
   const metricLabel = { queue: 'waiting on you', sent: 'sent today', recruiters: 'recruiters' };
   return `<h1 class="visually-hidden">Runner</h1>
 <ul class="tiles" role="list">${SECTIONS.map((s) => `<li><a class="card tile" href="${s.href}">

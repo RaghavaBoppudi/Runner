@@ -1,7 +1,7 @@
 // Sent history: Sent_History.md, newest entry first. The file grows with every send, so the page shows a page of
 // entries at a time and the whole file is a download away.
 import { existsSync, readFileSync } from 'node:fs';
-import { HISTORY_PATH } from '../../mail/email.js';
+import { HISTORY_PATH } from '../../mail/history.js';
 import { pageAnchor, pageSize, rowsCard, showOlder, titleBar } from '../components/lists.js';
 import { fmtN } from '../format.js';
 import { esc } from '../html.js';

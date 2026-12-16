@@ -11,7 +11,7 @@ let shared = null;
 async function imapClient() {
   if (shared?.usable) return shared;
   if (shared) { try { await shared.logout(); } catch { /* already gone */ } }
-  const client = new ImapFlow({ host: 'imap.gmail.com', port: 993, secure: true, auth: { user: config.gmailUser, pass: config.gmailAppPassword }, logger: false });
+  const client = new ImapFlow({ host: 'imap.gmail.com', port: 993, secure: true, auth: { user: config.mailUser, pass: config.mailPassword }, logger: false });
   client.on('error', () => { if (shared === client) shared = null; });
   client.on('close', () => { if (shared === client) shared = null; });
   await client.connect();

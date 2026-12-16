@@ -3,10 +3,11 @@
 import { createHash } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { config } from '../core/config.js';
-import { fetchNewListings, fetchJobDetail, extractPhone, rereadJobDetail } from './nvoids.js';
-import { classify, isAdvert, blacklistHit } from '../matching/filters.js';
+import { fetchNewListings, fetchJobDetail, extractPhone } from './nvoids.js';
+import { classify, isAdvert, blacklistHit, titleReject } from '../matching/filters.js';
+import { windowCutoffMs, windowHours, isOld, staleReason } from '../core/listing-window.js';
 import { rankResumes } from '../matching/resumes.js';
-import { buildDraft } from '../mail/email.js';
+import { buildDraft } from '../mail/compose.js';
 import { lockFor, lockLabel, sameJdAtVendor, openTwins, touched, repostedAs, repostOf } from '../drafts/rules.js';
 import { db, now, logEvent, getState, setState, setJobStatus, getJob } from '../core/db.js';
 
@@ -30,6 +31,9 @@ async function processJob(id) {
   const job = getJob(id);
 
   if (isAdvert(job)) { setJobStatus(id, 'filtered_out', 'advert, not a requirement'); return false; }
+  // Decided on the title alone: no need to load the posting's page.
+  const byTitle = titleReject(job.title ?? '');
+  if (byTitle) { setJobStatus(id, 'filtered_out', byTitle); return false; }
 
   const d = await fetchJobDetail(job.url);
   db.prepare(`UPDATE jobs SET recruiter_email = ?, recruiter_name = ?, company = ?, jd_text = ?, jd_hash = ?, location_jd = ?, recruiter_phone = ?, updated_at = ? WHERE id = ?`)
@@ -75,9 +79,8 @@ export async function makeDraft(job, verdict, { manual = false, matchResult, for
     // A permanent lock beats matching: draft with the locked resume from the start.
     chosen = ranked.find(r => r.folder === lock.resume_folder) ?? chosen;
   } else if (prior && ranked.some(r => r.folder === prior.folder)) {
-    // The vendor company already has a resume for this job: stay consistent.
+    // The vendor company already has a resume for this job: stay consistent (the draft's company box says so).
     chosen = ranked.find(r => r.folder === prior.folder);
-    verdict.flags.push(`This job already went to ${prior.to_email} at the same company (${prior.how}) on ${prior.sent_at.slice(0, 10)} with the ${prior.folder} resume, so this email uses ${prior.folder} too`);
   } else if (!thin && (chosen.keyword ?? chosen.score) < config.minMatchScore) {
     if (!manual && !force) {
       const keywordScore = chosen.keyword ?? chosen.score;
@@ -107,8 +110,8 @@ export async function makeDraft(job, verdict, { manual = false, matchResult, for
   return db.prepare(`SELECT * FROM applications WHERE job_id = ?`).get(id);
 }
 
-// "Apply anyway" (Activity → Low resume fit): draft a low-fit posting with your best resume, whatever its match.
-// It still lands in Review for approval and still goes through every vendor rule at send time.
+// Apply Anyway (Postings → Low resume fit): draft a low-fit posting with your best resume, whatever its match.
+// It still waits in Ready for your approval and still goes through every vendor rule at send time.
 export async function applyAnyway(id) {
   const job = getJob(id);
   if (!job || job.status !== 'low_match') throw new Error('This posting is not in the low-fit list');
@@ -127,43 +130,19 @@ export async function applyAnyway(id) {
   return { app_id: app.id, score: app.match_score };
 }
 
-export async function rematchLowMatch(id) {
-  const job = getJob(id);
-  if (!job || job.status !== 'low_match') throw new Error('This posting is not in the low-fit list');
-  const verdict = classify(job);
-  if (!verdict.keep) {
-    setJobStatus(job.id, 'filtered_out', verdict.reason);
-    return { status: 'filtered_out' };
-  }
-  const matchResult = await rankResumes(job.jd_text || job.title, job.title);
-  if (!matchResult.ranked.length) {
-    setJobStatus(job.id, 'no_resume', 'no resumes found in RESUMES_DIR');
-    return { status: 'no_resume' };
-  }
-  const app = await makeDraft(job, verdict, { matchResult });
-  return { status: app ? 'pending_approval' : 'low_match', score: matchResult.ranked[0].score };
-}
-
-// Postings read before phones were stored: read each one's phone once, a few hundred at a time so the dashboard
-// stays responsive while it runs (about 3 s for 25,000 postings).
-export async function backfillPhones() {
-  const pick = db.prepare(`SELECT id, jd_text, recruiter_email FROM jobs WHERE recruiter_phone IS NULL AND jd_text IS NOT NULL LIMIT 400`);
-  const save = db.prepare(`UPDATE jobs SET recruiter_phone = ? WHERE id = ?`);
-  let n = 0;
-  for (let rows = pick.all(); rows.length; rows = pick.all()) {
-    for (const r of rows) save.run(extractPhone(r.jd_text, r.recruiter_email), r.id);
-    n += rows.length;
-    await new Promise(r => setImmediate(r));
-  }
-  if (n) logEvent('info', 'phones', null, `Read recruiter phone numbers from ${n} earlier posting(s)`);
-}
-
 let running = false;
+let backfilling = false;
+/** A check is reading nvoids right now; backfill: it is a Pull last 48h. */
+export const pollActivity = () => ({ running, backfilling });
 
-// Runner used to auto-skip an unapproved draft once its posting passed a fixed age. Removed: a draft should
-// only ever leave the Queue because you acted on it (approve, skip, or a filter you actually set), never
-// because it sat there. expireStaleDrafts is kept as a no-op so ui.js's throttled call site needs no change.
-export function expireStaleDrafts() {}
+/** Settings → Pull: a backfill in the background (it can take several minutes). Refused while a check is running. */
+export function startBackfill() {
+  if (running) throw new Error('nvoids is being checked right now. Try again in a minute.');
+  if (windowCutoffMs() === null) throw new Error('Turn on Recent listings only first: it sets how far back to pull.');
+  backfilling = true;
+  pollOnce({ force: true, backfill: true }).finally(() => { backfilling = false; });
+  return { started: true };
+}
 
 // Circuit breaker: after BREAKER_FAILURES failed checks in a row, stop asking nvoids for BREAKER_MINUTES
 // (so a site outage or a block doesn't get hammered), then try again on its own.
@@ -173,7 +152,9 @@ export function breakerState() {
   return { failures: Number(getState('poll_failures', '0')), until: Number(getState('breaker_until', '0')) };
 }
 
-export async function pollOnce({ force = false } = {}) {
+// backfill: read every posting inside the Recent listings window that Runner hasn't seen, not just the ones newer than
+// the last check (Settings → Pull last 48h): fills gaps left while the Mac was off or before the window existed.
+export async function pollOnce({ force = false, backfill = false } = {}) {
   if (running) return { skipped: true };
   if (getState('watcher_paused', '0') === '1') return { paused: true };
   const br = breakerState();
@@ -181,13 +162,21 @@ export async function pollOnce({ force = false } = {}) {
   running = true;
   const started = Date.now();
   try {
-    const sinceId = Number(getState('last_seen_id', 0));
-    const rows = await fetchNewListings(sinceId);
+    const lastSeen = Number(getState('last_seen_id', 0));
+    const cutoffMs = windowCutoffMs();
+    if (backfill && cutoffMs === null) throw new Error('Turn on Recent listings only first: it sets how far back to pull.');
+    const rows = await fetchNewListings(backfill ? 0 : lastSeen, { cutoffMs, hours: windowHours() });
     const fresh = rows.filter(insertListing).sort((a, b) => a.id - b.id);
 
-    // No age cutoff: every fresh posting gets a draft, however old nvoids says it is.
-    const recent = fresh;
-    const stale = 0;
+    // Recent listings only: a posting older than the window (the last listing page read can reach past its edge) is
+    // marked filtered out without loading its page. A posted time that couldn't be read is kept.
+    let stale = 0;
+    const recent = fresh.filter(r => {
+      if (!isOld(r.posted_utc, cutoffMs)) return true;
+      setJobStatus(r.id, 'filtered_out', staleReason());
+      stale++;
+      return false;
+    });
 
     // Retry recent detail failures (network blips) along with the new rows.
     const retry = db.prepare(`SELECT id FROM jobs WHERE status IN ('error', 'no_resume') AND scraped_at >= datetime('now', 'localtime', '-2 hours') ORDER BY id`).all().map(r => r.id);
@@ -211,7 +200,7 @@ export async function pollOnce({ force = false } = {}) {
     };
     await Promise.all(Array.from({ length: DETAIL_CONCURRENCY }, (_, i) => sleep(i * 200).then(worker)));
 
-    const maxId = Math.max(sinceId, ...rows.map(r => r.id));
+    const maxId = Math.max(lastSeen, ...rows.map(r => r.id));
     setState('last_seen_id', maxId);
     setState('last_poll_at', now());
     setState('last_poll_ok', '1');
@@ -220,8 +209,8 @@ export async function pollOnce({ force = false } = {}) {
     // A routine "nothing new" check isn't worth a log line — Settings already shows the last check time,
     // and logging every poll (every pollSeconds) buries real errors under thousands of identical entries.
     if (fresh.length || drafted || retry.length) {
-      logEvent('info', 'poll', null, `Checked nvoids: ${fresh.length} new posting(s), ${drafted} new draft(s) awaiting approval (${((Date.now() - started) / 1000).toFixed(1)}s)`,
-        { new: fresh.length, retried: retry.length, drafted, last_seen_id: maxId });
+      logEvent('info', 'poll', null, `${backfill ? `Pulled the last ${windowHours()}h from nvoids` : 'Checked nvoids'}: ${fresh.length} new posting(s)${stale ? `, ${stale} older than ${windowHours()}h skipped` : ''}, ${drafted} new draft(s) awaiting approval (${((Date.now() - started) / 1000).toFixed(1)}s)`,
+        { new: fresh.length, stale, retried: retry.length, drafted, last_seen_id: maxId, backfill });
     }
     return { new: fresh.length, drafted };
   } catch (e) {
@@ -237,52 +226,5 @@ export async function pollOnce({ force = false } = {}) {
     return { error: e.message };
   } finally {
     running = false;
-  }
-}
-
-// One-time backfill (Dec 2026): postings read before the JD parser fix lost everything above a "Job Description:"
-// section (Role, Location, Contract, Technical Skills…) and kept nvoids' page chrome. Re-read each from nvoids
-// with today's parser: open drafts first, then sent/skipped/low-fit, then filtered-out postings, newest first.
-// Gentle on nvoids (a few pages at a time) and resumable: each posting is marked once done, so a restart
-// carries on where it stopped. A post nvoids has taken down keeps its old text. Postings are not re-filtered
-// or re-matched, so nothing old reappears in the Queue; open drafts get their subject/location refreshed.
-const REREAD_WORKERS = 3, REREAD_DELAY_MS = 400;
-export async function rereadOldJds({ shouldStop = () => false, refresh = () => 0 } = {}) {
-  const groups = [
-    [`status = 'pending_approval'`, 'open drafts'],
-    [`status IN ('sent','skipped','low_match','expired','no_email')`, 'sent, skipped and low-fit postings'],
-    [`status = 'filtered_out'`, 'filtered-out postings'],
-  ];
-  const save = db.prepare(`UPDATE jobs SET recruiter_name = coalesce(nullif(?, ''), recruiter_name), company = coalesce(nullif(?, ''), company),
-                             jd_text = ?, jd_hash = ?, location_jd = ?, recruiter_phone = coalesce(nullif(?, ''), recruiter_phone),
-                             jd_reread = 1, updated_at = ? WHERE id = ?`);
-  const done = db.prepare(`UPDATE jobs SET jd_reread = 1 WHERE id = ?`);
-  for (const [where, label] of groups) {
-    const ids = db.prepare(`SELECT id FROM jobs WHERE source = 'nvoids' AND jd_reread IS NULL AND jd_text IS NOT NULL AND url IS NOT NULL AND ${where} ORDER BY id DESC`).all().map(r => r.id);
-    if (!ids.length) continue;
-    logEvent('info', 'jd_reread', null, `Re-reading ${ids.length} ${label} from nvoids with the fixed JD parser`);
-    let updated = 0, gone = 0, failed = 0, next = 0;
-    const worker = async () => {
-      while (next < ids.length && !shouldStop()) {
-        const job = getJob(ids[next++]);
-        try {
-          const d = await rereadJobDetail(job.url);
-          if (shouldStop()) return;
-          if (!d) { done.run(job.id); gone++; }
-          else {
-            save.run(d.recruiter_name, d.company, d.jd_text, jdHash(d.jd_text), d.location_jd || job.location_jd || '',
-                     extractPhone(d.jd_text, job.recruiter_email || d.recruiter_email), now(), job.id);
-            updated++;
-          }
-        } catch { failed++; }   // network trouble: left unmarked, tried again next start
-        const n = updated + gone + failed;
-        if (n % 500 === 0) logEvent('info', 'jd_reread', null, `Re-read ${n} of ${ids.length} ${label}`);
-        await sleep(REREAD_DELAY_MS);
-      }
-    };
-    await Promise.all(Array.from({ length: REREAD_WORKERS }, worker));
-    if (shouldStop()) return;
-    if (label === 'open drafts') refresh();
-    logEvent('info', 'jd_reread', null, `Finished ${label}: ${updated} re-read, ${gone} no longer on nvoids (kept as they were)${failed ? `, ${failed} couldn't be reached (retried next start)` : ''}`);
   }
 }

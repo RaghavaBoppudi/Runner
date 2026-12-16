@@ -16,7 +16,7 @@ const sqlExport = (sql) => () => {
  * Recruiters to hand to friends: name, email and phone, only for those with a phone. The columns are fixed here, on the
  * server, so nothing else Runner knows about a recruiter (above all where you told them you live) can end up in it.
  */
-export function recruiterContacts() {
+function recruiterContacts() {
   const { people } = recruiterRoster();
   const details = recruiterDetails(people);
   const rows = people
@@ -49,7 +49,7 @@ function cell(value) {
 }
 
 /** RFC 4180 CSV. columns: the header row, so an empty export still has one. */
-export function toCsv(rows, columns) {
+function toCsv(rows, columns) {
   if (!columns.length) return '';
   return [columns.join(','), ...rows.map((r) => columns.map((c) => cell(r[c])).join(','))].join('\r\n');
 }

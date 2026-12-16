@@ -6,21 +6,21 @@ import { db, now, logEvent, setJobStatus, getJob } from '../core/db.js';
 import { classify, blacklistHit } from '../matching/filters.js';
 import { extractLocation, signatureName, extractPhone } from './nvoids.js';
 import { makeDraft, jdHash } from './pipeline.js';
-import { roleTitle, isGreeting, stripHiring, FIELD_LABEL } from '../mail/email.js';
+import { FIELD_LABEL, isGreeting, roleTitle, stripHiring } from '../mail/role.js';
 import { parseVendor, similarity, whereIs } from '../drafts/rules.js';
 import { glueLines } from '../drafts/recipients.js';
+import { ownAddresses } from '../mail/cc.js';
+import { EMAILS, NOT_RECRUITER } from '../core/text.js';
 
 const MANUAL_START = 1001;
 
-const EMAIL_RE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
-
 // The recruiter's address in pasted text: prefer one next to "Email:"/"Reply to:"/"Contact:", and never
-// yours or a CC address.
+// yours, a Cc address or a job board's.
 function findRecruiterEmail(text) {
   const joined = glueLines(text);
-  const mine = new Set([config.gmailUser, config.senderEmail, ...config.ccEmails].map(s => String(s).toLowerCase()));
-  const all = [...joined.matchAll(EMAIL_RE)].map(m => ({ addr: m[0].toLowerCase().replace(/\.$/, ''), at: m.index }))
-    .filter(e => !mine.has(e.addr) && !/nvoids/i.test(e.addr));
+  const mine = ownAddresses();
+  const all = [...joined.matchAll(EMAILS)].map(m => ({ addr: m[0].toLowerCase().replace(/\.$/, ''), at: m.index }))
+    .filter(e => !mine.has(e.addr) && !NOT_RECRUITER.test(e.addr));
   const labelled = all.find(e => /(?:e-?mail(?:\s*id)?|reply\s*to|contact|send (?:your )?resume to)\s*[:\-]?\s*$/i.test(joined.slice(Math.max(0, e.at - 40), e.at)));
   return (labelled ?? all[0])?.addr ?? '';
 }
@@ -119,7 +119,7 @@ export async function addManualJob(fields) {
 
   // No email is fine here — a JD pasted with nothing but the text still gets matched against your resumes
   // (useful on its own, to just see the fit). What's never allowed is a typo'd/garbage address, and nothing
-  // with an email, valid or not, can be sent until Approve's own check (src/actions.js) passes a real one.
+  // with an email, valid or not, can be sent until Approve's own check (drafts/actions.js) passes a real one.
   const to = String(fields.to_email ?? '').trim().toLowerCase() || findRecruiterEmail(jd);
   if (to && !parseVendor(to)) throw new Error(`“${to}” is not a valid email address.`);
   const bl = to ? blacklistHit({ recruiter_email: to, title: fields.title ?? '', jd_text: jd }) : '';

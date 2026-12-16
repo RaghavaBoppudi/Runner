@@ -1,4 +1,4 @@
-// Updates from GitHub, for installs that are a git clone (the installer makes one). Settings → Updates checks for new
+// Updates from GitHub, for installs that are a git clone. Settings → Updates checks for new
 // commits on the branch you're on and, with one click, pulls them (fast-forward only), runs npm install if the
 // dependencies changed, and restarts. It never overwrites your own changes: with local edits or commits of your own,
 // it says so and leaves updating to you.

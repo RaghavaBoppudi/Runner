@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs';
 import { basename } from 'node:path';
 import mammoth from 'mammoth';
 import { getApp, getJob } from '../../core/db.js';
-import { HISTORY_PATH } from '../../mail/email.js';
+import { HISTORY_PATH } from '../../mail/history.js';
 import { backLink } from '../components/back-link.js';
 import { attachmentOf, emailView, resumePreview } from '../components/email.js';
 import { esc } from '../html.js';
@@ -47,12 +47,6 @@ pageRoutes.get('/logs/rows', (req, res) => res.json({ body: logEntries({ limit: 
 pageRoutes.get('/history', (req, res) => res.send(layout('history', back(req, ['/settings', 'Settings']) + historyPage({ limit: int(req.query.limit) }))));
 pageRoutes.get('/history/raw', (_req, res) => (existsSync(HISTORY_PATH) ? res.type('text/markdown').download(HISTORY_PATH, 'Sent_History.md') : res.status(404).end()));
 pageRoutes.get('/search', (req, res) => res.send(layout('search', back(req, ['/queue', 'Queue']) + searchPage(req.query.q))));
-
-// Earlier addresses: Review and Manual are the Queue now (Manual opens the paste screen); Vendors and Status are Settings.
-pageRoutes.get(['/review', '/manual'], (req, res) =>
-  res.redirect(req.query.open ? `/queue?open=${int(req.query.open)}` : req.path === '/manual' ? '/queue?paste' : '/queue'));
-pageRoutes.get(['/vendors', '/health'], (_req, res) => res.redirect('/settings'));
-pageRoutes.get('/dice', (_req, res) => res.redirect('/boards'));
 
 // One email on its own page. Emails still in the Queue open there instead.
 pageRoutes.get('/app/:id', (req, res) => {

@@ -17,7 +17,6 @@ const nativeSizing = CSS.supports('field-sizing', 'content');
 
 export function fit(textarea) {
   if (nativeSizing || !(textarea instanceof HTMLTextAreaElement) || !textarea.isConnected || !textarea.offsetParent) return;
-  if (textarea.closest('[data-fixed-height]')) return;
   const page = document.scrollingElement;
   const y = page.scrollTop;
   textarea.style.height = 'auto';

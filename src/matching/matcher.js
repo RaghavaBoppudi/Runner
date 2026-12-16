@@ -7,7 +7,7 @@
 // only in a "Preferred / Nice to have" section weighs a quarter. A resume with a closely related tool
 // gets partial credit (PyTorch toward TensorFlow), and "AWS or Azure" in a JD is satisfied by either one.
 // It is explainable: every point comes from a named, matched skill.
-import { escapeRegExp } from '../core/text.js';
+import { SIGN_OFF, escapeRegExp } from '../core/text.js';
 import { VOCAB, GENERIC, RELATED_PAIRS } from './vocab.js';
 
 const TITLE_BOOST = 2.5;
@@ -56,7 +56,6 @@ export function countTerms(text) {
 
 // nvoids adds an auto-generated "Keywords: …" line to almost every posting, and the recruiter's
 // signature ("Senior Technical Recruiter - HealthTech") isn't about the job. Neither should score.
-const SIGN_OFF = /^\s*(?:thanks?(?:\s*(?:&|and)\s*regards?)?|(?:best|warm|kind)\s+regards|regards|thank\s+you|sincerely)\b[\s,.!:-]*$/i;
 export function cleanJd(jd) {
   const lines = String(jd ?? '').replace(/\r/g, '').split('\n');
   const sign = lines.findIndex((l, i) => i > 3 && SIGN_OFF.test(l));
