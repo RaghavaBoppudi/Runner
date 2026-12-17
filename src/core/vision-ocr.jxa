@@ -1,0 +1,21 @@
+// Text in one image, read by macOS's own text recognition (the Vision framework), on this Mac, offline.
+// Run as: osascript -l JavaScript vision-ocr.jxa /path/to/image.png  → the recognised lines, top to bottom.
+ObjC.import('Foundation');
+ObjC.import('Vision');
+
+function run(argv) {
+  const url = $.NSURL.fileURLWithPath(argv[0]);
+  const request = $.VNRecognizeTextRequest.alloc.init;
+  request.setRecognitionLevel(0);            // VNRequestTextRecognitionLevelAccurate
+  request.setUsesLanguageCorrection(false);  // licence numbers and names aren't dictionary words
+  const handler = $.VNImageRequestHandler.alloc.initWithURLOptions(url, $({}));
+  const error = $();
+  if (!handler.performRequestsError($([request]), error)) throw new Error('Vision could not read the image');
+  const results = request.results;
+  const lines = [];
+  for (let i = 0; i < results.count; i++) {
+    const best = results.objectAtIndex(i).topCandidates(1);
+    if (best.count) lines.push(best.objectAtIndex(0).string.js);
+  }
+  return lines.join('\n');
+}

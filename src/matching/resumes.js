@@ -37,6 +37,17 @@ export function listResumeFiles() {
   return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
 }
 
+// The resume names in the folder right now, for liveRanking.
+export const libraryNames = () => new Set(listResumeFiles().map(f => f.folder));
+
+// A ranking is saved when a job is matched (a draft's Resume menu, a Dice posting's pick), so it still lists a resume you
+// have since deleted from the folder until a re-match reaches that job: Rescan resumes works through drafts in the
+// background, and skips postings outside Recent listings only. Read rankings through this so a deleted resume never
+// shows up again or gets picked. Uploaded resumes stay while their file does.
+export function liveRanking(ranking, names = libraryNames()) {
+  return (ranking ?? []).filter(r => (r.uploaded ? Boolean(r.path) && existsSync(r.path) : names.has(r.folder)));
+}
+
 async function loadResume(info) {
   const { path } = info;
   const stat = statSync(path);

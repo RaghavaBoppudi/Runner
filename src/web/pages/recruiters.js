@@ -10,6 +10,7 @@ import { auditStatus } from '../../mail/recruiter-audit.js';
 import { gmailLink, toldFor, toldHistory, toldPlaces } from '../../mail/told.js';
 import { blockedAddress } from '../../matching/filters.js';
 import { listResumeFiles } from '../../matching/resumes.js';
+import { dataSheet } from '../components/data-sheet.js';
 import { group, row } from '../components/settings-list.js';
 import { cleanTitle, fmtN, mondayYmd, shortWhen, telHref } from '../format.js';
 import { EL, action, esc, joinParts, plural } from '../html.js';
@@ -34,27 +35,25 @@ export function recruitersPage() {
   const details = recruiterDetails(people);
   const told = toldPlaces();
   const filter = people.length > 6
-    ? `<label class="search-pill">${icon('search')}<span class="visually-hidden">Filter recruiters</span><input type="search" placeholder="Filter" data-filter="#recruiter-list > a" autocomplete="off"></label>`
+    ? `<label class="search-pill">${icon('search')}<span class="visually-hidden">Filter recruiters</span><input type="search" placeholder="Filter" data-filter="#recruiter-list tbody > tr" autocomplete="off"></label>`
     : '';
   const rows = people.map((addr) => {
     const status = statuses.get(addr);
     const places = told.get(addr) ?? [];
     const { name, phone } = details.get(addr);
-    return `<a class="recruiter-row" href="${recruiterHref(addr)}">
-  <span class="recruiter-row__who"><span class="recruiter-row__name">${esc(name || addr)}${status ? ` <span class="pill">${esc(VENDOR_STATUSES[status.status])}</span>` : ''}</span>${name ? `<span class="recruiter-row__address">${esc(addr)}</span>` : ''}</span>
-  <span class="recruiter-row__places${places.length ? '' : ' is-empty'}" title="${places.length ? `Location mentioned: ${esc(places.join(' · '))}` : 'No location mentioned yet'}">${places.length ? places.map((p) => `<span>${esc(p)}</span>`).join('') : '–'}</span>
-  <span class="recruiter-row__phone${phone ? '' : ' is-empty'}">${phone ? `${esc(phone)}<span hidden>${phone.replace(/\D/g, '')}</span>` : '–'}</span>
-  ${icon('right', 'recruiter-row__chevron')}
-</a>`;
+    return `<tr>
+  <td class="rec-col--name"><a class="data-sheet__strong" href="${recruiterHref(addr)}">${esc(name || addr.split('@')[0])}</a>${status ? `<span class="data-sheet__sub">${esc(VENDOR_STATUSES[status.status])}</span>` : ''}</td>
+  <td class="rec-col--email"><a href="${recruiterHref(addr)}">${esc(addr)}</a></td>
+  <td class="rec-col--places">${places.length ? places.map(esc).join('<br>') : '<span class="data-sheet__none">–</span>'}</td>
+  <td class="nowrap">${phone ? `<a href="${telHref(phone)}">${esc(phone)}</a><span hidden>${phone.replace(/\D/g, '')}</span>` : '<span class="data-sheet__none">–</span>'}</td>
+</tr>`;
   }).join('');
   return `<header class="page-head">
   <div class="toolbar"><h1 class="page-title">Recruiters</h1>${filter}${[...details.values()].some((d) => d.phone) ? '<a class="btn btn--small" href="/export/recruiters.csv" title="Name, email and phone of every recruiter with a phone number. Nothing else, never a location.">Export</a>' : ''}</div>
   <p class="page-head__summary">${auditSummary(people.length)}</p>
 </header>
-<div class="recruiter-table" id="recruiter-list">
-  <div class="recruiter-table__head" aria-hidden="true"><span>Recruiter</span><span>Location mentioned</span><span>Phone</span><span></span></div>
-  ${rows || '<p class="muted">No recruiters yet. They appear after your first send, or once Runner has read your Gmail.</p>'}
-</div>`;
+${rows ? dataSheet({ id: 'recruiter-list', head: ['Recruiter', 'Email', ['Location mentioned', 'Where you told them you live'], 'Phone'], body: rows })
+    : '<p class="muted">No recruiters yet. They appear after your first send, or once Runner has read your Gmail.</p>'}`;
 }
 
 // ── One recruiter ───────────────────────────────────────────────────────────

@@ -17,6 +17,7 @@ import { postingsPage } from '../pages/postings.js';
 import { queuePage } from '../pages/queue.js';
 import { recruiterPage, recruitersPage } from '../pages/recruiters.js';
 import { searchPage } from '../pages/search.js';
+import { submissionsPage } from '../pages/submissions.js';
 import { sentList, sentPage } from '../pages/sent.js';
 import { settingsPage } from '../pages/settings.js';
 
@@ -37,6 +38,7 @@ pageRoutes.get('/sent/rows', (req, res) => {
 pageRoutes.get('/boards', (_req, res) => res.send(layout('boards', boardsPage())));
 pageRoutes.get('/settings', (_req, res) => res.send(layout('settings', settingsPage(), { script: 'settings' })));
 pageRoutes.get('/recruiters', (_req, res) => res.send(layout('recruiters', recruitersPage())));
+pageRoutes.get('/submissions', (_req, res) => res.send(layout('submissions', submissionsPage(), { script: 'submissions' })));
 pageRoutes.get('/recruiter/:address', (req, res) =>
   res.send(layout('recruiters', back(req, ['/recruiters', 'Recruiters']) + recruiterPage(req.params.address), { script: 'recruiter' })));
 pageRoutes.get('/scraped', (req, res) => res.send(layout('scraped', back(req, ['/settings', 'Settings'])

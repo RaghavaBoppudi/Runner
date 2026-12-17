@@ -8,6 +8,7 @@ import { startServer } from './web/server.js';
 import { startMailer } from './mail/mailer.js';
 import { startRecruiterAudit } from './mail/recruiter-audit.js';
 import { startToldScanner } from './mail/told.js';
+import { startSubmissions } from './mail/submissions.js';
 import { startUpdateChecks } from './core/updates.js';
 import { startDiceWatcher } from './sources/dice.js';
 import { refreshDrafts, clearStaleRematch, purgeOffTargetDrafts } from './drafts/actions.js';
@@ -40,6 +41,7 @@ await startServer();
 const stopMailer = startMailer();
 const stopToldScanner = startToldScanner();
 const stopRecruiterAudit = startRecruiterAudit();
+const stopSubmissions = startSubmissions();
 const stopDice = startDiceWatcher();
 startUpdateChecks();
 
@@ -57,7 +59,7 @@ loop();
 const stop = async () => {
   if (stopping) return;
   stopping = true;
-  clearTimeout(timer); stopToldScanner(); stopRecruiterAudit(); stopDice();
+  clearTimeout(timer); stopToldScanner(); stopRecruiterAudit(); stopSubmissions(); stopDice();
   await stopMailer();
   logEvent('info', 'shutdown', null, 'Stopped'); db.close(); process.exit(0);
 };

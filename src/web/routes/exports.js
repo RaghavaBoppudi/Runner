@@ -2,6 +2,7 @@
 import { Router } from 'express';
 import { db } from '../../core/db.js';
 import { recruiterDetails, recruiterRoster } from '../queries.js';
+import { submissionsCsv } from '../pages/submissions.js';
 
 /** An export backed by one SQL query; its columns are the query's own. */
 const sqlExport = (sql) => () => {
@@ -35,6 +36,7 @@ const EXPORTS = {
   'locks.csv': sqlExport(`SELECT domain, local, resume_folder, reason, created_at, updated_at FROM vendor_locks ORDER BY domain, local`),
   'vendors.csv': sqlExport(`SELECT address, status, on_date, note, updated_at FROM vendor_status ORDER BY updated_at DESC`),
   'recruiters.csv': recruiterContacts,
+  'submissions.csv': submissionsCsv,
 };
 
 /**

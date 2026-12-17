@@ -25,10 +25,12 @@
 @import url("components/activity.css") layer(components);
 @import url("components/job.css") layer(components);
 @import url("components/ripple.css") layer(components);
+@import url("components/data-sheet.css") layer(components);
 @import url("pages/home.css") layer(pages);
 @import url("pages/queue.css") layer(pages);
 @import url("pages/sent.css") layer(pages);
 @import url("pages/boards.css") layer(pages);
 @import url("pages/recruiters.css") layer(pages);
+@import url("pages/submissions.css") layer(pages);
 @import url("pages/setup.css") layer(pages);
 @import url("utilities.css") layer(utilities);

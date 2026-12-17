@@ -6,6 +6,7 @@ import { db, getApp, getJob, rankingOf } from '../../core/db.js';
 import { isOpen, repostedAs } from '../../drafts/rules.js';
 import { isPriority, queuedInOrder } from '../../mail/mailer.js';
 import { recentSql } from '../../core/listing-window.js';
+import { isUploadId, libraryNames, liveRanking } from '../../matching/resumes.js';
 import { draftView, queuedView } from '../components/draft.js';
 import { age, cleanTitle, listedAt } from '../format.js';
 import { EL, action, esc, swapLabel } from '../html.js';
@@ -24,11 +25,11 @@ const isHot = (r) => r.status === 'draft' && r.source !== 'manual' && isPriority
 // updated_at), so a re-match is picked up on the next draw.
 const bestCache = new Map();   // application id → { stamp, best }
 const RANKING_OF = db.prepare(`SELECT ranking_json FROM applications WHERE id = ?`);
-function bestOf(row) {
-  const stamp = `${row.updated_at}|${row.ranking_length}`;
+function bestOf(row, names) {
+  const stamp = `${row.updated_at}|${row.ranking_length}|${[...names].join('/')}`;   // a deleted resume invalidates it
   const hit = bestCache.get(row.id);
   if (hit?.stamp === stamp) return hit.best;
-  const best = rankingOf(RANKING_OF.get(row.id) ?? {})
+  const best = liveRanking(rankingOf(RANKING_OF.get(row.id) ?? {}), names)
     .reduce((top, c) => (Number.isFinite(c.score) && (!top || c.score > top.score) ? c : top), null);
   bestCache.set(row.id, { stamp, best });
   return best;
@@ -40,13 +41,15 @@ function bestOf(row) {
  */
 function queueRows({ after = 0 } = {}) {
   const recent = recentSql('j.');
+  const names = libraryNames();
   const rows = db.prepare(`
     SELECT a.id, a.job_id, a.status, a.resume_folder, a.match_score, a.to_email, a.created_at, a.updated_at, a.hold_kind,
            octet_length(a.ranking_json) ranking_length, j.title, j.company, j.recruiter_name, j.posted_utc, j.scraped_at, j.source
     FROM applications a JOIN jobs j ON j.id = a.job_id
     WHERE a.status IN ('draft','held','failed') AND a.id > ? AND (a.status != 'draft' OR j.source = 'manual' OR ${recent.sql}) ORDER BY a.job_id DESC`).all(after, ...recent.params).map((row) => {
-    const best = bestOf(row);
-    return { ...row, best_match_score: best?.score ?? row.match_score, best_resume_folder: best?.folder ?? row.resume_folder };
+    const best = bestOf(row, names);
+    const resume_gone = !isUploadId(row.resume_folder) && !names.has(row.resume_folder);   // deleted from the folder since
+    return { ...row, resume_gone, best_match_score: best?.score ?? row.match_score, best_resume_folder: best?.folder ?? row.resume_folder };
   });
   if (!after && bestCache.size > rows.length * 2) {   // drafts that left the Queue
     const open = new Set(rows.map((r) => r.id));
@@ -65,6 +68,7 @@ function listItem(r, kind) {
   const queued = kind === 'queued';
   const match = queued ? null : r.best_match_score ?? r.match_score;
   const tip = queued ? `To ${r.to_email} with ${r.resume_folder}`
+    : r.resume_gone ? `Best: ${r.best_resume_folder} · selected: ${r.resume_folder} (deleted from your resume folder: Re-match or pick another)`
     : r.best_resume_folder && r.best_resume_folder !== r.resume_folder ? `Best: ${r.best_resume_folder} · selected: ${r.resume_folder} (${r.match_score ?? '?'}%)`
       : `Resume: ${r.resume_folder}`;
   return `<div class="draft-item" role="option" aria-selected="false" tabindex="0" data-id="${r.id}" data-kind="${kind}"

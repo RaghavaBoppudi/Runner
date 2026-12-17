@@ -20,7 +20,7 @@ import { EMAILS, NOT_RECRUITER } from '../core/text.js';
 import { db, now, logEvent, getState, setState, setJobStatus, getJob } from '../core/db.js';
 import { classify, titleReject } from '../matching/filters.js';
 import { windowOn, windowHours, isOld, staleReason, recentSql } from '../core/listing-window.js';
-import { rankResumes } from '../matching/resumes.js';
+import { liveRanking, rankResumes } from '../matching/resumes.js';
 import { signatureName, extractPhone, extractLocation } from './nvoids.js';
 import { makeDraft, jdHash } from './pipeline.js';
 import { openTwins, repostOf } from '../drafts/rules.js';
@@ -309,7 +309,7 @@ export function markDice(id, what) {
   if (!to) throw new Error('Unknown action');
   if (!['dice_apply', 'applied_site', 'skipped'].includes(job.status)) throw new Error('This job is no longer in the Apply on Dice list');
   if (what === 'undo') {
-    const best = JSON.parse(job.ranking_json ?? '[]')[0];
+    const best = liveRanking(JSON.parse(job.ranking_json ?? '[]'))[0];
     to[1] = best ? `best resume: ${best.folder} (${best.score}%)` : 'to apply on Dice';
   }
   setJobStatus(job.id, to[0], to[1]);
@@ -320,8 +320,8 @@ export const openDiceJob = (id) => openInFirefox(diceJob(id).url);
 
 // Shows the picked resume in Finder, so it's one drag into Dice's upload box.
 export function revealDiceResume(id) {
-  const best = JSON.parse(diceJob(id).ranking_json ?? '[]')[0];
-  if (!best?.path) throw new Error('No resume picked for this job');
+  const best = liveRanking(JSON.parse(diceJob(id).ranking_json ?? '[]'))[0];
+  if (!best?.path) throw new Error('No resume picked for this job: its resume was deleted from your folder. Run Rescan resumes.');
   const file = resolve(best.path), dir = resolve(config.resumesDir);
   if (!file.startsWith(dir + sep)) throw new Error('That resume is not in your resume folder');
   return revealInFinder(file);

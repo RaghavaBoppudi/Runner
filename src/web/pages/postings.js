@@ -1,5 +1,6 @@
 // Postings: every posting Runner has read, with what it decided, filterable by day, outcome and text.
 import { db } from '../../core/db.js';
+import { libraryNames, liveRanking } from '../../matching/resumes.js';
 import { postingLink } from '../components/job.js';
 import { pageAnchor, pageSize, rowsCard, showOlder, titleBar } from '../components/lists.js';
 import { postedWhen } from '../format.js';
@@ -39,8 +40,8 @@ const SEARCHABLE = `lower(coalesce(title,'') || ' ' || coalesce(company,'') || '
 const OPEN_IN_QUEUE = new Set(['draft', 'held', 'failed', 'queued']);
 export const emailLink = (appId, appStatus) => (OPEN_IN_QUEUE.has(appStatus) ? `<a href="/queue?open=${appId}">Open in Queue</a>` : `<a href="/sent?open=${appId}">View Email</a>`);
 
-function postingRow(r, i) {
-  const ranking = JSON.parse(r.app_ranking_json ?? r.ranking_json ?? '[]');
+function postingRow(r, i, names) {
+  const ranking = liveRanking(JSON.parse(r.app_ranking_json ?? r.ranking_json ?? '[]'), names);
   const chosen = ranking.find((x) => x.folder === r.resume_folder) ?? ranking[0];
   const score = r.app_match_score ?? r.match_score;
   const missing = r.status === 'low_match' && chosen?.missing?.length
@@ -57,6 +58,7 @@ function postingRow(r, i) {
 }
 
 export function postingsPage({ show = '', day = 'today', q = '', limit = 0 } = {}) {
+  const names = libraryNames();   // read the resume folder once, not per row
   const max = pageSize(limit, STEP, 5000);
   const daySql = (DAYS[day] ?? DAYS.today)[0];
   // One pass over the day's postings for every chip count.
@@ -97,6 +99,6 @@ export function postingsPage({ show = '', day = 'today', q = '', limit = 0 } = {
   <nav class="chips" aria-label="When">${dayChips}</nav>
 </div>
 <nav class="chips toolbar" aria-label="Outcome">${outcomeChips}</nav>`
-    + rowsCard(rows.map(postingRow).join(''), 'Nothing here for this filter.')
+    + rowsCard(rows.map((r, i) => postingRow(r, i, names)).join(''), 'Nothing here for this filter.')
     + (more ? showOlder(url({ limit: max + STEP }), max, STEP, 'postings') : '');
 }

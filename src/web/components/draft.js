@@ -10,6 +10,7 @@ import { buildDraft } from '../../mail/compose.js';
 import { queuedInOrder, isPriority } from '../../mail/mailer.js';
 import { conversationWith, gmailLink, toldCheck, toldLine } from '../../mail/told.js';
 import { draftNotices, lockFor, noticeFacts } from '../../drafts/rules.js';
+import { liveRanking } from '../../matching/resumes.js';
 import { recipientChoices } from '../../drafts/recipients.js';
 import { shortWhen } from '../format.js';
 import { EL, action, esc, jsonBlock, onChange, plural, swapLabel } from '../html.js';
@@ -84,7 +85,10 @@ function toldField(app) {
 
 function resumeOptions(app, ranked) {
   const lock = lockFor(app.to_email);
-  return ranked.map((r) => {
+  // This draft's resume was deleted from the folder: say so, selected but not pickable, so Approve asks for another.
+  const gone = ranked.some((r) => r.folder === app.resume_folder) ? ''
+    : `<option value="" selected disabled>${esc(app.resume_folder)} (deleted from your resume folder: pick another or Re-match)</option>`;
+  return gone + ranked.map((r) => {
     const notes = [`${r.score}%`, r === ranked[0] && 'best', r.uploaded && 'uploaded', lock && r.folder === lock.resume_folder && 'locked'].filter(Boolean).join(', ');
     const disabled = lock && r.folder !== lock.resume_folder;
     return `<option value="${esc(r.folder)}"${r.folder === app.resume_folder ? ' selected' : ''}${disabled ? ' disabled' : ''}>${esc(r.name ?? r.folder)} (${notes})</option>`;
@@ -141,7 +145,7 @@ const keywordsHtml = (r) => {
 // ── The card ────────────────────────────────────────────────────────────────
 
 export function draftView(app, job) {
-  const ranked = rankingOf(app);
+  const ranked = liveRanking(rankingOf(app));
   const chosen = ranked.find((r) => r.folder === app.resume_folder) ?? ranked[0] ?? { matched: [], missing: [] };
   const held = app.status === 'held';
   const disabled = held ? ' disabled' : '';

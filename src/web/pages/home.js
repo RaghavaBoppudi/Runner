@@ -4,11 +4,12 @@ import { esc } from '../html.js';
 import { icon } from '../icons.js';
 import { SECTIONS } from '../layout.js';
 import { counts, recruiterRoster } from '../queries.js';
+import { submissionRows } from '../../mail/submissions.js';
 
 export function homePage() {
   const c = counts();
-  const metric = { queue: c.pending, sent: c.queue.sentToday, recruiters: recruiterRoster().people.length };
-  const metricLabel = { queue: 'waiting on you', sent: 'sent today', recruiters: 'recruiters' };
+  const metric = { queue: c.pending, sent: c.queue.sentToday, recruiters: recruiterRoster().people.length, submissions: submissionRows().rows.length };
+  const metricLabel = { queue: 'waiting on you', sent: 'sent today', recruiters: 'recruiters', submissions: 'RTRs' };
   return `<h1 class="visually-hidden">Runner</h1>
 <ul class="tiles" role="list">${SECTIONS.map((s) => `<li><a class="card tile" href="${s.href}">
   <span class="tile__icon">${icon(s.icon)}</span>

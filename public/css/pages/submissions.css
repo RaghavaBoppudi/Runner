@@ -1,0 +1,6 @@
+/* Submissions: column widths for its data sheet (css/components/data-sheet.css). */
+.data-sheet .sub-col--name { min-width: 8rem; max-width: 11rem; }
+.data-sheet .sub-col--email { max-width: 13rem; overflow-wrap: anywhere; }
+.data-sheet .sub-col--role { min-width: 9rem; max-width: 13rem; }
+.data-sheet .sub-col--place { min-width: 9rem; max-width: 13rem; }
+.data-sheet .sub-col--status { min-width: 11rem; max-width: 15rem; }

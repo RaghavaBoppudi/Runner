@@ -179,7 +179,7 @@ function placeIn(sentence) {
 }
 
 // Your own words only: cut the quoted email under a reply, and your signature block.
-function ownText(text) {
+export function ownText(text) {
   const lines = String(text ?? '').replace(/\r/g, '').split('\n');
   const out = [];
   for (const l of lines) {
@@ -278,7 +278,7 @@ function tableHits(html) {
 }
 
 // Your part of an HTML reply: everything above Gmail's quote block / the first blockquote.
-function ownHtml(html) {
+export function ownHtml(html) {
   const h = String(html ?? '');
   const cut = h.search(/<div[^>]+class="[^"]*gmail_quote|<blockquote|<div[^>]+id="(?:divRplyFwdMsg|appendonsend)"|<hr[^>]*>\s*<div[^>]*>\s*<b>From:/i);
   return cut >= 0 ? h.slice(0, cut) : h;
@@ -287,7 +287,7 @@ function ownHtml(html) {
 // The best "where you live" in one email you wrote. body: { plain, html } (either may be empty), or a plain string.
 // A filled-in form or "I'm based in…" sentence (rank 1) beats DL Location / City+State (2), which beats a bare
 // "Location:" (3). Within a rank, the first one in the email.
-function findStatement(body) {
+export function findStatement(body) {
   const { plain = '', html = '' } = typeof body === 'string' ? { plain: body } : body;
   const own = ownText(plain || htmlToText(ownHtml(html)));
   const hits = [...tableHits(ownHtml(html)), ...labelHits(own), ...labelHits(ownText(htmlToText(ownHtml(html))))];

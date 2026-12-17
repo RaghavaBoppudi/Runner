@@ -103,10 +103,11 @@ export function approve(id, edits = {}) {
   if (bl) throw new Error(`${to} is on your Blocked list (“${bl}”). It can't be approved; skip it instead.`);
 
   const lock = lockFor(to);
-  const wanted = String(edits.resume_folder ?? app.resume_folder);
+  const wanted = String(edits.resume_folder || app.resume_folder);
   if (lock && wanted !== lock.resume_folder) {
     throw new Error(`${lockLabel(lock)} is locked to the ${lock.resume_folder} resume. Pick it in the Resume menu, or change the lock in Settings → Resume locks.`);
   }
+  resumeFileFor(app, wanted);   // throws if that resume was deleted from the folder since this draft was matched
   if (wanted !== app.resume_folder) app = switchResume(app, wanted);
 
   // A stopped email keeps its old queue time (stopQueued), so approving it again puts it back in its place in line.
@@ -295,15 +296,20 @@ export async function rematch(id) {
   if (!edited) {
     const d = buildDraft(job, best, { thin: Boolean(fields.thin) });
     Object.assign(fields, { resume_folder: best.folder, resume_path: best.path, match_score: best.score, subject: d.subject, body: d.body, auto_body: d.body });
+  } else if (!isUploadId(app.resume_folder) && !ranked.some(r => r.folder === app.resume_folder)) {
+    // Your text stays, but its resume was deleted from the folder: attach the best one instead of a missing file.
+    Object.assign(fields, { resume_folder: best.folder, resume_path: best.path, match_score: best.score });
   } else {
     fields.match_score = ordered.find(r => r.folder === app.resume_folder)?.score ?? app.match_score;
   }
   updateApp(app.id, fields);
-  const changed = !edited && best.folder !== app.resume_folder;
-  logEvent('info', 'rematched', app.job_id, edited
+  const changed = fields.resume_folder !== undefined && best.folder !== app.resume_folder;
+  logEvent('info', 'rematched', app.job_id, edited && changed
+    ? `Re-matched scores; kept your edited text, resume folder ${app.resume_folder} is gone from your folder → ${best.folder} (${best.score}%)`
+    : edited
     ? `Re-matched scores; kept your edited text and resume folder ${app.resume_folder} (best now: folder ${best.folder}, ${best.score}%)`
     : `Re-matched: resume folder ${app.resume_folder} → ${best.folder} (${best.score}%, ${best.why})`);
-  return { changed, folder: edited ? app.resume_folder : best.folder, edited };
+  return { changed, folder: fields.resume_folder ?? app.resume_folder, edited };
 }
 
 // Re-match drafts one at a time in the background (all of them, or the ones you ticked). Progress is kept

@@ -3,6 +3,7 @@ import { register } from './core/actions.js';
 import { pickActivityDay } from './ui/activity-heatmap.js';
 import { applyAnyway, copyText, flip, openBoard, openDice, post, stopQueued, testSend } from './ui/common-actions.js';
 import { refreshAll, rescanResumes, stopRematch } from './ui/refresh.js';
+import './ui/data-sheet.js';
 import './ui/filter.js';
 import './ui/motion.js';
 import './ui/navigation.js';

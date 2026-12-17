@@ -14,17 +14,18 @@ import { EL, action, esc, plural } from './html.js';
 import { icon } from './icons.js';
 import { counts } from './queries.js';
 
-/** The four sections, reachable from the home tiles and from the tab row on each of them. */
+/** The five sections, reachable from the home tiles and from the tab row on each of them. */
 export const SECTIONS = [
   { page: 'queue', href: '/queue', label: 'Drafts', icon: 'inbox' },
   { page: 'sent', href: '/sent', label: 'Sent', icon: 'send' },
   { page: 'boards', href: '/boards', label: 'Boards', icon: 'boards' },
   { page: 'recruiters', href: '/recruiters', label: 'Recruiters', icon: 'people' },
+  { page: 'submissions', href: '/submissions', label: 'Submissions', icon: 'submissions' },
 ];
 const isSection = (page) => SECTIONS.some((s) => s.page === page);
 
 const TITLES = {
-  queue: 'Drafts', sent: 'Sent', boards: 'Boards', recruiters: 'Recruiters', settings: 'Settings', logs: 'Log',
+  queue: 'Drafts', sent: 'Sent', boards: 'Boards', recruiters: 'Recruiters', submissions: 'Submissions', settings: 'Settings', logs: 'Log',
   scraped: 'Postings', search: 'Search', history: 'Sent history',
 };
 

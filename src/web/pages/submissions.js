@@ -1,0 +1,81 @@
+// Submissions: every RTR you were sent, in your columns: Date (the RTR), Name, Email, Phone Number, IP/Client (yours to
+// fill in), Role, Location ("where the job is - where you told them you live"), License used, Status, and a link to the
+// thread so you can check which licence you sent. Read from Gmail by mail/submissions.js; IP/Client is saved by
+// public/js/pages/submissions.js; /export/submissions.csv is the same sheet.
+import { config } from '../../core/config.js';
+import { gmailLink } from '../../mail/told.js';
+import { NAME_OF } from '../../mail/license.js';
+import { submissionRows, submissionsStatus } from '../../mail/submissions.js';
+import { fmtN, shortWhen } from '../format.js';
+import { EL, esc, onChange } from '../html.js';
+import { icon } from '../icons.js';
+import { dataSheet } from '../components/data-sheet.js';
+
+function summary(rows, fromRecruiters) {
+  const s = submissionsStatus();
+  const sent = rows.filter((r) => r.docs_at).length;
+  const count = `${fmtN(rows.length)} RTR${rows.length === 1 ? '' : 's'}, ${fmtN(sent)} with your details or documents sent back`;
+  if (config.mail.id !== 'gmail') return 'Submissions are read from Gmail, which isn\'t the mailbox Runner uses.';
+  if (s.error) return `${count}. Reading your Gmail stopped: <span class="text-bad">${esc(s.error)}</span>`;
+  if (!s.caughtUpAt) return `${count} so far. Reading your Gmail for the rest: ${fmtN(s.read)} emails with “RTR” read.`;
+  const own = fromRecruiters.length ? ` ${fmtN(fromRecruiters.length)} from your own recruiters (your Cc list in Settings).` : '';
+  return `${count}.${own} Last read ${esc(shortWhen(s.caughtUpAt))}.`;
+}
+
+/** "12/4/26", like the sheet. */
+const sheetDate = (ts) => {
+  const [y, m, d] = String(ts ?? '').slice(0, 10).split('-').map(Number);
+  return y ? `${m}/${d}/${String(y).slice(2)}` : '';
+};
+
+/** "Tampa, FL - Florida": where the job is, then where you told them you live; '?' for a side nobody said (the CSV). */
+export const locationLine = (r) => (r.role_location_shown || r.told ? `${r.role_location_shown || '?'} - ${r.told || '?'}` : '');
+const licence = (r) => (r.dl_state ? `${r.dl_state}${r.dl_city ? `, ${r.dl_city}` : ''}` : '');
+const none = (text = '–') => `<span class="data-sheet__none">${esc(text)}</span>`;
+const td = (value, cls = '') => `<td${cls ? ` class="${cls}"` : ''}>${value || none()}</td>`;
+
+function row(r) {
+  const name = `${esc(r.sender_name || r.sender.split('@')[0])}${r.via ? `<span class="data-sheet__sub">passed on by ${esc(r.via)}</span>` : ''}${r.recruiter ? '<span class="data-sheet__sub">your recruiter</span>' : ''}`;
+  const role = `${r.role_shown === 'Role not named' ? none('Role not named') : `<span class="data-sheet__strong">${esc(r.role_shown)}</span>`}${r.rtr_count > 1 ? `<span class="data-sheet__sub">${r.rtr_count} RTRs for this role</span>` : ''}`;
+  const place = locationLine(r);
+  const toldFrom = r.told_source && r.told_source !== 'email' ? `Where you live: from ${r.told_source}` : '';
+  const dl = r.dl_state ? `<span title="${esc([licence(r), r.dl_file, r.dl_quote].filter(Boolean).join('\n'))}">${esc(NAME_OF[r.dl_state] ?? r.dl_state)}</span>` : '';
+  const what = r.docs_message_id ? 'your reply with your documents' : 'the RTR';
+  return `<tr>
+  ${td(esc(sheetDate(r.last_at)), 'nowrap')}
+  ${td(name, 'sub-col--name')}
+  ${td(`<a href="/recruiter/${encodeURIComponent(r.sender)}">${esc(r.sender)}</a>`, 'sub-col--email')}
+  ${td(r.phone ? esc(r.phone) : '', 'nowrap')}
+  <td class="data-sheet__input"><input type="text" aria-label="IP / Client" placeholder="Add" size="10" maxlength="200" value="${esc(r.ip_client)}" ${onChange('saveSubmissionClient', r.id, EL)}></td>
+  ${td(role, 'sub-col--role')}
+  ${td(place && `<span${toldFrom ? ` title="${esc(toldFrom)}"` : ''}>${esc(place)}</span>`, 'sub-col--place')}
+  ${td(dl, 'nowrap')}
+  ${td(esc(r.status || 'RTR sent'), 'sub-col--status')}
+  ${td(r.link_message_id ? `<a class="data-sheet__open" href="${esc(gmailLink(r.link_message_id))}" target="_blank" rel="noopener noreferrer" title="Opens ${what} in Gmail">Open</a>` : '', 'nowrap')}
+</tr>`;
+}
+
+const HEAD = ['Date', 'Name', 'Email', 'Phone Number', 'IP/Client', 'Role', 'Location', 'License used', 'Status', 'Thread'];
+const TIPS = { Date: 'When the RTR came', Location: 'Where the job is - where you told them you live', 'License used': 'The state on the driver\'s licence you sent, read on this Mac. Hover a state for the lines it was read from.',
+  Thread: 'Your reply with your documents in Gmail (the RTR, if you didn\'t reply)' };
+
+export function submissionsPage() {
+  const { rows, fromRecruiters } = submissionRows();
+  const filter = rows.length > 6
+    ? `<label class="search-pill">${icon('search')}<span class="visually-hidden">Filter submissions</span><input type="search" placeholder="Filter" data-filter="#submission-list tbody > tr" autocomplete="off"></label>`
+    : '';
+  return `<header class="page-head">
+  <div class="toolbar"><h1 class="page-title">Submissions</h1>${filter}${rows.length ? '<a class="btn btn--small" href="/export/submissions.csv" title="The same columns as this page, as a spreadsheet (CSV) you can paste into Google Sheets.">Export</a>' : ''}</div>
+  <p class="page-head__summary">${summary(rows, fromRecruiters)}</p>
+</header>
+${rows.length ? dataSheet({ id: 'submission-list', head: HEAD.map((h) => (TIPS[h] ? [h, TIPS[h]] : h)), body: rows.map(row).join('') }) : '<p class="muted">No RTRs yet. They appear as Runner reads your Gmail.</p>'}`;
+}
+
+/** The spreadsheet: the page's columns, in its order. */
+export function submissionsCsv() {
+  const rows = submissionRows().rows.map((r) => ({
+    Date: sheetDate(r.last_at), Name: r.sender_name ?? '', Email: r.sender, 'Phone Number': r.phone ?? '', 'IP/Client': r.ip_client ?? '',
+    Role: r.role_shown, Location: locationLine(r), 'License used': licence(r), Status: r.status || 'RTR sent', Thread: gmailLink(r.link_message_id),
+  }));
+  return { columns: HEAD, rows };
+}

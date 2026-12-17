@@ -62,7 +62,7 @@ export const isAutomated = (address) => {
 };
 
 // Raw header lines from an IMAP fetch, as a lowercase name → value map.
-function headerMap(raw) {
+export function headerMap(raw) {
   const out = {};
   for (const line of String(raw ?? '').replace(/\r?\n[ \t]+/g, ' ').split(/\r?\n/)) {
     const i = line.indexOf(':');
@@ -70,7 +70,7 @@ function headerMap(raw) {
   }
   return out;
 }
-const isBulk = (headers) => Boolean(headers['list-id'] || headers['list-unsubscribe'] || /^(?:bulk|list|junk)$/i.test(headers.precedence ?? '')
+export const isBulk = (headers) => Boolean(headers['list-id'] || headers['list-unsubscribe'] || /^(?:bulk|list|junk)$/i.test(headers.precedence ?? '')
   || /^auto-/i.test(headers['auto-submitted'] ?? ''));
 
 const people = (list) => (list ?? []).map((p) => ({ address: String(p.address ?? '').trim().toLowerCase(), name: String(p.name ?? '').trim() }))

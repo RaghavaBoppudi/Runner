@@ -8,9 +8,11 @@
   "scripts": {
     "start": "node src/index.js",
     "once": "node src/index.js --once",
-    "test": "node --test \"test/**/*.test.js\""
+    "test": "node --test \"test/**/*.test.js\"",
+    "eval:submissions": "node scripts/eval-submissions.js"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.22.0",
     "@huggingface/transformers": "^4.3.2",
     "cheerio": "^1.1.2",
     "express": "^4.21.2",

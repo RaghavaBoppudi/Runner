@@ -107,3 +107,13 @@ test('re-match of an email on a library resume still moves to the best one, keep
   assert.equal(app(id).resume_folder, 'Library_AI');
   assert.ok(ranking(id).some((x) => x.folder === folder));
 });
+
+test('re-match of an edited email whose resume was deleted from the folder attaches the best one and keeps your text', async () => {
+  const id = draft();
+  db.prepare(`UPDATE applications SET resume_folder = 'Deleted_Old', resume_path = '/tmp/Deleted_Old.docx', body = 'Hi,\n\nMy own words.' WHERE id = ?`).run(id);
+  const result = await rematch(id);
+  assert.equal(result.changed, true);
+  assert.equal(app(id).resume_folder, 'Library_AI');
+  assert.equal(app(id).body, 'Hi,\n\nMy own words.');
+  assert.ok(!JSON.parse(app(id).ranking_json).some(r => r.folder === 'Deleted_Old'));
+});

@@ -1,5 +1,5 @@
 /* Boards: saved job-board searches, and Apply on Dice. */
-.board-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(18.75rem, 1fr)); gap: var(--gap-section); margin-top: var(--gap-section); }
+.board-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(18.75rem, 1fr)); gap: var(--gap-section); margin-top: var(--gap-section); }
 .board { padding: var(--pad-surface) var(--pad-surface) var(--space-4); }
 .board--wide { grid-column: 1 / -1; }
 .board__head { display: flex; flex-direction: column; gap: 2px; margin-bottom: var(--space-3); }

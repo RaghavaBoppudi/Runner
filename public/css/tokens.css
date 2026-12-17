@@ -94,7 +94,7 @@
   --tag-height: 1.375rem;
   --icon-size: 1.125rem;
   --header-height: 3.25rem;
-  --content-width: 61.25rem;   /* 980px: every page's column, header included, so edges never move between pages */
+  --content-width: 140rem;     /* 2240px: every page's column, header included, uses the window up to a very wide display, so edges never move between pages */
   --gutter: 1.375rem;
 
   /* Motion. --ease-emphasized is a gentle spring-like curve; script animations read it (public/js/ui/motion.js). */

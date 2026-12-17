@@ -4,6 +4,7 @@
 import { config } from '../../core/config.js';
 import { getState } from '../../core/db.js';
 import { DICE_SEARCHES, diceApplyList, diceSearchUrl } from '../../sources/dice.js';
+import { libraryNames, liveRanking } from '../../matching/resumes.js';
 import { cleanTitle, postedWhen } from '../format.js';
 import { EL, EVENT, action, esc, joinParts } from '../html.js';
 import { icon } from '../icons.js';
@@ -51,8 +52,8 @@ const OPENS_IN_FIREFOX = 'Opens in Firefox (⌘-click: default browser)';
 
 // ── Apply on Dice ───────────────────────────────────────────────────────────
 // done: 'applied' (Undo) or 'skipped' (Restore): a finished row, with its one way back.
-function diceRow(job, done = false) {
-  const best = JSON.parse(job.ranking_json ?? '[]')[0];
+function diceRow(job, done = false, names = null) {
+  const best = done ? null : liveRanking(JSON.parse(job.ranking_json ?? '[]'), names ?? libraryNames())[0];   // never a resume deleted since it was matched
   const meta = joinParts([job.company, job.location_jd || job.location_listed, postedWhen(job), job.apply_kind === 'easy' ? 'Easy Apply' : 'Apply on company site'].map((p) => p && esc(p)));
   const resume = best && !done
     ? `<span class="dice-job__resume"><button type="button" class="btn btn--small btn--ghost" title="Show this resume in Finder" ${action('post', `/api/dice/${job.id}/resume`, {}, EL)}>${esc(best.folder)}</button><span class="muted">${best.score}% match</span></span>`
@@ -69,12 +70,13 @@ function diceRow(job, done = false) {
 function applyOnDice() {
   if (!config.diceWatch) return '';
   const { rows, applied, skipped } = diceApplyList();
+  const names = libraryNames();
   const last = getState('dice_last_poll_at');
   const sub = last ? `Checked ${esc(last.slice(11, 16))} · jobs with a recruiter email go to Drafts instead` : 'First check runs a minute after Runner starts';
   const finished = (label, list, kind) => (list.length ? `<details class="disclosure"><summary>${label} (${list.length})</summary>${list.map((j) => diceRow(j, kind)).join('')}</details>` : '');
   return `<section class="card board board--wide" aria-labelledby="dice-title">
   <header class="board__head"><h2 id="dice-title">Apply on Dice</h2><span class="muted">${sub}</span></header>
-  ${rows.length ? rows.map((j) => diceRow(j)).join('') : '<p class="muted">Nothing to apply to right now.</p>'}
+  ${rows.length ? rows.map((j) => diceRow(j, false, names)).join('') : '<p class="muted">Nothing to apply to right now.</p>'}
   ${finished('Applied today', applied, 'applied')}
   ${finished('Skipped', skipped, 'skipped')}
 </section>`;

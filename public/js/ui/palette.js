@@ -25,6 +25,7 @@ function commands() {
     ['Sent', '', go('/sent')],
     ['Boards', '', go('/boards')],
     ['Recruiters', '', go('/recruiters')],
+    ['Submissions (RTRs)', '', go('/submissions')],
     ['Settings', '', go('/settings')],
     ['Log', '', go('/logs')],
     ['Postings read from nvoids', '', go('/scraped')],
@@ -40,6 +41,7 @@ function commands() {
     ['Export postings (CSV)', '', go('/export/jobs.csv')],
     ['Export log (CSV)', '', go('/export/events.csv')],
     ['Export recruiters with phones (CSV)', '', go('/export/recruiters.csv')],
+    ['Export submissions (CSV)', '', go('/export/submissions.csv')],
   ];
 }
 

@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { load } from './helpers.js';
+import { load, resumeFolder } from './helpers.js';
+
+resumeFolder('ml.docx');
 
 const { db, now } = await load('core/db.js');
 const { approve, stopQueued } = await load('drafts/actions.js');
