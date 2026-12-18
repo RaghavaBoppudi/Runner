@@ -10,7 +10,7 @@ import { auditStatus } from '../../mail/recruiter-audit.js';
 import { gmailLink, toldFor, toldHistory, toldPlaces } from '../../mail/told.js';
 import { blockedAddress } from '../../matching/filters.js';
 import { listResumeFiles } from '../../matching/resumes.js';
-import { dataSheet } from '../components/data-sheet.js';
+import { dataSheet, rescanButton } from '../components/data-sheet.js';
 import { group, row } from '../components/settings-list.js';
 import { cleanTitle, fmtN, mondayYmd, shortWhen, telHref } from '../format.js';
 import { EL, action, esc, joinParts, plural } from '../html.js';
@@ -26,6 +26,7 @@ function auditSummary(total) {
   const count = `${fmtN(total)} ${total === 1 ? 'recruiter' : 'recruiters'}`;
   if (config.mail.id !== 'gmail') return `${count} you've emailed through Runner. Reading the rest of your mail needs Gmail.`;
   if (audit.error) return `${count}. Reading your Gmail stopped: <span class="text-bad">${esc(audit.error)}</span>`;
+  if (audit.running && audit.caughtUpAt) return `${count}. Reading your Gmail now: reload in a minute to see what changed.`;
   if (!audit.caughtUpAt) return `${count} so far. Reading your Gmail for the rest: ${fmtN(audit.read)} emails read.`;
   return `${count} from Runner and every email in your Gmail. Last read ${esc(shortWhen(audit.caughtUpAt))}.`;
 }
@@ -49,7 +50,7 @@ export function recruitersPage() {
 </tr>`;
   }).join('');
   return `<header class="page-head">
-  <div class="toolbar"><h1 class="page-title">Recruiters</h1>${filter}${[...details.values()].some((d) => d.phone) ? '<a class="btn btn--small" href="/export/recruiters.csv" title="Name, email and phone of every recruiter with a phone number. Nothing else, never a location.">Export</a>' : ''}</div>
+  <div class="toolbar"><h1 class="page-title">Recruiters</h1>${filter}${rescanButton('/api/recruiters/rescan', 'Reads new emails now for recruiters and their phone numbers.')}${[...details.values()].some((d) => d.phone) ? '<a class="btn btn--small" href="/export/recruiters.csv" title="Name, email and phone of every recruiter with a phone number. Nothing else, never a location.">Export</a>' : ''}</div>
   <p class="page-head__summary">${auditSummary(people.length)}</p>
 </header>
 ${rows ? dataSheet({ id: 'recruiter-list', head: ['Recruiter', 'Email', ['Location mentioned', 'Where you told them you live'], 'Phone'], body: rows })

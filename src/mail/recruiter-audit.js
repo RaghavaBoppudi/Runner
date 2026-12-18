@@ -225,6 +225,16 @@ export async function auditPass(client, { mine = ownAddresses(), myName = config
   return more;
 }
 
+// Runs the next pass now instead of waiting for the timer: the Rescan Gmail button on Recruiters. Set while running.
+let kick = null;
+/** Rescan Gmail now: reads new mail and looks up recruiters' phones. Throws when Gmail isn't set up or it's already reading. */
+export function rescanRecruiters() {
+  if (!kick) throw new Error('Recruiters are read from Gmail, and Gmail isn\'t set up. Open Settings to connect it.');
+  if (running) throw new Error('Already reading your Gmail. This page shows its progress.');
+  kick();
+  return { started: true };
+}
+
 /** Runs passes in the background for as long as Runner is up. Gmail only: it uses Gmail's search syntax. Returns stop(). */
 export function startRecruiterAudit() {
   if (config.mail.id !== 'gmail' || !emailConfigured()) return () => {};
@@ -249,5 +259,6 @@ export function startRecruiterAudit() {
     }
   };
   timer = setTimeout(tick, 30_000);
-  return () => { stopped = true; clearTimeout(timer); };
+  kick = () => { clearTimeout(timer); running = true; timer = setTimeout(tick, 0); };
+  return () => { stopped = true; kick = null; clearTimeout(timer); };
 }

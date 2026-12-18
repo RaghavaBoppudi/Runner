@@ -15,6 +15,7 @@
 // then sent an I-94 copy ("RTR sent - unable to pull i94 - sent i94 copies"). From that reply it reads where you told them you live (the email's own text,
 // or the skill matrix you attached: .docx, .xlsx or a text PDF), and, from a scanned picture or PDF of your driver's
 // licence, the state it was issued in (core/ocr.js: on this Mac only, nothing is uploaded).
+import { createHash } from 'node:crypto';
 import mammoth from 'mammoth';
 import { config, emailConfigured } from '../core/config.js';
 import { db, fmtLocal, getState, logEvent, now, setState } from '../core/db.js';
@@ -73,6 +74,7 @@ CREATE TABLE IF NOT EXISTS submissions (
   role_location   TEXT,                           -- where the job is: "Location:" in the RTR or the email it replied to
   docs_kinds      TEXT,                           -- what you sent: 'dl,visa,i94,diploma,passport,matrix,resume,details,other'
   ai              TEXT,                           -- Claude's reading (submissions-ai.js), as JSON, when it's on
+  no_rtr          INTEGER,                        -- found from your sent mail: you sent them documents, and no RTR came
   checked_at      TEXT,                           -- last look for your reply
   updated_at      TEXT NOT NULL,
   UNIQUE(sender, role_key)
@@ -95,7 +97,7 @@ CREATE TABLE IF NOT EXISTS submission_threads (
 // Columns added after the table first shipped.
 for (const [col, type] of [['i94', 'TEXT'], ['i94_sent_at', 'TEXT'], ['status', 'TEXT'], ['dl_quote', 'TEXT'], ['origin', 'TEXT'], ['origin_name', 'TEXT'],
   ['vendor_company', 'TEXT'], ['prime_vendor', 'TEXT'], ['resume_used', 'TEXT'], ['pp_asked', 'INTEGER'], ['diploma_sent_at', 'TEXT'],
-  ['role_found', 'TEXT'], ['role_location', 'TEXT'], ['docs_kinds', 'TEXT'], ['ai', 'TEXT']]) {
+  ['role_found', 'TEXT'], ['role_location', 'TEXT'], ['docs_kinds', 'TEXT'], ['ai', 'TEXT'], ['no_rtr', 'INTEGER']]) {
   if (!db.prepare(`PRAGMA table_info(submissions)`).all().some((c) => c.name === col)) db.exec(`ALTER TABLE submissions ADD COLUMN ${col} ${type}`);
 }
 if (!db.prepare(`PRAGMA table_info(submission_notes)`).all().some((c) => c.name === 'ip_client')) db.exec(`ALTER TABLE submission_notes ADD COLUMN ip_client TEXT`);
@@ -104,10 +106,10 @@ if (!db.prepare(`PRAGMA table_info(submission_notes)`).all().some((c) => c.name 
 const QUERY = '{rtr "right to represent" "right-to-represent"} -from:me -in:chats -category:social -category:forums';
 const RTR = /\brtr\b|right[\s-]+to[\s-]+represent/i;
 // Bump when the rules change, so the next pass reads all your mail again with them.
-const RULES_VERSION = 8;
+const RULES_VERSION = 10;
 
 const BATCH = 100, PER_PASS = 500, LOOKUPS_PER_PASS = 20;
-const CATCH_UP_SECONDS = 60, IDLE_MINUTES = 15;
+const CATCH_UP_SECONDS = 5, IDLE_MINUTES = 15;   // short waits while the first read is still going
 const DOCS_BEFORE_DAYS = 3;        // separate emails count from this long before the RTR (documents sometimes go first)…
 const DOCS_WITHIN_DAYS = 14;       // …to this long after it
 const KEEP_LOOKING_DAYS = 14;      // an RTR is looked at again (documents, I-94 back and forth) for this long
@@ -252,7 +254,7 @@ export function recordRtr(rtr) {
   // A passed-along RTR is keyed by who it came from too, so two vendors' RTRs relayed by one recruiter stay apart.
   // An RTR that doesn't name its role is its own row (its role is looked for later, in the email it replied to).
   const unnamed = role === 'Role not named';
-  const key = `${unnamed ? `role not named${rtr.threadId ? ` #${rtr.threadId}` : ''}` : roleKey(role)}${rtr.origin ? ` via ${rtr.origin}` : ''}`;
+  const key = `${rtr.noRtr ? 'no rtr: ' : ''}${unnamed ? `role not named${rtr.threadId ? ` #${rtr.threadId}` : ''}` : roleKey(role)}${rtr.origin ? ` via ${rtr.origin}` : ''}`;
   const existing = bySenderRole.get(rtr.sender, key);
   const parties = partiesIn(rtr.text);
   let id, result;
@@ -269,10 +271,10 @@ export function recordRtr(rtr) {
         phone: rtr.phone || null, client: parties.client, prime: parties.prime, company: rtr.company ?? '', place: cityState({ title: rtr.subject, jd_text: rtr.text }) || '', name: rtr.name ?? '', now: now(), id: existing.id });
     id = existing.id; result = 'repeat';
   } else {
-    id = db.prepare(`INSERT INTO submissions (sender, sender_name, origin, origin_name, role, role_key, client, prime_vendor, vendor_company, job_location, subject, phone, first_at, last_at, thread_id, thread_at, message_id, updated_at)
-                     VALUES (:sender, :name, :origin, :originName, :role, :key, :client, :prime, :company, :place, :subject, :phone, :at, :at, :threadId, :at, :messageId, :now)`)
+    id = db.prepare(`INSERT INTO submissions (sender, sender_name, origin, origin_name, role, role_key, client, prime_vendor, vendor_company, job_location, subject, phone, first_at, last_at, thread_id, thread_at, message_id, no_rtr, updated_at)
+                     VALUES (:sender, :name, :origin, :originName, :role, :key, :client, :prime, :company, :place, :subject, :phone, :at, :at, :threadId, :at, :messageId, :noRtr, :now)`)
       .run({ sender: rtr.sender, name: rtr.name ?? '', origin: rtr.origin ?? null, originName: rtr.originName ?? null, role, key, client: parties.client, prime: parties.prime, company: rtr.company ?? '', place: cityState({ title: rtr.subject, jd_text: rtr.text }) || '',
-        subject: rtr.subject ?? '', phone: rtr.phone || null, at: rtr.at, threadId: rtr.threadId ?? null, messageId: rtr.messageId ?? null, now: now() }).lastInsertRowid;
+        subject: rtr.subject ?? '', phone: rtr.phone || null, at: rtr.at, threadId: rtr.threadId ?? null, messageId: rtr.messageId ?? null, noRtr: rtr.noRtr ? 1 : null, now: now() }).lastInsertRowid;
     result = 'new';
   }
   if (rtr.threadId) db.prepare(`INSERT OR IGNORE INTO submission_threads (thread_id, submission_id) VALUES (?, ?)`).run(rtr.threadId, id);
@@ -357,7 +359,11 @@ const ownWords = (body) => ownText(body.plain || htmlToText(ownHtml(body.html)))
 // or a file called resume/CV, with no word in its name that says ID, visa, licence or form. Pictures always count.
 const DOC_WORD = /skill|matrix|\bsm\b|candidate|detail|form|\bdl\b|driv|licen|visa|i[\s_-]?94|\bead\b|\bgc\b|green|passport|h-?1b|i-?797|rtr|\bid\b|scan|document|stamp|approval/i;
 const isResume = (f) => !DOC_WORD.test(f.name) && (/\.docx?$/i.test(f.name) || (/\.pdf$/i.test(f.name) && /resume|\bcv\b/i.test(f.name)));
-export const carriesDocs = (files) => files.length > 0 && !files.every(isResume);
+// A logo or signature picture ("image001.png", a small inline image): not something you sent.
+export const isSignatureImage = (f) => /^image\//i.test(f.type ?? '') || /\.(png|jpe?g|gif)$/i.test(f.name)
+  ? (/^(image|logo|outlook|signature)[\w-]*\.(png|jpe?g|gif)$/i.test(f.name) && (f.size ?? 0) < 120_000) || (f.size > 0 && f.size < 15_000)
+  : false;
+export const carriesDocs = (files) => files.some((f) => !isResume(f) && !isSignatureImage(f));
 
 // I-94: their asking for it, their saying they can't pull it, and you sending a copy.
 // "I-94", or the CBP site's own words for it ("travel history", "arrival record").
@@ -372,6 +378,19 @@ const sendsI94 = (text) => I94.test(text) && SENDS_COPY.test(text);
 // Your own details typed into the email (a filled-in candidate form): "Full Name: …", "DOB: …", "Visa: …".
 const DETAIL_LABELS = /^\s*\W*(?:full\s+(?:legal\s+)?name|date\s+of\s+birth|dob|contact\s+(?:number|no)|cell\s+phone|phone|email|visa(?:\s+status)?|current\s+location|linkedin|last\s+4|ssn|passport|availability|rate|work\s+authori[sz]ation)\b[^:\n]{0,40}[:\-–]/gim;
 const hasDetails = (text) => (String(text).match(DETAIL_LABELS) ?? []).length >= 3;
+// An ID typed into your own words: "Passport Number: P123…", "DOB: …", "Last 4 SSN", "DL No …". Your signature never has these.
+const TYPED_ID = /\b(?:passport\s*(?:number|no\.?|#)|pp\s*(?:number|no\.?|#)|date\s+of\s+birth|d\.?o\.?b\b|ssn\b|last\s*4|(?:dl|driver'?s?\s+licen[cs]e)\s*(?:number|no\.?|#)|i-?94\s*(?:number|no\.?|#))\s*[:\-–#]?\s*\S/i;
+export const typedIds = (text) => TYPED_ID.test(String(text ?? ''));
+// Which IDs you typed out, for the Status column.
+const TYPED_NAMES = { ppnumber: 'passport number', dob: 'date of birth', ssn: 'SSN', dlnumber: 'DL number', i94number: 'i94 number' };
+const TYPED_KIND = {
+  ppnumber: /\b(?:passport|pp)\s*(?:number|no\.?|#)\s*[:\-–#]?\s*[A-Z0-9]/i,
+  dob: /\b(?:date\s+of\s+birth|d\.?o\.?b)\b\s*[:\-–]?\s*\S/i,
+  ssn: /\b(?:ssn|last\s*4)\b/i,
+  dlnumber: /\b(?:dl|driver'?s?\s+licen[cs]e)\s*(?:number|no\.?|#)\s*[:\-–#]?\s*[A-Z0-9]/i,
+  i94number: /\bi-?94\s*(?:number|no\.?|#)\s*[:\-–#]?\s*[A-Z0-9]/i,
+};
+export const typedKinds = (text) => Object.keys(TYPED_KIND).filter((k) => TYPED_KIND[k].test(String(text ?? '')));
 /** What their own words (quotes cut) say about the I-94: 'unable' | 'asked' | ''. */
 export function i94Ask(text) {
   const t = String(text ?? '');
@@ -383,12 +402,14 @@ const andList = (a) => (a.length > 1 ? `${a.slice(0, -1).join(', ')} and ${a.at(
  * The Status column, in your sheet's words: "RTR sent - unable to pull i94 - PP number requested - DL, visa and i94
  * copy sent - skill matrix sent". kinds: what you sent (docs_kinds).
  */
-export function statusLine(ask, kinds = [], { pp = false } = {}) {
+export function statusLine(ask, kinds = [], { pp = false, noRtr = false, files = [] } = {}) {
   const has = new Set(kinds);
   const copies = Object.keys(COPY_NAMES).filter((k) => has.has(k)).map((k) => COPY_NAMES[k]);
-  const other = [has.has('matrix') && 'skill matrix', has.has('details') && 'details', has.has('resume') && 'resume'].filter(Boolean);
-  if (!copies.length && has.has('other')) other.unshift('documents');
-  return ['RTR sent', ask === 'unable' ? 'unable to pull i94' : ask === 'asked' ? 'asked for i94' : '', pp ? 'PP number requested' : '',
+  const other = [...Object.keys(TYPED_NAMES).filter((k) => has.has(k)).map((k) => TYPED_NAMES[k]),
+    has.has('matrix') && 'skill matrix', has.has('details') && 'details', has.has('resume') && 'resume'].filter(Boolean);
+  // A file Runner couldn't place: its name, so you can see what went ("Offer Letter.pdf").
+  if (has.has('other')) other.push(...(files.length ? files.map((f) => `"${f}"`) : ['documents']));
+  return [noRtr ? 'No RTR' : 'RTR sent', ask === 'unable' ? 'unable to pull i94' : ask === 'asked' ? 'asked for i94' : '', pp ? 'PP number requested' : '',
     copies.length ? `${andList(copies)} copy sent` : '', other.length ? `${andList(other)} sent` : ''].filter(Boolean).join(' - ');
 }
 // What a file is, by its name: 'dl' | 'visa' | 'i94' | 'passport' | 'diploma' | 'matrix' | 'resume' | ''.
@@ -428,18 +449,35 @@ async function emailsFor(client, sub) {
     for (const m of await client.fetchAll(uids, fields, { uid: true })) if (keep(m)) found.set(m.uid, m);
   };
   if (sub.thread_id) await add(await client.search({ threadId: sub.thread_id }, { uid: true }), (m) => localTime(m) >= from);
-  const domain = sub.sender.split('@')[1] ?? '';
-  const who = FREE_MAIL.has(domain) ? sub.sender : domain;
   const range = `${gmailAfter(from)} before:${Math.floor((t0 + (DOCS_WITHIN_DAYS + 1) * 86_400_000) / 1000)}`;
   const within = (m) => localTime(m) >= from && localTime(m) <= until;
-  await add(await client.search({ gmraw: `from:me to:${who} has:attachment ${range}` }, { uid: true }), within);
-  await add(await client.search({ gmraw: `from:${who} {i94 "i-94" "i 94"} ${range}` }, { uid: true }), within);
+  // The sender; for an RTR your recruiter passed on, the vendor it came from (your documents go to them directly, and
+  // your recruiter's own company gets every one of your emails, so it says nothing).
+  for (const address of [sub.origin || sub.sender]) {
+    const domain = address.split('@')[1] ?? '';
+    const who = FREE_MAIL.has(domain) ? address : domain;
+    await add(await client.search({ gmraw: `from:me to:${who} has:attachment ${range}` }, { uid: true }), within);
+    await add(await client.search({ gmraw: `from:${who} {i94 "i-94" "i 94"} ${range}` }, { uid: true }), within);
+  }
   return [...found.values()].sort((a, b) => new Date(a.internalDate) - new Date(b.internalDate));
 }
 
 // How pictures are read: core/ocr.js, or a stand-in in tests.
-let ocrReader = ocrText;
-export const useOcr = (fn) => { ocrReader = fn ?? ocrText; };
+// What a picture says doesn't change when Runner's rules do, so it's kept by the file's bytes across a fresh read:
+// reading a scan with Vision takes seconds, and a fresh read goes over every one again.
+db.exec(`CREATE TABLE IF NOT EXISTS ocr_text (hash TEXT PRIMARY KEY, text TEXT NOT NULL)`);
+const ocrHit = db.prepare(`SELECT text FROM ocr_text WHERE hash = ?`);
+const ocrSave = db.prepare(`INSERT OR REPLACE INTO ocr_text (hash, text) VALUES (?, ?)`);
+const cachedOcr = (read) => async (bytes, name) => {
+  const hash = createHash('sha256').update(bytes).digest('hex');
+  const hit = ocrHit.get(hash);
+  if (hit) return hit.text;
+  const text = await read(bytes, name);
+  if (typeof text === 'string' && text) ocrSave.run(hash, text);
+  return text;
+};
+let ocrReader = cachedOcr(ocrText);
+export const useOcr = (fn) => { ocrReader = fn ? fn : cachedOcr(ocrText); };
 
 // One attachment's reading, kept so the re-checks over the next two weeks don't download and OCR it again.
 const cachedRead = db.prepare(`SELECT result FROM submission_files WHERE key = ?`);
@@ -502,7 +540,7 @@ async function lookUp(client, sub, mine) {
   let ask = '';
   const raise = (a) => { if (a === 'unable' || (a === 'asked' && !ask)) ask = a; };
   let told = null, toldSource = '', dl = null, dlFile = '', first = null, pp = false;
-  const files = [], kinds = new Set(), replies = [];
+  const files = [], kinds = new Set(), unnamed = new Set(), replies = [];
   let rtrText = '';
   for (const m of emails) {
     const body = await bodyOf(client, m);
@@ -514,19 +552,25 @@ async function lookUp(client, sub, mine) {
     if (I94_UNABLE.test(words)) raise('unable');   // "there seems to be an issue with my travel history"
     const list = attachmentsOf(m.bodyStructure);
     const details = hasDetails(words);
-    if (!(inThread ? list.length > 0 || details : carriesDocs(list))) continue;
+    const typed = typedIds(words);
+    if (!(inThread ? list.length > 0 || details || typed : carriesDocs(list) || typed)) continue;
     first ??= m;
     replies.push(words);
     if (details) kinds.add('details');
+    const ids = typedKinds(words);
+    for (const k of ids) kinds.add(k);
+    if (typed && !details && !ids.length) kinds.add('details');
     if (!told) { told = findStatement(body); if (told) toldSource = 'email'; }
     files.push(...list.map((a) => a.name));
     if (list.length && sendsI94(words)) kinds.add('i94');
-    for (const a of [...list].sort((x, y) => formFirst(x) - formFirst(y))) {
+    for (const a of [...list].filter((f) => !isSignatureImage(f)).sort((x, y) => formFirst(x) - formFirst(y))) {   // logos: not worth reading
       const got = await readCached(client, m, a);
       if (got.told && !told) { told = got.told; toldSource = a.name; }
       if (got.dl && !dl) { dl = got.dl; dlFile = a.name; }
       const kind = got.dl ? 'dl' : got.i94 ? 'i94' : got.visa ? 'visa' : got.passport ? 'passport' : got.diploma ? 'diploma' : got.told ? 'matrix' : kindByName(a.name) || 'other';
-      kinds.add(kind);
+      if (kind !== 'other' || !isSignatureImage(a)) kinds.add(kind);
+      if (kind === 'other' && sendsI94(words)) kinds.add('i94');   // "attached is my I-94": the file is it
+      else if (kind === 'other' && !isSignatureImage(a)) unnamed.add(a.name);
     }
   }
   // The role and where the job is: the RTR's own words, then the email it replied to.
@@ -549,6 +593,7 @@ async function lookUp(client, sub, mine) {
     if (ai.passport_number_asked) pp = true;
   }
   const kindList = [...kinds];
+  const status = statusLine(ask, kindList, { pp, noRtr: Boolean(sub.no_rtr), files: [...unnamed] });
   db.prepare(`UPDATE submissions SET docs_at = ?, docs_message_id = ?, docs_files = ?, docs_kinds = ?, told = ?, told_quote = ?, told_source = ?,
               dl_state = ?, dl_city = ?, dl_file = ?, dl_quote = ?, i94 = ?, i94_sent_at = ?, diploma_sent_at = ?, pp_asked = ?, resume_used = ?,
               role_found = ?, role_location = ?, ai = ?, status = ?, checked_at = ?, updated_at = ? WHERE id = ?`)
@@ -556,13 +601,13 @@ async function lookUp(client, sub, mine) {
       told?.place ?? null, told?.quote ?? null, toldSource || null, dl?.state ?? null, dl?.city || null, dlFile || null, dl?.quote || null, ask || null,
       kinds.has('i94') && first ? localTime(first) : null, kinds.has('diploma') && first ? localTime(first) : null, pp ? 1 : 0,
       files.find((f) => isResumeFile(f)) ?? null, roleFound || null, roleLocation || null, ai ? JSON.stringify(ai) : null,
-      statusLine(ask, kindList, { pp }), now(), now(), sub.id);
+      status, now(), now(), sub.id);
   return Boolean(first);
 }
 
 // ── A pass ──────────────────────────────────────────────────────────────────
 
-const STATE = { uid: 'submissions_uid', validity: 'submissions_uidvalidity', done: 'submissions_done_at', read: 'submissions_read', error: 'submissions_error' };
+const STATE = { sentUid: 'submissions_sent_uid', uid: 'submissions_uid', validity: 'submissions_uidvalidity', done: 'submissions_done_at', read: 'submissions_read', error: 'submissions_error' };
 let running = false;
 
 export function submissionsStatus() {
@@ -575,12 +620,57 @@ export function submissionsStatus() {
   };
 }
 
+// Your sent mail that might carry documents or IDs; sentPass decides.
+const SENT_QUERY = '{has:attachment passport "date of birth" dob ssn "last 4" "dl number" visa i94 "i-94"} -in:chats';
+const sentNear = db.prepare(`SELECT id FROM submissions WHERE (sender = :to OR origin = :to OR (:domain != '' AND (sender LIKE '%@' || :domain OR origin LIKE '%@' || :domain)))
+                             AND abs(julianday(last_at) - julianday(:at)) <= 14 LIMIT 1`);
+// Their company's domain (a colleague of the RTR's sender counts as the same vendor); '' for gmail.com and the like.
+const companyDomain = (address) => { const d = String(address).split('@')[1] ?? ''; return FREE_MAIL.has(d) ? '' : d; };
+
+/** Reads up to PER_PASS of your sent emails past the saved UID; records a row for each vendor you sent documents to. */
+async function sentPass(client, { mine, cc }) {
+  const after = Number(getState(STATE.sentUid, '0'));
+  const uids = ((await client.search({ uid: `${after + 1}:*`, gmraw: `from:me ${SENT_QUERY}` }, { uid: true })) || []).filter((u) => u > after).sort((a, b) => a - b);
+  const todo = uids.slice(0, PER_PASS);
+  for (let i = 0; i < todo.length; i += BATCH) {
+    const chunk = todo.slice(i, i + BATCH);
+    const messages = await client.fetchAll(chunk, { uid: true, envelope: true, internalDate: true, bodyStructure: true, threadId: true }, { uid: true });
+    const found = [];
+    for (const m of messages.sort((a, b) => a.uid - b.uid)) {
+      if (!fromMe(m, mine)) continue;
+      const to = people(m.envelope?.to).filter((p) => !mine.has(p.address) && !cc.has(p.address) && !isAutomated(p.address));
+      if (!to.length) continue;
+      const files = attachmentsOf(m.bodyStructure);
+      if (files.length && files.every(isResume)) continue;          // an application: a resume and nothing else
+      // The cheap checks first: opening an email is the slow part.
+      const threadId = m.threadId ? String(m.threadId) : null;
+      if (threadId && threadSeen.get(threadId)) continue;            // an RTR's thread: that row has it already
+      const at = localTime(m);
+      const vendor = to[0];
+      if (sentNear.get({ to: vendor.address, domain: companyDomain(vendor.address), at })) continue;        // an RTR from them close by: the same submission
+      const body = await bodyOf(client, m);
+      const words = ownWords(body);
+      if (!carriesDocs(files) && !typedIds(words) && !hasDetails(words)) continue;
+      const text = body.plain || htmlToText(body.html);
+      found.push({ sender: vendor.address, name: vendor.name, subject: m.envelope?.subject ?? '', text, at, messageId: m.envelope?.messageId ?? null,
+        threadId, phone: null, company: companyOf('', vendor.address), noRtr: true });
+    }
+    db.exec('BEGIN');
+    try {
+      for (const row of found) recordRtr(row);
+      setState(STATE.sentUid, String(chunk.at(-1)));
+      db.exec('COMMIT');
+    } catch (error) { db.exec('ROLLBACK'); throw error; }
+  }
+  return uids.length > todo.length;
+}
+
 /** Reads up to PER_PASS RTR emails past the saved UID, then looks for your reply to a few. Returns true while there's more. */
 export async function submissionsPass(client, { mine = selves(), cc = ccSet() } = {}) {
   const validity = `${client.mailbox?.uidValidity ?? ''}/${RULES_VERSION}`;
   if (getState(STATE.validity, '') !== validity) {
     db.exec(`DELETE FROM submissions; DELETE FROM submission_threads; DELETE FROM submission_files;`);
-    setState(STATE.uid, '0'); setState(STATE.read, '0'); setState(STATE.done, ''); setState(STATE.validity, validity);
+    setState(STATE.uid, '0'); setState(STATE.sentUid, '0'); setState(STATE.read, '0'); setState(STATE.done, ''); setState(STATE.validity, validity);
   }
   const after = Number(getState(STATE.uid, '0'));
   const uids = ((await client.search({ uid: `${after + 1}:*`, gmraw: QUERY }, { uid: true })) || []).filter((u) => u > after).sort((a, b) => a - b);
@@ -612,7 +702,10 @@ export async function submissionsPass(client, { mine = selves(), cc = ccSet() } 
       db.exec('COMMIT');
     } catch (error) { db.exec('ROLLBACK'); throw error; }
   }
-  const more = uids.length > todo.length;
+  // Then your own sent mail: a vendor you sent anything beyond a resume to (DL, visa, passport number, …) is a
+  // submission too, even if no RTR ever came. Read after the RTRs, so one that came with an RTR joins its row.
+  const sentMore = uids.length > todo.length ? true : await sentPass(client, { mine, cc });
+  const more = uids.length > todo.length || sentMore;
   if (!more) setState(STATE.done, now());
 
   const recent = fmtLocal(new Date(Date.now() - KEEP_LOOKING_DAYS * 86_400_000));
@@ -621,6 +714,20 @@ export async function submissionsPass(client, { mine = selves(), cc = ccSet() } 
                               ORDER BY last_at DESC LIMIT ?`).all(recent, stale, LOOKUPS_PER_PASS);
   for (const sub of pending) await lookUp(client, sub, mine);
   return { more: more || pending.length === LOOKUPS_PER_PASS, added };
+}
+
+// Runs the next pass now instead of waiting for the timer: the Rescan Gmail button on Submissions.
+let kick = null;
+/**
+ * Rescan Gmail now: reads new RTRs, and looks again at every RTR already found for your replies, documents and the
+ * role (what changed in those threads since). Throws when Gmail isn't set up or it's already reading.
+ */
+export function rescanSubmissions() {
+  if (!kick) throw new Error('Submissions are read from Gmail, and Gmail isn\'t set up. Open Settings to connect it.');
+  if (running) throw new Error('Already reading your Gmail. This page shows its progress.');
+  db.exec(`UPDATE submissions SET checked_at = NULL`);
+  kick();
+  return { started: true };
 }
 
 /** Runs passes in the background while Runner is up. Gmail only (Gmail's search syntax and thread ids). Returns stop(). */
@@ -646,7 +753,8 @@ export function startSubmissions() {
     }
   };
   timer = setTimeout(tick, 45_000);
-  return () => { stopped = true; clearTimeout(timer); };
+  kick = () => { clearTimeout(timer); running = true; timer = setTimeout(tick, 0); };
+  return () => { stopped = true; kick = null; clearTimeout(timer); };
 }
 
 // ── Reading the table ───────────────────────────────────────────────────────
@@ -702,7 +810,28 @@ export function submissionRows(cc = ccSet()) {
   const base = (r) => r.role_key.replace(/ via .*$/, '').replace(/ #.*$/, '');
   const alike = (a, b) => a === 'role not named' || b === 'role not named' || ` ${a} `.includes(` ${b} `) || ` ${b} `.includes(` ${a} `);
   const directs = rows.filter((r) => !r.via);
-  const kept = rows.filter((r) => !r.via || !directs.some((d) => d.sender === r.sender && days(d.last_at, r.last_at) <= 14 && alike(base(d), base(r))));
+  const rtrs = rows.filter((r) => !r.no_rtr);
+  // A vendor you sent documents to, found in your sent mail, whose RTR came within two weeks: that RTR's row has it.
+  const kept = rows.filter((r) => !r.via || !directs.some((d) => d.sender === r.sender && days(d.last_at, r.last_at) <= 14 && alike(base(d), base(r))))
+    .filter((r) => !r.no_rtr || !rtrs.some((d) => (d.sender === r.sender || (companyDomain(r.sender) && companyDomain(d.sender) === companyDomain(r.sender)))
+      && days(d.first_at, r.first_at) <= 14));
+  // Your recruiter's RTR that doesn't quote the vendor ("Re: Rate Confirmation"), and the vendor you sent your details
+  // and documents to that same day or two: one submission. Joined only when each has just the one match, so a busy
+  // day doesn't pair the wrong two.
+  const near = (a, b) => days(a.first_at, b.first_at) <= 2;
+  const own = kept.filter((r) => r.recruiter);
+  const sentOnly = kept.filter((r) => r.no_rtr && !cc.has(r.sender));
+  const joined = new Set();
+  for (const s of sentOnly) {
+    const matches = own.filter((o) => near(o, s));
+    if (matches.length !== 1 || sentOnly.filter((x) => near(matches[0], x)).length !== 1) continue;
+    const o = matches[0];
+    joined.add(o.id);
+    Object.assign(s, { via: o.sender_name || o.sender, status: String(s.status || 'No RTR').replace(/^No RTR/, 'RTR sent'), rtr_count: o.rtr_count,
+      first_at: o.first_at < s.first_at ? o.first_at : s.first_at });
+    if (s.role === 'Role not named' && !s.role_found) s.role_found = o.role_found || null;
+  }
+  for (let i = kept.length - 1; i >= 0; i--) if (joined.has(kept[i].id)) kept.splice(i, 1);
   for (const r of kept) {
     r.phone ||= gmailPhoneFor(r.sender)?.phone ?? null;
     const typed = notesFor.get(r.id);

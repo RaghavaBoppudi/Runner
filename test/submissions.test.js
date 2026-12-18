@@ -66,6 +66,8 @@ test('submissions: Status from the I-94 back and forth, and which emails carry d
   assert.equal(carriesDocs([{ name: 'Document.pdf' }]), true);                         // a scan, whatever it's called
   assert.equal(carriesDocs([{ name: 'Resume.docx' }, { name: 'IMG_2041.jpg' }]), true);
   assert.equal(carriesDocs([{ name: 'Skill Matrix.docx' }]), true);
+  assert.equal(carriesDocs([{ name: 'image001.png', type: 'image/png', size: 4000 }, { name: 'image002.png', size: 9000 }]), false);   // a signature's logos
+  assert.equal(carriesDocs([{ name: 'image.png', type: 'image/png', size: 900_000 }]), true);   // a pasted photo of your DL
 });
 
 test('submissions: who a passed-on RTR really came from', () => {
@@ -153,7 +155,8 @@ function fakeClient(mail) {
       if (q.threadId) return mail.filter((m) => m.threadId === q.threadId).map((m) => m.uid);
       if (q.uid) {
         const from = Number(String(q.uid).split(':')[0]);
-        const uids = mail.filter((m) => m.uid >= from && m.envelope.from[0].address !== ME).map((m) => m.uid);
+        const sent = /^from:me /.test(q.gmraw ?? '');   // your sent mail that might carry documents
+        const uids = mail.filter((m) => m.uid >= from && (sent ? m.envelope.from[0].address === ME : m.envelope.from[0].address !== ME)).map((m) => m.uid);
         return uids.length ? uids : [Math.max(...mail.map((m) => m.uid))];
       }
       const id = /rfc822msgid:(\S+)/.exec(q.gmraw ?? '')?.[1];
@@ -220,7 +223,8 @@ test('submissions: reads RTRs, leaves out your own recruiters, finds your docume
   assert.equal(lee.rtr_count, 1);
   assert.ok(lee.docs_at);
   assert.equal(lee.docs_files, 'Document.pdf, Skill Matrix.xlsx');   // both emails, the same name once
-  assert.equal(lee.status, 'RTR sent - unable to pull i94 - i94 copy sent - skill matrix sent');
+  // The first scan can't be read here, so its name shows; the second is the I-94 the email says it is.
+  assert.equal(lee.status, 'RTR sent - unable to pull i94 - i94 copy sent - skill matrix and "Document.pdf" sent');
   assert.equal(lee.role_location_shown, 'Austin, TX');
   assert.equal(lee.told, 'Plano, TX');            // the email's own words beat the attachment
   assert.equal(lee.told_source, 'email');
@@ -250,7 +254,7 @@ test('submissions: an RTR titled just "RTR" takes its role and the job\'s locati
     message({ uid: 22, from: abdul, subject: 'RTR', date: '2026-12-02T10:00:00Z', thread: 'tb', text: 'Please confirm the RTR below and send your DL and visa.\n\nThanks\nAbdul Fardeen',
       headers: 'In-Reply-To: <m21@example.com>\r\nReferences: <m20@example.com> <m21@example.com>\r\n' }),
     message({ uid: 23, from: person(ME), to: [abdul], subject: 'Re: RTR', date: '2026-12-02T11:00:00Z', thread: 'tb', text: 'I confirm. Please find attached.',
-      files: [{ name: 'DL_front.jpg', bytes: Buffer.from('jpeg') }, { name: 'H1B Visa.pdf', bytes: Buffer.from('%PDF scan') }] }),
+      files: [{ name: 'DL_front.jpg', bytes: Buffer.alloc(60_000, 1) }, { name: 'H1B Visa.pdf', bytes: Buffer.from('%PDF scan') }] }),
   ];
   useOcr(async (bytes, name) => (/\.jpg$/.test(name) ? LICENCE_OCR : ''));
   const prompts = [];
@@ -281,4 +285,47 @@ test('submissions: an RTR titled just "RTR" takes its role and the job\'s locati
   assert.equal(out['IP/Client'], 'Bilvanties / Genpact');
   assert.match(out.Location, /^Tampa, FL and Colorado - .*Florida/);
   assert.equal(out.Date, '12/2/26');
+});
+
+test('submissions: a vendor you sent documents or a passport number to gets a row even with no RTR', async () => {
+  db.exec(`DELETE FROM state WHERE key LIKE 'submissions%'`);
+  const mail = [
+    message({ uid: 1, from: person('shubham@payrate.example', 'Shubham Jadhav'), subject: 'Pay Rate - Senior Data Engineer', date: '2026-12-01T10:00:00Z', thread: 'p1',
+      text: 'Hi Jane, please share your passport number, DL and visa copy for the Senior Data Engineer role.' }),
+    message({ uid: 2, from: person(ME), to: [person('shubham@payrate.example')], subject: 'Re: Pay Rate - Senior Data Engineer', date: '2026-12-01T11:00:00Z', thread: 'p1',
+      text: 'Hi Shubham,\n\nPassport Number: P1234567\nDOB: 01/02/1990\n\nThanks,\nJane', files: [{ name: 'Offer Letter.pdf', bytes: Buffer.from('%PDF x') }] }),
+    // Just a resume to someone: not a submission.
+    message({ uid: 3, from: person(ME), to: [person('hr@elsewhere.example')], subject: 'Application', date: '2026-12-02T09:00:00Z', thread: 'p3',
+      text: 'Resume attached.', files: [{ name: 'Jane_Doe_Resume.docx', bytes: Buffer.from('docx') }] }),
+    // A colleague of a vendor whose RTR is on file: that RTR's row has it.
+    message({ uid: 4, from: person('ana@acme-staffing.example', 'Ana'), subject: 'RTR - Platform Engineer', date: '2026-12-03T10:00:00Z', thread: 'p4', text: 'Please confirm the RTR for Platform Engineer.' }),
+    message({ uid: 5, from: person(ME), to: [person('bo@acme-staffing.example')], subject: 'docs', date: '2026-12-04T10:00:00Z', thread: 'p5',
+      text: 'DL attached.', files: [{ name: 'Document.pdf', bytes: Buffer.from('%PDF y') }] }),
+  ];
+  for (let i = 0; i < 4 && await submissionsPass(fakeClient(mail), { mine, cc }); i++);
+  for (let i = 0; i < 4 && await submissionsPass(fakeClient(mail), { mine, cc }); i++);
+  const rows = submissionRows(cc).rows;
+  const shubham = rows.find((r) => r.sender === 'shubham@payrate.example');
+  assert.ok(shubham, 'no row for a vendor you sent your passport number to');
+  assert.equal(shubham.status, 'No RTR - passport number, date of birth and "Offer Letter.pdf" sent');
+  assert.ok(!rows.some((r) => r.sender === 'hr@elsewhere.example'));
+  assert.ok(!rows.some((r) => r.sender === 'bo@acme-staffing.example'));
+
+  // Your recruiter's RTR that doesn't name the vendor, and the vendor you sent your details and I-94 to that day.
+  mail.push(
+    message({ uid: 6, from: person(MY_RECRUITER, 'Priya'), subject: 'Re: Rate Confirmation', date: '2026-12-10T13:49:00Z', thread: 'h6', text: 'Please send the signed RTR.' }),
+    message({ uid: 7, from: person('hari@adam.example', 'Hari Ram'), subject: 'Please Fill the Details', date: '2026-12-10T13:21:00Z', thread: 'h7', text: 'Please share the H1B and DL copy.' }),
+    message({ uid: 8, from: person(ME), to: [person('hari@adam.example')], subject: 'Re: Please Fill the Details', date: '2026-12-10T14:00:00Z', thread: 'h7',
+      text: 'Job Title Applying For Python AI Developer\nPassport Number P1234567\nD.O.B and Year 01/02/1990\nlast 4 Digits SSN Number 1234' }),
+    message({ uid: 9, from: person(ME), to: [person('hari@adam.example')], subject: 'Re: Please Fill the Details', date: '2026-12-10T14:26:00Z', thread: 'h7',
+      text: "Here's my i94, Hari.", files: [{ name: 'I94.pdf', bytes: Buffer.from('%PDF z') }] }),
+  );
+  for (let i = 0; i < 6 && await submissionsPass(fakeClient(mail), { mine, cc }); i++);
+  for (let i = 0; i < 6 && await submissionsPass(fakeClient(mail), { mine, cc }); i++);
+  const after = submissionRows(cc).rows;
+  const hari = after.find((r) => r.sender === 'hari@adam.example');
+  assert.ok(hari, 'no row for Hari');
+  assert.equal(hari.via, 'Priya');
+  assert.match(hari.status, /^RTR sent - i94 copy sent - passport number, date of birth and SSN sent$/);
+  assert.ok(!after.some((r) => r.sender === MY_RECRUITER && r.subject === 'Re: Rate Confirmation'), 'the recruiter\'s RTR is joined to Hari\'s row');
 });

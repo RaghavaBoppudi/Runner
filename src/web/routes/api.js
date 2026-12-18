@@ -14,7 +14,8 @@ import { setCcEmails } from '../../mail/cc.js';
 import { sendTestToSelf, verifyEmail } from '../../mail/send.js';
 import { setSendingPaused } from '../../mail/mailer.js';
 import { setToldManually, sweepNow } from '../../mail/told.js';
-import { setSubmissionField } from '../../mail/submissions.js';
+import { rescanSubmissions, setSubmissionField } from '../../mail/submissions.js';
+import { rescanRecruiters } from '../../mail/recruiter-audit.js';
 import { listResumeFiles, UPLOAD_MAX_BYTES } from '../../matching/resumes.js';
 import { markDice, openDiceJob, pollDice, resyncDiceMatches, revealDiceResume } from '../../sources/dice.js';
 import { addManualJob, previewManualJob } from '../../sources/manual.js';
@@ -142,6 +143,8 @@ apiRoutes.post('/api/vendor-status', handle((req) => { setVendorStatus(body(req)
 apiRoutes.post('/api/told-location', handle((req) => { setToldManually(req.body?.address, req.body?.place); }));
 apiRoutes.post('/api/told-sweep', handle(() => { sweepNow(); }));
 apiRoutes.post('/api/submissions/:id/notes', handle((req) => setSubmissionField(req.params.id, 'notes', req.body?.notes)));
+apiRoutes.post('/api/submissions/rescan', handle(() => rescanSubmissions()));
+apiRoutes.post('/api/recruiters/rescan', handle(() => rescanRecruiters()));
 apiRoutes.post('/api/submissions/:id/client', handle((req) => setSubmissionField(req.params.id, 'client', req.body?.client)));
 apiRoutes.post('/api/blacklist', handle((req) => addBlacklist(body(req))));
 apiRoutes.post('/api/blacklist/:id/delete', handle((req) => { removeBlacklist(req.params.id); }));

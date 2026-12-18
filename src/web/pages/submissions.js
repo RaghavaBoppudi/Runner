@@ -9,7 +9,7 @@ import { submissionRows, submissionsStatus } from '../../mail/submissions.js';
 import { fmtN, shortWhen } from '../format.js';
 import { EL, esc, onChange } from '../html.js';
 import { icon } from '../icons.js';
-import { dataSheet } from '../components/data-sheet.js';
+import { dataSheet, rescanButton } from '../components/data-sheet.js';
 
 function summary(rows, fromRecruiters) {
   const s = submissionsStatus();
@@ -17,7 +17,11 @@ function summary(rows, fromRecruiters) {
   const count = `${fmtN(rows.length)} RTR${rows.length === 1 ? '' : 's'}, ${fmtN(sent)} with your details or documents sent back`;
   if (config.mail.id !== 'gmail') return 'Submissions are read from Gmail, which isn\'t the mailbox Runner uses.';
   if (s.error) return `${count}. Reading your Gmail stopped: <span class="text-bad">${esc(s.error)}</span>`;
-  if (!s.caughtUpAt) return `${count} so far. Reading your Gmail for the rest: ${fmtN(s.read)} emails with “RTR” read.`;
+  if (s.running && s.caughtUpAt) return `${count}. Reading your Gmail now: reload in a minute to see what changed.`;
+  const left = rows.filter((r) => !r.checked_at).length;
+  const checking = left ? ` Checked ${fmtN(rows.length - left)} of ${fmtN(rows.length)} for what you sent back.` : '';
+  if (!s.caughtUpAt) return `${count} so far. Reading your Gmail for the rest, sent mail included.${checking}`;
+  if (left) return `${count}.${checking}`;
   const own = fromRecruiters.length ? ` ${fmtN(fromRecruiters.length)} from your own recruiters (your Cc list in Settings).` : '';
   return `${count}.${own} Last read ${esc(shortWhen(s.caughtUpAt))}.`;
 }
@@ -50,7 +54,7 @@ function row(r) {
   ${td(role, 'sub-col--role')}
   ${td(place && `<span${toldFrom ? ` title="${esc(toldFrom)}"` : ''}>${esc(place)}</span>`, 'sub-col--place')}
   ${td(dl, 'nowrap')}
-  ${td(esc(r.status || 'RTR sent'), 'sub-col--status')}
+  ${td(r.checked_at ? esc(r.status || 'RTR sent') : '<span class="data-sheet__none">Not checked yet</span>', 'sub-col--status')}
   ${td(r.link_message_id ? `<a class="data-sheet__open" href="${esc(gmailLink(r.link_message_id))}" target="_blank" rel="noopener noreferrer" title="Opens ${what} in Gmail">Open</a>` : '', 'nowrap')}
 </tr>`;
 }
@@ -65,7 +69,7 @@ export function submissionsPage() {
     ? `<label class="search-pill">${icon('search')}<span class="visually-hidden">Filter submissions</span><input type="search" placeholder="Filter" data-filter="#submission-list tbody > tr" autocomplete="off"></label>`
     : '';
   return `<header class="page-head">
-  <div class="toolbar"><h1 class="page-title">Submissions</h1>${filter}${rows.length ? '<a class="btn btn--small" href="/export/submissions.csv" title="The same columns as this page, as a spreadsheet (CSV) you can paste into Google Sheets.">Export</a>' : ''}</div>
+  <div class="toolbar"><h1 class="page-title">Submissions</h1>${filter}${rescanButton('/api/submissions/rescan', 'Reads new RTRs now, and looks again at every RTR already found for your replies, documents and the role.')}${rows.length ? '<a class="btn btn--small" href="/export/submissions.csv" title="The same columns as this page, as a spreadsheet (CSV) you can paste into Google Sheets.">Export</a>' : ''}</div>
   <p class="page-head__summary">${summary(rows, fromRecruiters)}</p>
 </header>
 ${rows.length ? dataSheet({ id: 'submission-list', head: HEAD.map((h) => (TIPS[h] ? [h, TIPS[h]] : h)), body: rows.map(row).join('') }) : '<p class="muted">No RTRs yet. They appear as Runner reads your Gmail.</p>'}`;
@@ -75,7 +79,7 @@ ${rows.length ? dataSheet({ id: 'submission-list', head: HEAD.map((h) => (TIPS[h
 export function submissionsCsv() {
   const rows = submissionRows().rows.map((r) => ({
     Date: sheetDate(r.last_at), Name: r.sender_name ?? '', Email: r.sender, 'Phone Number': r.phone ?? '', 'IP/Client': r.ip_client ?? '',
-    Role: r.role_shown, Location: locationLine(r), 'License used': licence(r), Status: r.status || 'RTR sent', Thread: gmailLink(r.link_message_id),
+    Role: r.role_shown, Location: locationLine(r), 'License used': licence(r), Status: r.checked_at ? r.status || 'RTR sent' : 'Not checked yet', Thread: gmailLink(r.link_message_id),
   }));
   return { columns: HEAD, rows };
 }
