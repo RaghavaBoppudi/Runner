@@ -11,8 +11,9 @@ copyFileSync(new URL('./fixtures/resume.pdf', import.meta.url), join(process.env
 
 const { db, now } = await load('core/db.js');
 const { config } = await load('core/config.js');
-const { uploadResume, setResume, rematch } = await load('drafts/actions.js');
-const { safeUploadName, UPLOAD_PREFIX } = await load('matching/resumes.js');
+const { setResume, uploadResume } = await load('drafts/resume-choice.js');
+const { rematch } = await load('drafts/rematch.js');
+const { safeUploadName, UPLOAD_PREFIX } = await load('matching/uploads.js');
 
 let hasUnpdf = true;
 try { await import('unpdf'); } catch { hasUnpdf = false; }

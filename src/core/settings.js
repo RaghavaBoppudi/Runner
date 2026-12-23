@@ -1,13 +1,13 @@
 // Settings saved in the database: loading them at startup, saving a change from the dashboard, and moving an older
 // .env's settings over. .env used to hold about forty values; now it holds the email login.
-import { existsSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { parseEnv } from 'node:util';
-import { envValue, readEnv } from '../setup/env-file.js';
-import { ENV_PATH, applySettings, config } from './config.js';
-import { db, getState, logEvent, setState } from './db.js';
-import { SETTINGS, STATE_PREFIX, parseSetting, settingsFromEnv, settingsFromState } from './setting-defs.js';
+import { applySettings, config, ENV_PATH } from './config.js';
+import { db, getState, logEvent, setState, transaction } from './db.js';
+import { envValue, readEnv } from './env-file.js';
+import { parseSetting, SETTINGS, settingsFromEnv, settingsFromState, STATE_PREFIX } from './setting-defs.js';
 
 const stateKey = (key) => STATE_PREFIX + key;
 const save = (key, value) => setState(stateKey(key), JSON.stringify(value));
@@ -15,8 +15,7 @@ const save = (key, value) => setState(stateKey(key), JSON.stringify(value));
 /** Startup: save any setting that is still only in an older .env, then apply everything saved. */
 export function loadSettings(env = process.env) {
   const found = settingsFromEnv(env);
-  db.exec('BEGIN');
-  try {
+  transaction(() => {
     for (const [key, value] of Object.entries(found)) if (getState(stateKey(key)) === null) save(key, value);
     // These four had a switch or a list in Settings already, with .env as the starting value. Its saved value wins.
     const start = (key, name, value) => { if (env[name] && getState(key) === null) setState(key, value(env[name])); };
@@ -24,8 +23,7 @@ export function loadSettings(env = process.env) {
     start('delivery_mode', 'DELIVERY_MODE', (v) => (/^drafts?$/i.test(v) ? 'drafts' : 'send'));
     start('cc_emails', 'CC_EMAILS', (v) => v.split(',').map((s) => s.trim()).filter(Boolean).join(','));
     if (env.MAX_LISTING_AGE_HOURS && Number(env.MAX_LISTING_AGE_HOURS) === 0) start('listing_window', 'MAX_LISTING_AGE_HOURS', () => '0');
-    db.exec('COMMIT');
-  } catch (e) { db.exec('ROLLBACK'); throw e; }
+  });
   applySettings(settingsFromState(db.prepare(`SELECT key, value FROM state WHERE key LIKE 'setting.%'`).all()));
 }
 

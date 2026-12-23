@@ -2,18 +2,18 @@
 // Behaviour: public/js/pages/settings.js.
 import { existsSync, statSync } from 'node:fs';
 import { config, emailConfigured, settingValue } from '../../core/config.js';
-import { DB_PATH, db, deliveryMode, getState } from '../../core/db.js';
+import { db, DB_PATH, deliveryMode, getState } from '../../core/db.js';
+import { recentSql, windowHours, windowOn } from '../../core/listing-window.js';
 import { updateStatus } from '../../core/updates.js';
 import { lockLabel } from '../../drafts/rules.js';
+import { sweepStatus } from '../../gmail/told/scanner.js';
 import { getCcEmails } from '../../mail/cc.js';
 import { HISTORY_PATH } from '../../mail/history.js';
-import { sweepStatus } from '../../mail/told.js';
-import { listResumeFiles } from '../../matching/resumes.js';
+import { listResumeFiles } from '../../matching/resume-library.js';
 import { breakerState, pollActivity } from '../../sources/pipeline.js';
-import { recentSql, windowHours, windowOn } from '../../core/listing-window.js';
 import { footnote, group, row, subhead } from '../components/settings-list.js';
 import { minutesSince, shortWhen, ymd } from '../format.js';
-import { EL, action, esc, plural, swapLabel, toggle } from '../html.js';
+import { action, EL, esc, plural, swapLabel, toggle } from '../html.js';
 import { icon } from '../icons.js';
 import { count, counts } from '../queries.js';
 
@@ -96,7 +96,7 @@ function sending(q) {
       subhead('Limits for each recruiter'),
       field({ key: 'maxPerRecipientPerDay', label: 'Emails to one recruiter', type: 'number', unit: 'a day', detail: 'More than this waits for you in Needs attention.', attrs: ' min="1" max="50"' }),
       field({ key: 'maxPerRecipientPerWeek', label: 'Emails to one recruiter', type: 'number', unit: 'a week', detail: 'Starts over on Monday.', attrs: ' min="1" max="100"' }),
-      field({ key: 'duplicateWindowDays', label: 'Same job again', type: 'number', unit: 'days', detail: 'Hold an email when they already got one for the same job within this many days.', attrs: ' min="0" max="365"' }),
+      field({ key: 'duplicateWindowDays', label: 'Same job again', type: 'number', unit: 'days', detail: 'Warn you, and hold the email, when they already got one for the same job within this many days. 1 covers today and yesterday.', attrs: ' min="0" max="365"' }),
       subhead('Cc on every email'),
       `<div class="chip-field" id="cc-field">${cc.map((e) => `<span class="chip" data-cc="${esc(e)}">${esc(e)}<button type="button" class="chip__remove" data-cc-remove aria-label="Remove ${esc(e)}">${icon('close')}</button></span>`).join('')}`
         + `<input type="email" id="cc-add" placeholder="${cc.length ? 'Add another…' : 'name@example.com'}" aria-label="Add a Cc address" aria-describedby="cc-message" autocomplete="off"></div>`,
@@ -154,7 +154,7 @@ function recentListings() {
       + (backfilling ? '<span hidden data-reload-after="8000"></span>' : '') : '');
 }
 
-/** Where you told recruiters you live: read from your sent Gmail twice a day (src/mail/told.js). */
+/** Where you told recruiters you live: read from your sent Gmail twice a day (src/gmail/told/). */
 function locationsMentioned() {
   const t = sweepStatus();
   const when = t.last ? new Date(t.last.replace(' ', 'T')).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' }).replace(',', '') : '';

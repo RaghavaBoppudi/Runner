@@ -3,10 +3,10 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { config, ROOT } from '../core/config.js';
-import { escapeRegExp } from '../core/text.js';
 import { cleanJd } from '../matching/matcher.js';
-import { isGreeting, roleTitle } from './role.js';
-import { cityState, placeStrings, withoutPlace } from './place.js';
+import { escapeRegExp } from '../text/patterns.js';
+import { cityState, placeStrings, withoutPlace } from '../text/place.js';
+import { isGreeting, roleTitle } from '../text/role.js';
 
 // Your own wording lives in templates/email.txt (gitignored: it carries your name and details). Without one, the
 // generic templates/email.example.txt is used; copy it to email.txt to make it yours.

@@ -1,30 +1,11 @@
-// What a press on a filled control looks like, beyond the stylesheet's dip in scale (buttons.css, ripple.css):
-// · the glow on filled controls (primary buttons, the floating button) sits under the pointer: each move or press
-//   sets where it is centred;
-// · on those same controls only, a ripple spreads from where it was pressed, to its farthest corner, and fades once it
-//   is let go and has finished spreading. Reduce Motion: no ripple.
+// The press ripple on the filled controls (primary buttons, the floating button): a wave spreads from where the control
+// was pressed to its farthest corner, and fades once it is let go and has finished spreading. Its look is in ripple.css;
+// hover and the pressed colour are in the stylesheet alone. Reduce Motion: no ripple.
 import { reducedMotion } from '../core/dom.js';
 
 const FILLED = '.btn--primary, .fab';
 const SPREAD = { duration: 450, easing: 'cubic-bezier(0.2, 0, 0, 1)' };
 const FADE = { duration: 300, easing: 'ease-out' };
-
-// Pointer moves arrive faster than frames (120+ a second on some mice and trackpads). Measuring a control forces
-// layout, so the glow is aimed at most once per frame, from the latest position.
-let aimed = null;   // { control, x, y } waiting for the next frame
-let aimFrame = 0;
-function place({ control, x, y }) {
-  const box = control.getBoundingClientRect();
-  control.style.setProperty('--pointer-x', `${x - box.left}px`);
-  control.style.setProperty('--pointer-y', `${y - box.top}px`);
-}
-function aim(event, now = false) {
-  const control = event.target instanceof Element && event.target.closest(FILLED);
-  if (!control) return;
-  aimed = { control, x: event.clientX, y: event.clientY };
-  if (now) { cancelAnimationFrame(aimFrame); aimFrame = 0; place(aimed); aimed = null; return; }
-  aimFrame ||= requestAnimationFrame(() => { aimFrame = 0; if (aimed) place(aimed); aimed = null; });
-}
 
 function ripple(event) {
   if (reducedMotion.matches || event.button !== 0) return;
@@ -49,5 +30,4 @@ function ripple(event) {
   addEventListener('pointercancel', release);
 }
 
-document.addEventListener('pointermove', aim, { passive: true });
-document.addEventListener('pointerdown', (event) => { aim(event, true); ripple(event); }, { passive: true });
+document.addEventListener('pointerdown', ripple, { passive: true });

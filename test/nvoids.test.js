@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { load } from './helpers.js';
 
 const fixture = (name) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');
-const { parseListing, parseJobDetail } = await load('sources/nvoids.js');
+const { parseListing, parseJobDetail } = await load('sources/nvoids/parse.js');
 
 test('listing: reads jobs from the current layout and drops repeats', () => {
   const { jobs, kinds } = parseListing(fixture('listing-new.html'));
@@ -71,7 +71,7 @@ test('detail: a repost with a new id and time gives the same JD (so the duplicat
 });
 
 test('signature: an image caption after the sign-off is not the recruiter name', async () => {
-  const { signatureName } = await load('sources/nvoids.js');
+  const { signatureName } = await load('text/posting.js');
   assert.equal(signatureName('Role: AI Engineer\n\nRegards,\nCompany Logo\nMaya Rao\nTalent Acquisition'), 'Maya Rao');
   assert.equal(signatureName('Thanks & Regards\nCompany Logo'), '');
 });

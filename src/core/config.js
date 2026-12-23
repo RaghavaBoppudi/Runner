@@ -5,7 +5,7 @@
 import { existsSync, mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { mailServers } from '../mail/providers.js';
+import { mailServers } from './mail-providers.js';
 import { SETTINGS, settingsFromEnv } from './setting-defs.js';
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -47,6 +47,8 @@ export const config = {
   // pairs that were really one job scored 0.85–1.00; different jobs under one title scored 0.41 or less.
   sameJobContainment: 0.60,
   companyConflictDays: 30,
+  sameJobDays: 30,               // how far back "you already sent or applied to this job" looks across vendors, and how long a
+                                 // Dice job you applied to or skipped stays out of Apply on Dice when it's reposted
 
   baseUrl: 'https://nvoids.com',
   userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Runner/0.2 (single user, 1 req/min)',

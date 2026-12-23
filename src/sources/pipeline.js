@@ -3,13 +3,14 @@
 import { createHash } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { config } from '../core/config.js';
-import { fetchNewListings, fetchJobDetail, extractPhone } from './nvoids.js';
-import { classify, isAdvert, blacklistHit, titleReject } from '../matching/filters.js';
-import { windowCutoffMs, windowHours, isOld, staleReason } from '../core/listing-window.js';
-import { rankResumes } from '../matching/resumes.js';
+import { db, getJob, getState, logEvent, now, setJobStatus, setState } from '../core/db.js';
+import { isOld, staleReason, windowCutoffMs, windowHours } from '../core/listing-window.js';
+import { lockFor, lockLabel, openTwins, repostedAs, repostOf, sameJdAtVendor, touched } from '../drafts/rules.js';
 import { buildDraft } from '../mail/compose.js';
-import { lockFor, lockLabel, sameJdAtVendor, openTwins, touched, repostedAs, repostOf } from '../drafts/rules.js';
-import { db, now, logEvent, getState, setState, setJobStatus, getJob } from '../core/db.js';
+import { blacklistHit, classify, isAdvert, titleReject } from '../matching/filters.js';
+import { rankResumes } from '../matching/rank.js';
+import { extractPhone } from '../text/phone.js';
+import { fetchJobDetail, fetchNewListings } from './nvoids/site.js';
 
 const DETAIL_DELAY_MS = 300;   // short pause between one worker's detail-page requests
 const DETAIL_CONCURRENCY = 6;  // detail pages fetched at once

@@ -1,5 +1,5 @@
-// Reading the user's Gmail over IMAP, read-only. Shared by the location reader (told.js) and the recruiter audit
-// (recruiter-audit.js), so both use one connection and never write to the mailbox.
+// Reading the user's Gmail over IMAP, read-only. Shared by the location reader (told/), the recruiter audit
+// (recruiter-audit.js) and Submissions (submissions/), so all use one connection and never write to the mailbox.
 import { ImapFlow } from 'imapflow';
 import { config } from '../core/config.js';
 
@@ -42,6 +42,13 @@ export async function withAllMail(fn) {
 /** Gmail's search syntax for "after this local time", a day early because after: is by day on some servers. */
 export const gmailAfter = (localTime) => `after:${Math.floor(Date.parse(localTime.replace(' ', 'T')) / 1000) - 86_400}`;
 
+/** The UIDs past `after` that match a Gmail search, oldest first. */
+export async function newUids(client, gmraw, after) {
+  // "N:*" always matches the newest message, even when it is older than N, so filter to what is really new.
+  const uids = await client.search({ uid: `${after + 1}:*`, gmraw }, { uid: true });
+  return (uids || []).filter((uid) => uid > after).sort((a, b) => a - b);
+}
+
 export const htmlToText = (h) => String(h).replace(/<\/t[dh]>\s*<t[dh][^>]*>/gi, ': ').replace(/<(?:br|\/p|\/div|\/li|\/tr)[^>]*>/gi, '\n').replace(/<blockquote[\s\S]*?<\/blockquote>/gi, '\n> quoted\n')
   .replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&#39;|&rsquo;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
 
@@ -65,8 +72,20 @@ export async function textOf(client, msg) {
 async function partText(client, msg, type) {
   const part = textPart(msg.bodyStructure, type);
   if (!part) return '';
-  const { content } = await client.download(msg.uid, part, { uid: true });
+  return (await downloadPart(client, msg.uid, part)).toString('utf8');
+}
+
+/** One part of an email (its text, an attachment) as bytes. */
+export async function downloadPart(client, uid, part) {
+  const { content } = await client.download(uid, part, { uid: true });
   const chunks = [];
   for await (const c of content) chunks.push(c);
-  return Buffer.concat(chunks).toString('utf8');
+  return Buffer.concat(chunks);
+}
+
+// Opens that exact email in Gmail (in the account Runner sends from).
+export function gmailLink(messageId) {
+  if (!messageId) return '';
+  const id = String(messageId).replace(/^<|>$/g, '');
+  return `https://mail.google.com/mail/?authuser=${encodeURIComponent(config.mailUser ?? '')}#search/${encodeURIComponent(`rfc822msgid:${id}`)}`;
 }

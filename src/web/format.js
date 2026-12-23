@@ -15,6 +15,7 @@ export const mondayYmd = () => ymd(startOfWeek());
 // date formatting the costliest part of drawing long lists (2,000 Sent rows, the heatmap's days).
 const SHORT = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 const DAY = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+const MONTH_DAY = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' });
 const NUMBER = new Intl.NumberFormat('en-US');
 
 /** "Dec 3, 1:32 PM", or '' for a missing or unreadable time. */
@@ -22,6 +23,9 @@ export function shortWhen(ts) {
   const d = parseLocal(ts);
   return Number.isNaN(d.getTime()) ? '' : SHORT.format(d);
 }
+
+/** "Dec 3" for a local timestamp or a Date. */
+export const monthDay = (when) => MONTH_DAY.format(when instanceof Date ? when : parseLocal(when));
 
 /** "Dec 3, 2026" for a YYYY-MM-DD day. */
 export const dayLabel = (iso) => DAY.format(new Date(`${iso}T00:00:00`));

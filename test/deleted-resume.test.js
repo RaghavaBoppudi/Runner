@@ -8,7 +8,7 @@ resumeFolder('ml.docx', 'gone.docx');
 
 const { db, now } = await load('core/db.js');
 const { approve } = await load('drafts/actions.js');
-const { liveRanking } = await load('matching/resumes.js');
+const { liveRanking } = await load('matching/resume-library.js');
 const { draftView } = await load('web/components/draft.js');
 
 // A draft matched while gone.docx was in the folder: its saved ranking lists it, and it is the chosen resume.

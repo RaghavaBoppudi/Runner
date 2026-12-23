@@ -1,9 +1,9 @@
 /* Home: a tile per section. */
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr)); gap: var(--gap-section); margin: 0; padding: 0; list-style: none; }
-.tile { display: flex; flex-direction: column; gap: var(--space-4); height: 100%; padding: var(--pad-surface); color: var(--color-text); transition: background-color var(--duration-fast), scale var(--duration-medium) var(--ease-emphasized); }
+.tile { display: flex; flex-direction: column; gap: var(--space-4); height: 100%; padding: var(--pad-surface); color: var(--color-text); transition: background-color var(--duration-fast); }
 .tile:hover { text-decoration: none; }
 @media (hover: hover) { .tile:hover { background-color: var(--color-surface-hover); } }
-.tile:active { scale: 0.98; background-color: var(--color-surface-hover); transition-duration: var(--duration-press); }   /* a big surface dips less than a button */
+.tile:active { background-color: color-mix(in srgb, var(--color-surface) 92%, var(--color-text)); transition-duration: var(--duration-press); }
 .tile__icon { display: grid; place-items: center; width: 2.125rem; height: 2.125rem; border-radius: var(--radius-md); background: var(--color-fill); color: var(--color-text-secondary); }
 .tile__label { font-size: var(--text-lg); font-weight: 600; }
 .tile__metric { color: var(--color-text-secondary); font-size: 2rem; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -0.03em; line-height: 1.1; }

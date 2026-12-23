@@ -21,7 +21,7 @@ const TEMPLATE = `
       <label for="paste-role">Role</label><input class="input" id="paste-role" type="text">
       <label for="paste-location">Location</label><input class="input" id="paste-location" type="text" placeholder="None">
     </div>
-    <div class="notice notice--bad" id="paste-duplicate" role="alert" hidden>
+    <div class="notice notice--warn" id="paste-duplicate" role="alert" hidden>
       <p class="notice__title"></p><p class="notice__note"></p><div class="notice__actions"></div>
     </div>
     <p class="muted">Rules that would skip an nvoids posting (W2-only, low match) show as warnings on the email instead, since you chose this job.</p>
@@ -99,7 +99,7 @@ async function preview() {
   showDuplicate(p.duplicate);
 }
 
-// A duplicate gets a loud warning and two ways forward, both ending in a draft you review: add it anyway, or replace
+// A duplicate gets a warning and two ways forward, both ending in a draft you review: add it anyway, or replace
 // the earlier email when that one hasn't gone out.
 function showDuplicate(duplicate) {
   const box = parts.duplicate;

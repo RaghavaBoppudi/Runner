@@ -7,7 +7,8 @@ It runs on your own Mac, with a dashboard in your browser. There is no Runner ac
 
 **Who it's for:** people applying to US contract roles corp-to-corp (C2C). Runner skips postings that are W2 only,
 limited to citizens or green card holders, or closed to H-1B, and ones that need a security clearance or an in-person
-interview. It also skips anything without AI/ML in the job title. To change this, edit the lists in
+interview. It also skips anything without AI/ML in the job title. Data scientist titles are skipped too, unless they also
+name an AI/ML engineering role. To change this, edit the lists in
 [`src/matching/filters.js`](src/matching/filters.js).
 
 ## Get started
@@ -55,7 +56,7 @@ Runner starts. Keep the Terminal window open while you use it. Press Ctrl-C to s
 |---|---|
 | **Drafts** | Review, edit, approve or skip emails. |
 | **Sent** | Every email as it went out, plus the ones you skipped and the ones that failed or expired. |
-| **Boards** | Dice jobs with no recruiter email, for you to apply to there, and ready-made searches on Dice, Insight Global, Indeed and Monster. |
+| **Boards** | Dice jobs with no recruiter email, for you to apply to there (a job posted again and again is one row), and ready-made searches on Dice, Insight Global, Indeed and Monster. |
 | **Recruiters** | Recruiters you've been in touch with: your emails to them, their phone number and where things stand. |
 | **Submissions** | Right-to-represent (RTR) requests from recruiters, and which documents you've sent them. Exports to CSV. |
 | **Settings** | Your details, sending, limits, job sources, resumes, blocked recruiters, updates and CSV exports. |

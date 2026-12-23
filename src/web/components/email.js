@@ -45,14 +45,14 @@ export function emailView(app, job) {
     app.approved_at && `approved ${esc(shortWhen(app.approved_at))}`,
   ]);
   const status = app.status === 'sent' && app.delivered_as === 'draft' ? 'In Drafts' : capitalize(app.status);
-  const tone = app.status === 'failed' ? ' tag--bad' : app.status === 'sent' ? '' : ' tag--accent';
+  const tone = app.status === 'failed' ? ' tag--bad' : '';
   const kicker = `<span class="tag${tone}">${esc(status)}</span>${manualTag(job)}${when ? `<span>${when}</span>` : ''}`;
   const from = config.senderName ? `${config.senderName} <${config.mailUser}>` : config.mailUser;
   const to = job.recruiter_name ? `${job.recruiter_name} <${app.to_email}>` : app.to_email;
 
   const att = attachmentOf(app);
-  const problem = att.state === 'changed' || att.state === 'missing';
-  const attached = `<span class="inline-actions"><span${problem ? ' class="text-bad"' : ''}>${esc(att.path ? basename(att.path) : '—')} <span class="muted">· ${ATTACHMENT_NOTE[att.state]}</span></span>`
+  const problem = { changed: 'text-warn', missing: 'text-bad' }[att.state];
+  const attached = `<span class="inline-actions"><span${problem ? ` class="${problem}"` : ''}>${esc(att.path ? basename(att.path) : '—')} <span class="muted">· ${ATTACHMENT_NOTE[att.state]}</span></span>`
     + `${att.state === 'missing' ? '' : `<a class="btn btn--small" href="/app/${app.id}/attachment">Open</a><a class="btn btn--small" href="/app/${app.id}/attachment/file" download>Download</a>`}</span>`;
 
   return `<div class="email">

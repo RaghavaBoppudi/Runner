@@ -1,19 +1,20 @@
 // Runner itself: dashboard + watchers (nvoids every minute, Dice every 20, with jitter) + paced mailer.
 // Started by src/index.js once setup is done.
 import { config, emailConfigured } from './core/config.js';
-import { db, logEvent, now, isDryRun } from './core/db.js';
+import { db, isDryRun, logEvent, now } from './core/db.js';
 import { loadSettings, tidyEnvFile } from './core/settings.js';
-import { pollOnce } from './sources/pipeline.js';
-import { listResumeFiles } from './matching/resumes.js';
-import { startServer } from './web/server.js';
-import { startMailer } from './mail/mailer.js';
-import { startRecruiterAudit } from './mail/recruiter-audit.js';
-import { startToldScanner } from './mail/told.js';
-import { startSubmissions } from './mail/submissions.js';
 import { startUpdateChecks } from './core/updates.js';
-import { startDiceWatcher } from './sources/dice.js';
-import { refreshDrafts, clearStaleRematch, purgeOffTargetDrafts } from './drafts/actions.js';
+import { clearStaleRematch } from './drafts/rematch.js';
 import { collapseOpenReposts } from './drafts/rules.js';
+import { purgeOffTargetDrafts, refreshDrafts } from './drafts/upkeep.js';
+import { startRecruiterAudit } from './gmail/recruiter-audit.js';
+import { startSubmissions } from './gmail/submissions/scanner.js';
+import { startToldScanner } from './gmail/told/scanner.js';
+import { startMailer } from './mail/mailer.js';
+import { listResumeFiles } from './matching/resume-library.js';
+import { startDiceWatcher } from './sources/dice/watcher.js';
+import { pollOnce } from './sources/pipeline.js';
+import { startServer } from './web/server.js';
 
 const once = process.argv.includes('--once');
 

@@ -1,9 +1,9 @@
 // Read-only queries shared by several dashboard pages. Page-specific queries live with their page.
 import { db } from '../core/db.js';
 import { queueStatus } from '../mail/mailer.js';
-import '../mail/phones.js';   // makes recruiter_phones_typed, read below
-import '../mail/recruiter-audit.js';   // makes recruiter_contacts, read below
-import { toldPlaces } from '../mail/told.js';
+import '../recruiters/phones.js';   // makes recruiter_phones_typed, read below
+import '../gmail/recruiter-audit.js';   // makes recruiter_contacts, read below
+import { toldPlaces } from '../gmail/told/store.js';
 import { recentSql } from '../core/listing-window.js';
 
 /** One number from a `SELECT COUNT(*) n …` query. */

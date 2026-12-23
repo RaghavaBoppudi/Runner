@@ -6,11 +6,11 @@
 import { config, emailConfigured } from '../core/config.js';
 import { getState } from '../core/db.js';
 import { updateStatus } from '../core/updates.js';
-import { rematchStatus } from '../drafts/actions.js';
-import { DICE_PROBLEM } from '../sources/dice.js';
+import { rematchStatus } from '../drafts/rematch.js';
+import { DICE_PROBLEM } from '../sources/dice/watcher.js';
 import { activityHeatmap } from './components/activity-heatmap.js';
 import { documentHead } from './document.js';
-import { EL, action, esc, plural } from './html.js';
+import { action, EL, esc, plural } from './html.js';
 import { icon } from './icons.js';
 import { counts } from './queries.js';
 

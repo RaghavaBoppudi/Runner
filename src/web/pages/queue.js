@@ -3,13 +3,14 @@
 // order. ‹ › step through it without opening it. Behaviour: public/js/pages/queue.js.
 import { config } from '../../core/config.js';
 import { db, getApp, getJob, rankingOf } from '../../core/db.js';
+import { recentSql } from '../../core/listing-window.js';
 import { isOpen, repostedAs } from '../../drafts/rules.js';
 import { isPriority, queuedInOrder } from '../../mail/mailer.js';
-import { recentSql } from '../../core/listing-window.js';
-import { isUploadId, libraryNames, liveRanking } from '../../matching/resumes.js';
+import { libraryNames, liveRanking } from '../../matching/resume-library.js';
+import { isUploadId } from '../../matching/uploads.js';
 import { draftView, queuedView } from '../components/draft.js';
 import { age, cleanTitle, listedAt } from '../format.js';
-import { EL, action, esc, swapLabel } from '../html.js';
+import { action, EL, esc, swapLabel } from '../html.js';
 import { icon } from '../icons.js';
 
 const LIST_LIMIT = 250;   // drafts rendered per group; the rest are counted and found by filtering

@@ -1,11 +1,11 @@
 // What Save on the Settings page does: check every change first, then save them all, or none if one needs fixing.
-import { db, logEvent, setDeliveryMode, setDryRun, setState } from '../core/db.js';
+import { logEvent, setDeliveryMode, setDryRun, setState, transaction } from '../core/db.js';
 import { setWindowOn } from '../core/listing-window.js';
 import { checkSetting, storeSettings } from '../core/settings.js';
-import { refreshDrafts } from '../drafts/actions.js';
+import { refreshDrafts } from '../drafts/upkeep.js';
 import { checkCcEmails, setCcEmails } from '../mail/cc.js';
 import { setSendingPaused } from '../mail/mailer.js';
-import { listResumeFiles } from '../matching/resumes.js';
+import { listResumeFiles } from '../matching/resume-library.js';
 import { plural } from './html.js';
 
 export function setWatcherPaused(on) {
@@ -41,12 +41,10 @@ export function saveSettingsForm(changes) {
   }
   if (Object.keys(errors).length) return { errors };
 
-  db.exec('BEGIN');
-  try {
+  transaction(() => {
     for (const step of steps) step();
     storeSettings(settings);
-    db.exec('COMMIT');
-  } catch (e) { db.exec('ROLLBACK'); throw e; }
+  });
 
   // Details that sign an email also go into the drafts waiting now (not ones you edited), so what you approve next is current.
   if (Object.keys(settings).some((key) => key.startsWith('sender'))) refreshDrafts({ keepEdited: true });

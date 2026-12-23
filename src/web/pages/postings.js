@@ -1,10 +1,10 @@
 // Postings: every posting Runner has read, with what it decided, filterable by day, outcome and text.
 import { db } from '../../core/db.js';
-import { libraryNames, liveRanking } from '../../matching/resumes.js';
+import { libraryNames, liveRanking } from '../../matching/resume-library.js';
 import { postingLink } from '../components/job.js';
 import { pageAnchor, pageSize, rowsCard, showOlder, titleBar } from '../components/lists.js';
 import { postedWhen } from '../format.js';
-import { EL, action, esc, joinParts, swapLabel } from '../html.js';
+import { action, EL, esc, joinParts, swapLabel } from '../html.js';
 import { likeTerm, searchTerms } from '../queries.js';
 
 const STEP = 200;

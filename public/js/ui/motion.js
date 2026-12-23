@@ -65,10 +65,10 @@ export function collapse(element, done) {
   }, { ...timing(), fill: 'forwards' }).onfinish = done;
 }
 
-/** New content in place of old: it settles in from just below. */
+/** New content in place of old: a quick fade, so you notice it changed. */
 export function enter(element) {
   if (reducedMotion.matches) return;
-  element.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], timing());
+  element.animate({ opacity: [0, 1] }, { duration: 150, easing: 'ease-out' });
 }
 
 // ── Folding cards (details.fold) ────────────────────────────────────────────

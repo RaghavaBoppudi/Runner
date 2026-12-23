@@ -6,9 +6,11 @@
 // (×1.5), or repeated; skills everyone lists (Python, SQL, "AI", "machine learning"…) weigh half; a skill
 // only in a "Preferred / Nice to have" section weighs a quarter. A resume with a closely related tool
 // gets partial credit (PyTorch toward TensorFlow), and "AWS or Azure" in a JD is satisfied by either one.
+// Terms outside the vocabulary count only when phrases.js reads them as a skill; filler and industry background don't.
 // It is explainable: every point comes from a named, matched skill.
-import { SIGN_OFF, escapeRegExp } from '../core/text.js';
-import { VOCAB, GENERIC, RELATED_PAIRS } from './vocab.js';
+import { escapeRegExp, SIGN_OFF } from '../text/patterns.js';
+import { isName, isProse, readPhrase } from './phrases.js';
+import { GENERIC, RELATED_PAIRS, VOCAB } from './vocab.js';
 
 const TITLE_BOOST = 2.5;
 const REQUIRED_BOOST = 1.5;
@@ -103,11 +105,8 @@ export function jdWeights(title, jdText) {
 const SKILL_HEADER = /^(?:(required|mandatory|must[- ]have|preferred|nice[- ]to[- ]have)\s+)?(?:(technical|technology|tech|programming)\s+)?(skills?|technologies|stack|tooling|tools|frameworks?|platforms?|programming languages?|requirements?|environment)(?:\s*[:\-–]\s*(.*))?$/i;
 const REQUIRED_LIST_HEADER = /^(required|mandatory|must[- ]have|preferred|nice[- ]to[- ]have)\s*[:\-–]\s*(.+)$/i;
 const SKILL_INTRO = /^(?:(?:strong|solid|hands-on|practical)\s+)*(?:experience|proficiency|knowledge|expertise|familiarity)\s+(?:with|in|of)\s+/i;
-const SKILL_STOP = new Set([
-  'ability', 'bachelor degree', "bachelor's degree", 'communication', 'collaboration', 'documentation',
-  'experience', 'leadership', 'problem solving', 'teamwork', 'years',
-]);
-const NON_SKILL = /\b(?:\d+\+?\s+(?:years?|months?)\s+(?:of\s+)?experience|communication\s+skills?|authorized\s+to\s+work|work\s+authorization|citizenship|visa\s+sponsorship|security\s+clearance)\b/i;
+const NON_SKILL = /\b(?:communication\s+skills?|authorized\s+to\s+work|work\s+authorization|citizenship|visa\s+sponsorship|security\s+clearance)\b/i;
+const SOFT_SKILL = /^(?:communication|collaboration|documentation|leadership|problem[- ]solving|teamwork)$/i;
 
 function literalTermPattern(term, flags = 'g') {
   const phrase = normalize(term).trim().split(/\s+/).map(escapeRegExp).join('[\\s-]+');
@@ -118,11 +117,13 @@ export function countLiteralTerm(text, term) {
   return (normalize(text).match(literalTermPattern(term)) ?? []).length;
 }
 
-// Capture unlisted terms from explicit skill lists and "experience with X" clauses.
-export function extraSkillWeights(jdText) {
-  const out = new Map();
+// What the posting asks for that isn't in the vocabulary, from its skill lists and "experience with X" clauses:
+//   skills       key → { label, weight }, scored like any other skill
+//   industries   business background ("life insurance", "reserving"): shown on the draft, never scored
+export function unlistedTerms(jdText) {
+  const skills = new Map(), industries = new Map();
   let required = false, preferred = false, inSkills = false;
-  const addList = (raw) => {
+  const addList = (raw, { namesOnly = false } = {}) => {
     const pieces = raw.replace(SKILL_INTRO, '')
       .split(/\s*(?:[,;|]|\s+\/\s+)\s*|\s+(?:and|or)\s+/i);
     for (let piece of pieces) {
@@ -130,14 +131,15 @@ export function extraSkillWeights(jdText) {
         .replace(/\s*\([^)]*\)\s*$/, '')
         .replace(/^[\s,;:•\-–—]+|[\s,;:•\-–—.]+$/g, '')
         .trim();
-      const words = piece.split(/\s+/).filter(Boolean);
-      if (!piece || words.length > 6 || NON_SKILL.test(piece) || SKILL_STOP.has(piece.toLowerCase()) || countTerms(piece).size) continue;
-      const normalized = normalize(piece).replace(/[^\w+#.]+/g, ' ').trim().replace(/\s+/g, ' ');
-      if (!normalized) continue;
+      if (!piece || NON_SKILL.test(piece) || countTerms(piece).size) continue;   // the vocabulary already has it
+      const found = readPhrase(piece);
+      if (!found || SOFT_SKILL.test(found.label) || countTerms(found.label).size || (namesOnly && !isName(found.label))) continue;
+      const normalized = normalize(found.label).replace(/[^\w+#.]+/g, ' ').trim().replace(/\s+/g, ' ');
+      if (found.kind === 'industry') { if (!industries.has(normalized)) industries.set(normalized, found.label); continue; }
       const key = `unknown:${normalized}`;
       const weight = preferred ? PREFERRED_FACTOR : required ? REQUIRED_BOOST : 1;
-      const prior = out.get(key);
-      out.set(key, { label: prior?.label ?? piece, weight: Math.max(prior?.weight ?? 0, weight) });
+      const prior = skills.get(key);
+      skills.set(key, { label: prior?.label ?? found.label, weight: Math.max(prior?.weight ?? 0, weight) });
     }
   };
 
@@ -170,14 +172,14 @@ export function extraSkillWeights(jdText) {
 
     if (inSkills) {
       if (/^\s*(?:[-*•]|\d+[.)])/.test(line) || /[,;|]/.test(text) || (text.length <= 80 && !/[.!?]/.test(text))) {
-        addList(text);
+        addList(text, { namesOnly: isProse(text) });
       } else {
         inSkills = false;
       }
     }
   }
 
-  return out;
+  return { skills, industries: [...industries.values()] };
 }
 
 // "AWS or Azure", "Databricks/Snowflake": either one satisfies the requirement.

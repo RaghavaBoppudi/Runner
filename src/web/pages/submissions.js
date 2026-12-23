@@ -1,15 +1,16 @@
 // Submissions: every RTR you were sent, in your columns: Date (the RTR), Name, Email, Phone Number, IP/Client (yours to
 // fill in), Role, Location ("where the job is - where you told them you live"), License used, Status, and a link to the
-// thread so you can check which licence you sent. Read from Gmail by mail/submissions.js; IP/Client and the phone
+// thread so you can check which licence you sent. Read from Gmail by src/gmail/submissions/; IP/Client and the phone
 // number are saved by public/js/pages/submissions.js; a click anywhere else on a row opens that recruiter's page; /export/submissions.csv is the same sheet.
 import { config } from '../../core/config.js';
-import { gmailLink } from '../../mail/told.js';
-import { NAME_OF } from '../../mail/license.js';
-import { submissionRows, submissionsStatus } from '../../mail/submissions.js';
+import { gmailLink } from '../../gmail/client.js';
+import { NAME_OF } from '../../gmail/submissions/license.js';
+import { submissionRows } from '../../gmail/submissions/rows.js';
+import { submissionsStatus } from '../../gmail/submissions/scanner.js';
+import { dataSheet, rescanButton } from '../components/data-sheet.js';
 import { fmtN, shortWhen } from '../format.js';
 import { EL, esc, onChange } from '../html.js';
 import { icon } from '../icons.js';
-import { dataSheet, rescanButton } from '../components/data-sheet.js';
 import { recruiterHref } from './recruiters.js';
 
 function summary(rows, fromRecruiters) {

@@ -5,9 +5,12 @@ import { load } from './helpers.js';
 
 const { db } = await load('core/db.js');
 const { xlsxTables } = await load('core/xlsx.js');
-const { licenseState } = await load('mail/license.js');
-const mod = await load('mail/submissions.js');
-const { isRtr, rtrRole, readAttachment, submissionsPass, submissionRows, i94Ask, statusLine, carriesDocs, useOcr, quotedOrigin } = await load('mail/submissions.js');
+const { licenseState } = await load('gmail/submissions/license.js');
+const { isRtr, quotedOrigin, roleLocationIn, rtrRole, shortRole } = await load('gmail/submissions/rtr.js');
+const { carriesDocs, i94Ask, kindByName, statusLine } = await load('gmail/submissions/documents.js');
+const { readAttachment, useOcr } = await load('gmail/submissions/attachments.js');
+const { submissionsPass } = await load('gmail/submissions/scanner.js');
+const { submissionRows } = await load('gmail/submissions/rows.js');
 
 const ME = 'me@example.com', MY_RECRUITER = 'priya@my-employer.example';
 const mine = new Set([ME]);
@@ -85,10 +88,9 @@ test('submissions: who a passed-on RTR really came from', () => {
 });
 
 test('submissions: the Status line, and what a file is by its name', () => {
-  const { statusLine: line } = mod;
+  const line = statusLine;
   assert.equal(line('', ['diploma', 'i94', 'dl']), 'RTR sent - DL, i94 and diploma copy sent');
   assert.equal(line('', [], { pp: true }), 'RTR sent - PP number requested');
-  const { kindByName } = mod;
   assert.deepEqual(['DL_front.jpg', 'Driving License.pdf', 'H1B Visa.pdf', 'I-797.pdf', 'I94.pdf', 'Passport.jpg', 'MS Diploma.pdf', 'Skill Matrix.xlsx', 'Jane_Resume.docx', 'Document.pdf']
     .map(kindByName), ['dl', 'dl', 'visa', 'visa', 'i94', 'passport', 'diploma', 'matrix', 'resume', '']);
 });
@@ -103,15 +105,15 @@ test('submissions: what counts as an RTR, and the role it names', () => {
   // The RTR form's own sentence names the role.
   assert.equal(rtrRole('RTR', 'I authorize Adam InfoTech to represent me exclusively for the position of Python AI Developer, Location NYC NY'), 'Python AI Developer');
   assert.equal(rtrRole('Details Required', 'Job Title: Senior AI Engineer\nLocation: Tampa, FL and Colorado'), 'Senior AI Engineer');
-  assert.equal(mod.roleLocationIn('Job Title: Senior AI Engineer\nLocation: Tampa, FL and Colorado\nClient: Bilvanties'), 'Tampa, FL and Colorado');
-  assert.equal(mod.roleLocationIn('> Location : Remote'), 'Remote');
-  assert.equal(mod.roleLocationIn('Please send your RTR'), '');
-  assert.equal(mod.shortRole('AI/ML Developer Location: Philadelphia PA'), 'AI/ML Developer');
+  assert.equal(roleLocationIn('Job Title: Senior AI Engineer\nLocation: Tampa, FL and Colorado\nClient: Tailspin'), 'Tampa, FL and Colorado');
+  assert.equal(roleLocationIn('> Location : Remote'), 'Remote');
+  assert.equal(roleLocationIn('Please send your RTR'), '');
+  assert.equal(shortRole('AI/ML Developer Location: Philadelphia PA'), 'AI/ML Developer');
   assert.equal(rtrRole('Re: Rate Confirmation (RTR ) - Coforge / American Airlines -:Priyanka- Final Round In Person Interview Senior AI Engineer @ Dallas, TX', '', 'Raghava Boppudi'), 'Senior AI Engineer');
 });
 
 test('submissions: ID numbers are taken out before anything is sent to Claude', async () => {
-  const { redact, aiPrompt } = await load('mail/submissions-ai.js');
+  const { redact, aiPrompt } = await load('gmail/submissions/ai.js');
   const text = redact('Full Name: Jane Doe\nDOB: 01/02/1990\nSSN: 123-45-6789\nPassport No: Z1234567\nDL #: 12345678\nI-94 Record Number: 98765432101\nPhone: 469-555-0142\nCurrent Location: Plano, TX');
   assert.doesNotMatch(text, /1990|6789|Z1234567|12345678|98765432101/);
   assert.match(text, /469-555-0142/);                    // a phone, written as one, stays
@@ -237,19 +239,19 @@ test('submissions: reads RTRs, leaves out your own recruiters, finds your docume
 });
 
 test('submissions: an RTR titled just "RTR" takes its role and the job\'s location from the email it answered', async () => {
-  const { useAiCaller } = await load('mail/submissions-ai.js');
+  const { useAiCaller } = await load('gmail/submissions/ai.js');
   const { submissionsCsv } = await load('web/pages/submissions.js');
-  const { setSubmissionClient } = mod;
-  const abdul = person('fardeen@yochana.example', 'Abdul Fardeen');
+  const { setSubmissionClient } = await load('gmail/submissions/store.js');
+  const omar = person('omar@fabrikam.example', 'Omar Reyes');
   const mail = [
-    message({ uid: 20, from: abdul, subject: 'Senior AI Engineer', date: '2026-12-01T10:00:00Z', thread: 'ta',
-      text: 'Job Title: Senior AI Engineer\nLocation: Tampa, FL and Colorado\nClient: Bilvanties Technologies' }),
-    message({ uid: 21, from: person(ME), to: [abdul], subject: 'Re: Senior AI Engineer', date: '2026-12-01T12:00:00Z', thread: 'ta',
-      text: 'Hi Abdul,\n\nI am based out of Florida but am willing to relocate to Colorado.\n\nOn Mon, Dec 1, 2026 at 10:00 AM Abdul Fardeen <fardeen@yochana.example> wrote:\n> Job Title: Senior AI Engineer\n> Location: Tampa, FL and Colorado' }),
+    message({ uid: 20, from: omar, subject: 'Senior AI Engineer', date: '2026-12-01T10:00:00Z', thread: 'ta',
+      text: 'Job Title: Senior AI Engineer\nLocation: Tampa, FL and Colorado\nClient: Tailspin Technologies' }),
+    message({ uid: 21, from: person(ME), to: [omar], subject: 'Re: Senior AI Engineer', date: '2026-12-01T12:00:00Z', thread: 'ta',
+      text: 'Hi Omar,\n\nI am based out of Florida but am willing to relocate to Colorado.\n\nOn Mon, Dec 1, 2026 at 10:00 AM Omar Reyes <omar@fabrikam.example> wrote:\n> Job Title: Senior AI Engineer\n> Location: Tampa, FL and Colorado' }),
     // Gmail puts the RTR in a new thread: its subject changed.
-    message({ uid: 22, from: abdul, subject: 'RTR', date: '2026-12-02T10:00:00Z', thread: 'tb', text: 'Please confirm the RTR below and send your DL and visa.\n\nThanks\nAbdul Fardeen',
+    message({ uid: 22, from: omar, subject: 'RTR', date: '2026-12-02T10:00:00Z', thread: 'tb', text: 'Please confirm the RTR below and send your DL and visa.\n\nThanks\nOmar Reyes',
       headers: 'In-Reply-To: <m21@example.com>\r\nReferences: <m20@example.com> <m21@example.com>\r\n' }),
-    message({ uid: 23, from: person(ME), to: [abdul], subject: 'Re: RTR', date: '2026-12-02T11:00:00Z', thread: 'tb', text: 'I confirm. Please find attached.',
+    message({ uid: 23, from: person(ME), to: [omar], subject: 'Re: RTR', date: '2026-12-02T11:00:00Z', thread: 'tb', text: 'I confirm. Please find attached.',
       files: [{ name: 'DL_front.jpg', bytes: Buffer.alloc(60_000, 1) }, { name: 'H1B Visa.pdf', bytes: Buffer.from('%PDF scan') }] }),
   ];
   useOcr(async (bytes, name) => (/\.jpg$/.test(name) ? LICENCE_OCR : ''));
@@ -259,7 +261,7 @@ test('submissions: an RTR titled just "RTR" takes its role and the job\'s locati
   try {
     await submissionsPass(fakeClient(mail), { mine, cc });
   } finally { delete process.env.ANTHROPIC_API_KEY; useAiCaller(null); }
-  const row = submissionRows(cc).rows.find((r) => r.sender === 'fardeen@yochana.example');
+  const row = submissionRows(cc).rows.find((r) => r.sender === 'omar@fabrikam.example');
   assert.equal(row.role, 'Role not named');                 // the RTR alone…
   assert.equal(row.role_shown, 'Senior AI Engineer');       // …and the email it answered
   assert.equal(row.role_location_shown, 'Tampa, FL and Colorado');
@@ -274,11 +276,11 @@ test('submissions: an RTR titled just "RTR" takes its role and the job\'s locati
   assert.equal(JSON.parse(row.ai).role, 'Senior AI Engineer');
 
   // IP/Client is yours: kept by thread, and in the export.
-  setSubmissionClient(row.id, 'Bilvanties / Genpact');
+  setSubmissionClient(row.id, 'Tailspin / Contoso');
   const csv = submissionsCsv();
   assert.deepEqual(csv.columns, ['Date', 'Name', 'Email', 'Phone Number', 'IP/Client', 'Role', 'Location', 'License used', 'Status', 'Thread']);
-  const out = csv.rows.find((r) => r.Email === 'fardeen@yochana.example');
-  assert.equal(out['IP/Client'], 'Bilvanties / Genpact');
+  const out = csv.rows.find((r) => r.Email === 'omar@fabrikam.example');
+  assert.equal(out['IP/Client'], 'Tailspin / Contoso');
   assert.match(out.Location, /^Tampa, FL and Colorado - .*Florida/);
   assert.equal(out.Date, '12/2/26');
 });
@@ -286,10 +288,10 @@ test('submissions: an RTR titled just "RTR" takes its role and the job\'s locati
 test('submissions: a vendor you sent documents or a passport number to gets a row even with no RTR', async () => {
   db.exec(`DELETE FROM state WHERE key LIKE 'submissions%'`);
   const mail = [
-    message({ uid: 1, from: person('shubham@payrate.example', 'Shubham Jadhav'), subject: 'Pay Rate - Senior Data Engineer', date: '2026-12-01T10:00:00Z', thread: 'p1',
+    message({ uid: 1, from: person('nina@payrate.example', 'Nina Cole'), subject: 'Pay Rate - Senior Data Engineer', date: '2026-12-01T10:00:00Z', thread: 'p1',
       text: 'Hi Jane, please share your passport number, DL and visa copy for the Senior Data Engineer role.' }),
-    message({ uid: 2, from: person(ME), to: [person('shubham@payrate.example')], subject: 'Re: Pay Rate - Senior Data Engineer', date: '2026-12-01T11:00:00Z', thread: 'p1',
-      text: 'Hi Shubham,\n\nPassport Number: P1234567\nDOB: 01/02/1990\n\nThanks,\nJane', files: [{ name: 'Offer Letter.pdf', bytes: Buffer.from('%PDF x') }] }),
+    message({ uid: 2, from: person(ME), to: [person('nina@payrate.example')], subject: 'Re: Pay Rate - Senior Data Engineer', date: '2026-12-01T11:00:00Z', thread: 'p1',
+      text: 'Hi Nina,\n\nPassport Number: P1234567\nDOB: 01/02/1990\n\nThanks,\nJane', files: [{ name: 'Offer Letter.pdf', bytes: Buffer.from('%PDF x') }] }),
     // Just a resume to someone: not a submission.
     message({ uid: 3, from: person(ME), to: [person('hr@elsewhere.example')], subject: 'Application', date: '2026-12-02T09:00:00Z', thread: 'p3',
       text: 'Resume attached.', files: [{ name: 'Jane_Doe_Resume.docx', bytes: Buffer.from('docx') }] }),
@@ -301,9 +303,9 @@ test('submissions: a vendor you sent documents or a passport number to gets a ro
   for (let i = 0; i < 4 && await submissionsPass(fakeClient(mail), { mine, cc }); i++);
   for (let i = 0; i < 4 && await submissionsPass(fakeClient(mail), { mine, cc }); i++);
   const rows = submissionRows(cc).rows;
-  const shubham = rows.find((r) => r.sender === 'shubham@payrate.example');
-  assert.ok(shubham, 'no row for a vendor you sent your passport number to');
-  assert.equal(shubham.status, 'No RTR - passport number, date of birth and "Offer Letter.pdf" sent');
+  const nina = rows.find((r) => r.sender === 'nina@payrate.example');
+  assert.ok(nina, 'no row for a vendor you sent your passport number to');
+  assert.equal(nina.status, 'No RTR - passport number, date of birth and "Offer Letter.pdf" sent');
   assert.ok(!rows.some((r) => r.sender === 'hr@elsewhere.example'));
   assert.ok(!rows.some((r) => r.sender === 'bo@acme-staffing.example'));
 

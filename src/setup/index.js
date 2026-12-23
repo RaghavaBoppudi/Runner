@@ -8,17 +8,17 @@
 // Security: this page handles a password. It listens on 127.0.0.1 only, answers only to a localhost Host header,
 // and every POST needs the X-Runner header and a same-origin Origin, as the dashboard does (src/web/guard.js).
 // Nothing it receives is logged.
-import express from 'express';
-import nodemailer from 'nodemailer';
-import { existsSync, readFileSync, writeFileSync, readdirSync, statSync, chmodSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { chmodSync, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
-import { PROVIDERS, mailServers } from '../mail/providers.js';
-import { CSP } from '../web/document.js';
+import express from 'express';
+import nodemailer from 'nodemailer';
+import { readEnv, setEnvLines } from '../core/env-file.js';
+import { mailServers, PROVIDERS } from '../core/mail-providers.js';
 import { SETTINGS, settingsFromEnv, settingsFromState } from '../core/setting-defs.js';
-import { readEnv, setEnvLines } from './env-file.js';
+import { CSP } from '../web/document.js';
 import { setupPage } from './page.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');

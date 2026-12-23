@@ -1,14 +1,13 @@
 /* The press ripple: a light wave spreading from where a committing action was pressed (the primary buttons, such as
- * Approve, and the floating compose button), borrowed from Material and laid over the Apple base (the quick dip in
- * scale, the springy release, the glow under the pointer). Only there: navigation, chips, rows and folds answer a
- * press with the dip or a tint, never a wave. public/js/ui/press.js adds the wave on pointer down and fades it on
- * release. Reduce Motion: no wave at all. */
+ * Approve, and the floating compose button). It is the app's only decorative motion. Only there: navigation, chips,
+ * rows and folds answer a press with a tint, never a wave. public/js/ui/press.js adds the wave on pointer down and
+ * fades it on release. Reduce Motion: no wave at all. */
 
 :where(.btn--primary, .fab) { overflow: clip; }   /* both already isolate (buttons.css, layout.css) */
 
 .ripple {
   position: absolute;
-  z-index: -1;   /* over the fill and the glow, under the label */
+  z-index: -1;   /* over the fill, under the label */
   border-radius: 50%;
   background: #fff;
   opacity: 0.32;

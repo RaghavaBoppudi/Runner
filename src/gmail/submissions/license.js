@@ -1,7 +1,7 @@
 // Which state a driver's licence is from, read from its text (OCR of a scan: see core/ocr.js). The issuing state is
 // printed across the top ("TEXAS", "California", "Commonwealth of Virginia"), and the holder's address ends with
 // "CITY, ST 12345". Text that doesn't read like a licence (a visa, an I-797 that names a "Texas Service Center") gives null.
-import { US_STATES } from './place.js';
+import { US_STATES } from '../../text/place.js';
 
 const CODES = new Set(Object.values(US_STATES));
 export const NAME_OF = Object.fromEntries(Object.entries(US_STATES).map(([n, c]) => [c, n.replace(/\b\w/g, (l) => l.toUpperCase())]));

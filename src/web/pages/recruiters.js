@@ -3,18 +3,20 @@
 // Behaviour: public/js/pages/recruiter.js.
 import { config } from '../../core/config.js';
 import { db } from '../../core/db.js';
-import { VENDOR_STATUSES } from '../../drafts/actions.js';
-import { FREE_MAIL, lockFor, lockLabel, parseVendor } from '../../drafts/rules.js';
-import { cityState } from '../../mail/place.js';
-import { typedPhoneFor } from '../../mail/phones.js';
-import { auditStatus } from '../../mail/recruiter-audit.js';
-import { gmailLink, toldFor, toldHistory, toldPlaces } from '../../mail/told.js';
+import { lockFor, lockLabel } from '../../drafts/rules.js';
+import { gmailLink } from '../../gmail/client.js';
+import { auditStatus } from '../../gmail/recruiter-audit.js';
+import { toldFor, toldHistory, toldPlaces } from '../../gmail/told/store.js';
 import { blockedAddress } from '../../matching/filters.js';
-import { listResumeFiles } from '../../matching/resumes.js';
+import { listResumeFiles } from '../../matching/resume-library.js';
+import { FREE_MAIL, parseVendor } from '../../recruiters/address.js';
+import { typedPhoneFor } from '../../recruiters/phones.js';
+import { VENDOR_STATUSES } from '../../recruiters/status.js';
+import { cityState } from '../../text/place.js';
 import { dataSheet, rescanButton } from '../components/data-sheet.js';
 import { group, row } from '../components/settings-list.js';
 import { cleanTitle, fmtN, mondayYmd, shortWhen, telHref } from '../format.js';
-import { EL, action, esc, joinParts, plural } from '../html.js';
+import { action, EL, esc, joinParts, plural } from '../html.js';
 import { icon } from '../icons.js';
 import { notFound } from '../layout.js';
 import { recruiterDetail, recruiterDetails, recruiterRoster } from '../queries.js';

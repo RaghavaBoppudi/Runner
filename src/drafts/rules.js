@@ -1,6 +1,6 @@
 // Vendor rules — which resume a vendor may get, and whether an email may go out NOW.
 // Ported from the Python nvoids-resume-mailer. Checked twice:
-//   • when you look at a draft  → shown as notice boxes (draftNotices)
+//   • when you look at a draft  → shown as notices (notices.js)
 //   • right before each send    → enforced as HOLDS (resolveForSend), one email at a time, so a backlog
 //                                 is always judged against what has really gone out so far.
 //
@@ -13,23 +13,12 @@
 //                      ≥ 70% alike within 3 hours) → HOLD (you can "send anyway").
 //   3. WEEKLY CAP      your weekly limit (Settings) of sends to this address since Monday 00:00 → HOLD (next week).
 //   4. DAILY CAP       your daily limit (Settings) of sends to this address today → HOLD (tomorrow, or send anyway).
-import { domainToASCII } from 'node:url';
 import { config } from '../core/config.js';
 import { db, domainOf, fmtLocal, rankingOf, startOfWeek, today } from '../core/db.js';
-import { listResumeFiles } from '../matching/resumes.js';
 import { blacklistHit } from '../matching/filters.js';
-import { cityState } from '../mail/place.js';
-
-// ── Vendor identity ──────────────────────────────────────────────────────────
-
-export function parseVendor(raw) {
-  const m = /([^\s<>"'():;,]+)@([^\s<>"'():;,]+)/.exec(String(raw ?? '').replace(/^mailto:/i, ''));
-  if (!m) return null;
-  const local = m[1].toLowerCase();
-  const domain = (domainToASCII(m[2].toLowerCase().replace(/\.$/, '')) || m[2].toLowerCase());
-  if (!/\./.test(domain)) return null;
-  return { local, domain, address: `${local}@${domain}` };
-}
+import { listResumeFiles } from '../matching/resume-library.js';
+import { FREE_MAIL, parseVendor, sameVendor } from '../recruiters/address.js';
+import { fileName, weeklyLine } from './past-sends.js';
 
 // ── Locks ────────────────────────────────────────────────────────────────────
 
@@ -72,6 +61,13 @@ function overlap(a, b) {
 export function similarity(a, b) {
   const { shared, sizeA, sizeB } = overlap(a, b);
   return sizeA && sizeB ? shared / (sizeA + sizeB - shared) : 0;
+}
+/** similarity(), or 0 when it is below `min`. Comparing one posting with hundreds, most are ruled out by length alone. */
+export function similarityAtLeast(min, a, b) {
+  const sizeA = coreWords(a).size, sizeB = coreWords(b).size;
+  if (Math.min(sizeA, sizeB) < min * Math.max(sizeA, sizeB)) return 0;
+  const s = similarity(a, b);
+  return s >= min ? s : 0;
 }
 // How much of the shorter posting is inside the longer one (0–1). Catches the same job forwarded with a thread,
 // a disclaimer or a candidate form wrapped around it, where similarity() drops because of the extra text.
@@ -158,6 +154,13 @@ const sameJobWhy = (kind) => kind === 'title' ? 'same job title (the job descrip
 // ── History lookups ──────────────────────────────────────────────────────────
 
 const daysAgo = (n) => fmtLocal(new Date(Date.now() - n * 86_400_000));
+/** Where "Same job again" (Settings) starts, in calendar days: 1 covers today and yesterday, whatever the hour. 0 turns it off. */
+export function repeatWindowStart() {
+  const d = new Date();
+  if (config.duplicateWindowDays) { d.setDate(d.getDate() - config.duplicateWindowDays); d.setHours(0, 0, 0, 0); }
+  return fmtLocal(d);
+}
+const repeatWindow = () => `within ${config.duplicateWindowDays} ${config.duplicateWindowDays === 1 ? 'day' : 'days'}`;
 const hoursAgo = (n) => fmtLocal(new Date(Date.now() - n * 3_600_000));
 
 export function nextMonday() { const d = startOfWeek(); d.setDate(d.getDate() + 7); d.setMinutes(5); return fmtLocal(d); }
@@ -168,17 +171,17 @@ function sentTo(address) {
                      WHERE a.status = 'sent' AND lower(a.to_email) = ? ORDER BY a.sent_at DESC`).all(address);
 }
 
-const fileOf = (s) => s.resume_path ? ` (${String(s.resume_path).split(/[\\/]/).pop()})` : '';
+const fileOf = (s) => s.resume_path ? ` (${fileName(s.resume_path)})` : '';
 
 // Returns { reason, folder } — folder is the resume that recruiter already got, so you can resend the same one.
-function findRepost(app, job, { anyTime = false } = {}) {
+export function findRepost(app, job, { anyTime = false } = {}) {
   const v = parseVendor(app.to_email); if (!v) return null;
   for (const s of sentTo(v.address)) {
     if (s.job_id === job.id) continue;
-    const kind = s.sent_at >= daysAgo(config.duplicateWindowDays) ? sameJob(job.title, job.jd_text, s.title, s.jd_text) : '';
+    const kind = s.sent_at >= repeatWindowStart() ? sameJob(job.title, job.jd_text, s.title, s.jd_text) : '';
     if (kind) {
       const why = sameJobWhy(kind);
-      return { id: s.id, folder: s.resume_folder, why: `${why[0].toUpperCase()}${why.slice(1)} within ${config.duplicateWindowDays} days`, reason: `${v.address} already got “${s.title}” on ${s.sent_at} with the ${s.resume_folder} resume${fileOf(s)} (${why} within ${config.duplicateWindowDays} days)` };
+      return { id: s.id, folder: s.resume_folder, why: `${why[0].toUpperCase()}${why.slice(1)} ${repeatWindow()}`, reason: `${v.address} already got “${s.title}” on ${s.sent_at} with the ${s.resume_folder} resume${fileOf(s)} (${why} ${repeatWindow()})` };
     }
     if (anyTime || s.sent_at >= hoursAgo(config.repostCooldownHours)) {
       const sim = similarity(job.jd_text, s.jd_text);
@@ -190,12 +193,6 @@ function findRepost(app, job, { anyTime = false } = {}) {
   return null;
 }
 
-// Free mailboxes are people, not companies: for these only the exact address counts as "the same vendor".
-export const FREE_MAIL = new Set(['gmail.com', 'googlemail.com', 'yahoo.com', 'yahoo.co.in', 'outlook.com', 'hotmail.com', 'live.com', 'msn.com',
-  'aol.com', 'icloud.com', 'me.com', 'protonmail.com', 'proton.me', 'zoho.com', 'rediffmail.com', 'gmx.com', 'yandex.com', 'mail.com', 'googlegroups.com']);
-// Two parsed vendors are one recruiter: the same address, or the same company domain (never a free-mail domain).
-const sameVendor = (a, b) => Boolean(a && b && (a.address === b.address || (a.domain === b.domain && !FREE_MAIL.has(a.domain))));
-
 // The same JD already went to another recruiter at the same vendor company (same email domain): returns
 // what was sent, so this one goes out with the same resume. Same JD = same title, or ≥ 70%
 // identical text, within the repeat window (Settings). The same recruiter is handled by findRepost (held).
@@ -203,7 +200,7 @@ export function sameJdAtVendor(address, job) {
   const v = parseVendor(address); if (!v || FREE_MAIL.has(v.domain)) return null;
   const rows = db.prepare(`SELECT a.id, a.to_email, a.resume_folder, a.sent_at, j.id job_id, j.title, j.jd_text FROM applications a JOIN jobs j ON j.id = a.job_id
                            WHERE a.status = 'sent' AND ${domainOf('a.to_email')} = ? AND lower(a.to_email) != ? AND a.sent_at >= ? ORDER BY a.sent_at DESC LIMIT 200`)
-    .all(v.domain, v.address, daysAgo(config.duplicateWindowDays));
+    .all(v.domain, v.address, repeatWindowStart());
   for (const s of rows) {
     if (s.job_id === job.id) continue;
     const kind = sameJob(job.title, job.jd_text, s.title, s.jd_text);
@@ -216,11 +213,11 @@ export function sameJdAtVendor(address, job) {
 
 // An nvoids posting you already applied to through a JD you pasted (#1001+): same title from
 // the same vendor company, or ≥ 70% identical text from anyone, within the repeat window (Settings).
-function manualMatch(job) {
+export function manualMatch(job) {
   const v = parseVendor(job.recruiter_email);
   const rows = db.prepare(`SELECT a.id, a.status, a.to_email, a.resume_folder, a.sent_at, a.queued_at, j.id job_id, j.title, j.jd_text FROM applications a JOIN jobs j ON j.id = a.job_id
                            WHERE j.source = 'manual' AND a.status IN ('sent','queued','sending') AND coalesce(a.sent_at, a.queued_at) >= ?
-                           ORDER BY coalesce(a.sent_at, a.queued_at) DESC LIMIT 300`).all(daysAgo(config.duplicateWindowDays));
+                           ORDER BY coalesce(a.sent_at, a.queued_at) DESC LIMIT 300`).all(repeatWindowStart());
   for (const m of rows) {
     const sim = similarity(job.jd_text, m.jd_text);
     const kind = sameVendor(v, parseVendor(m.to_email)) ? sameJob(job.title, job.jd_text, m.title, m.jd_text) : '';
@@ -247,68 +244,15 @@ function weeklyCount(address) {
     .get(v.address, fmtLocal(startOfWeek())).n;
 }
 
-// The emails this address got since Monday, oldest first, each named by the location in its subject plus
-// the day it went out and the resume attached
-// ("Austin, TX", "Remote"). The sent subject is the source of truth; if its location part can't be read,
-// the location is worked out from the job the same way the subject is. No location → the role, marked
-// "(no location)". Two emails to the same place → the role is added to each so they can be told apart.
-const SEND_COLS = `a.id, a.status, a.to_email, a.subject, a.sent_at, a.queued_at, a.resume_folder, j.title, j.location_jd, j.location_listed, j.jd_text`;
-// Place and role of a sent email, read from its subject ("<role> - <City, ST> - <name>"), falling back to the job.
-function describeSend(r) {
-  const tail = config.senderName ? ` - ${config.senderName}` : '';
-  let subj = String(r.subject ?? '').trim();
-  if (tail && subj.endsWith(tail)) subj = subj.slice(0, -tail.length);
-  const cut = subj.lastIndexOf(' - ');
-  const last = cut > 0 ? subj.slice(cut + 3).trim() : '';
-  const fromJob = cityState(r);
-  const looksLikePlace = last && (last === fromJob || /^remote$/i.test(last) || /,\s*[A-Z]{2}$/.test(last));
-  const at = r.sent_at ?? r.queued_at ?? '';
-  return { id: r.id, status: r.status, to: String(r.to_email ?? '').toLowerCase(), place: looksLikePlace ? last : fromJob,
-    role: (looksLikePlace ? subj.slice(0, cut) : subj).trim() || String(r.title ?? '').trim() || 'untitled role',
-    folder: r.resume_folder ?? '', sent_at: at, day: whenLabel(at) };
-}
-// "today", "Mon" within this week, else "Nov 24".
-function whenLabel(at) {
-  const day = String(at).slice(0, 10);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return '';
-  if (day === today()) return 'today';
-  const d = new Date(`${day}T12:00:00`);
-  return d >= startOfWeek() ? d.toLocaleDateString('en-US', { weekday: 'short' }) : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-}
-function sendsById(ids) {
-  const want = [...new Set(ids.filter(Boolean))]; if (!want.length) return [];
-  return db.prepare(`SELECT ${SEND_COLS} FROM applications a JOIN jobs j ON j.id = a.job_id WHERE a.id IN (${want.map(() => '?').join(',')}) ORDER BY COALESCE(a.sent_at, a.queued_at)`)
-    .all(...want).map(describeSend);
-}
-// This week's sends to one address. text names each by place, adding the role when two went to the same place.
-function weeklySends(address) {
-  const v = parseVendor(address); if (!v) return [];
-  const sends = db.prepare(`SELECT ${SEND_COLS} FROM applications a JOIN jobs j ON j.id = a.job_id
-                            WHERE a.status = 'sent' AND lower(a.to_email) = ? AND a.sent_at >= ? ORDER BY a.sent_at`)
-    .all(v.address, fmtLocal(startOfWeek())).map(describeSend);
-  const perPlace = new Map();
-  for (const s of sends) if (s.place) perPlace.set(s.place.toLowerCase(), (perPlace.get(s.place.toLowerCase()) ?? 0) + 1);
-  return sends.map(s => {
-    const meta = [s.day, s.folder && `${s.folder} resume`].filter(Boolean).join(', ') || 'unknown send';
-    const text = !s.place ? `${s.role} (no location, ${meta})` : perPlace.get(s.place.toLowerCase()) > 1 ? `${s.place} (${s.role}, ${meta})` : `${s.place} (${meta})`;
-    return { ...s, text };
-  });
-}
-// Text form (held reason, log): one email per line.
-function weeklyLine(address) {
-  const sends = weeklySends(address);
-  return sends.length ? `:\n${sends.map(x => `• ${x.text}`).join('\n')}\n` : '';
-}
-
 // Recent sends to others at this address's company, newest first. Looked up once per email (noticeFacts); which of
 // them conflicts depends on the resume, so companyConflict picks per resume without asking the database again.
-function colleagueSends(address) {
-  const v = parseVendor(address); if (!v) return [];
+export function colleagueSends(address) {
+  const v = parseVendor(address); if (!v || FREE_MAIL.has(v.domain)) return [];   // two Gmail addresses aren't colleagues
   return db.prepare(`SELECT id, to_email, resume_folder, sent_at FROM applications
                      WHERE status = 'sent' AND ${domainOf('to_email')} = ? AND lower(to_email) != ? AND sent_at >= ?
                      ORDER BY sent_at DESC`).all(v.domain, v.address, daysAgo(config.companyConflictDays));
 }
-const companyConflict = (colleagues, folder) => colleagues.find(r => r.resume_folder !== folder) ?? null;
+export const companyConflict = (colleagues, folder) => colleagues.find(r => r.resume_folder !== folder) ?? null;
 
 export function sentTodayCount() {
   return db.prepare(`SELECT COUNT(*) n FROM applications WHERE status = 'sent' AND sent_at >= ?`).get(today()).n;
@@ -317,100 +261,6 @@ export function sentTodayCount() {
 export function dailyCapSentTodayCount() {
   return db.prepare(`SELECT COUNT(*) n FROM applications a JOIN jobs j ON j.id = a.job_id
                      WHERE a.status = 'sent' AND a.sent_at >= ? AND j.source IS NOT 'manual'`).get(today()).n;
-}
-
-// ── What a draft should know before it goes out (nothing blocked here) ──────
-// Each notice is one box on the draft card: { key, tone, title, status, notes[], rows[], meter?, held }.
-// rows are earlier emails (id, day, place, role, folder, to, tag). An email is listed in one box only: the first
-// box that claims it, in the order below, so nothing shows twice. `held` marks the box that explains a hold.
-// Older drafts carry a "this job already went to…" note the pipeline no longer writes; the company box shows it from live data.
-const REUSED_FLAG = /^(?:Same job already sent to |This job already went to )/;
-
-// Everything the warning boxes need that doesn't depend on which resume the email uses, looked up once per email.
-// The Queue builds the boxes for every resume from one set of facts (draftNotices(…, facts) per resume), so the
-// Resume menu can swap them instantly; the slow parts (JD similarity) run once, not once per resume.
-export function noticeFacts(app, job) {
-  const held = app.status === 'held' ? app.hold_kind : null;
-  // A draft already held as a repost keeps pointing at that email after the cooldown has passed.
-  const rp = findRepost(app, job) ?? (held === 'repost' ? findRepost(app, job, { anyTime: true }) : null);
-  const dups = job.jd_hash
-    // CROSS JOIN keeps jobs first: the few postings with this hash, not every send checked against the hash.
-    ? db.prepare(`SELECT a.id FROM jobs j CROSS JOIN applications a ON a.job_id = j.id
-                  WHERE j.jd_hash = ? AND a.status = 'sent' AND a.job_id != ? AND lower(a.to_email) != lower(?) ORDER BY a.sent_at DESC LIMIT 5`)
-      .all(job.jd_hash, job.id, app.to_email).map(r => r.id)
-    : [];
-  return { week: weeklySends(app.to_email), rp, mm: job.source !== 'manual' && manualMatch(job),
-    prior: sameJdAtVendor(app.to_email, job), dups, lock: lockFor(app.to_email), colleagues: colleagueSends(app.to_email) };
-}
-
-export function draftNotices(app, job, facts = noticeFacts(app, job)) {
-  const out = [], used = new Set();
-  const held = app.status === 'held' ? app.hold_kind : null;
-  const claim = (rows) => rows.filter(r => !used.has(r.id) && used.add(r.id));
-  const draftFolder = app.resume_folder;
-  const sameTag = (r) => r.folder && r.folder === draftFolder ? 'same resume' : '';
-  const { week, rp, mm, prior, dups, lock, colleagues } = facts;
-
-  // 1. This address, this week (also carries the daily limit and the in-week repost check).
-  const limit = config.maxPerRecipientPerWeek, perDay = config.maxPerRecipientPerDay;
-  const rpInWeek = Boolean(rp && week.some(w => w.id === rp.id));
-  const todayN = week.filter(r => r.day === 'today').length;
-  const dayFull = todayN >= perDay && !app.override_same_day;
-  const repostNote = (r) => `${r.why}.${r.folder && r.folder !== draftFolder ? ` This email uses ${draftFolder}; pick ${r.folder} in the Resume menu to resend the same one.` : ''}${held === 'repost' ? '' : app.override_repost ? ' You chose to send it again, so approving sends it.' : ' If you approve it, it goes to Needs attention so you can choose.'}`;
-  if (week.length) {
-    const notes = [];
-    if (week.length >= limit) notes.push(`Weekly limit reached. ${held === 'weekly_cap' ? 'Choose Send Next Week to send it on Monday.' : 'If you approve it, it goes to Needs attention, where Send Next Week sends it on Monday.'}`);
-    else if (dayFull) notes.push(`Daily limit reached: they already got ${todayN === 1 ? 'an email' : `${todayN} emails`} from you today. ${held === 'same_day' ? 'Choose Send Tomorrow, or Send Anyway to send it now.' : 'If you approve it, it goes to Needs attention, where Send Tomorrow sends it tomorrow.'}`);
-    if (rpInWeek) notes.push(`Marked “same job”: ${repostNote(rp)}`);
-    out.push({ key: 'week', tone: notes.length ? 'bad' : 'info', title: 'Sent to this address this week', meter: { n: week.length, limit },
-      status: `${todayN} of ${perDay} today · ${week.length} of ${limit} this week`, notes,
-      rows: claim(week).map(r => ({ ...r, tag: rpInWeek && r.id === rp.id ? 'same job' : sameTag(r) })),
-      held: held === 'same_day' || held === 'weekly_cap' || (held === 'repost' && rpInWeek) });
-  }
-  // 2. The same job, sent to this address before this week.
-  if (rp && !rpInWeek) {
-    out.push({ key: 'repost', tone: 'bad', title: 'Already sent this job to this address', notes: [repostNote(rp)],
-      rows: claim(sendsById([rp.id])).map(r => ({ ...r, tag: 'same job' })), held: held === 'repost' });
-  }
-  // 3. Applied to through Manual.
-  if (mm) {
-    // Red only when it went to this same recruiter (address, or the same company domain). A different recruiter
-    // is yellow: often the same requirement passed through two vendors, which risks a double submission, but not
-    // always a mistake — ask who the end client is before approving.
-    const sameRecruiter = sameVendor(parseVendor(app.to_email), parseVendor(mm.to_email));
-    out.push({ key: 'manual', tone: sameRecruiter ? 'bad' : 'warn',
-      title: sameRecruiter ? 'Already sent this job to this recruiter (pasted JD)' : 'Same role pasted earlier, different recruiter',
-      notes: sameRecruiter ? [] : ['Two vendors submitting you to the same end client can cause a double submission. Ask this recruiter who the client is before approving.'],
-      status: mm.how, rows: claim(sendsById([mm.id])).map(r => ({ ...r, tag: r.status === 'sent' ? 'manual' : 'queued' })) });
-  }
-  // 4. Others at the same company: the same job (resume reused) and a different resume recently.
-  const cc = companyConflict(colleagues, draftFolder);
-  const coRows = claim(sendsById([prior?.id, cc?.id])).map(r => ({ ...r, tag: prior && r.id === prior.id ? 'same job' : 'other resume' }));
-  if (coRows.length) {
-    const notes = [];
-    if (prior && coRows.some(r => r.id === prior.id)) notes.push(`Same job (${prior.how}) went out with ${prior.folder}${prior.folder === draftFolder ? ', and this email uses it too' : `; this email uses ${draftFolder}`}.`);
-    if (cc && coRows.some(r => r.id === cc.id)) notes.push(`A colleague got ${cc.resume_folder}, a different resume from this email's ${draftFolder}.`);
-    out.push({ key: 'company', tone: 'warn', title: 'Sent to someone else at this company', notes, rows: coRows, held: held === 'same_jd_edited' });
-  }
-  // 5. The same JD through another vendor.
-  if (dups.length) {
-    const rows = claim(sendsById(dups)).map(r => ({ ...r, tag: 'same JD' }));
-    if (rows.length) out.push({ key: 'jd', tone: 'warn', title: 'Same job description sent through another recruiter', notes: ['Two recruiting firms submitting you to the same job can cause a double submission. Ask this recruiter who the client is before approving.'], rows });
-  }
-  // 6. Lock.
-  if (lock) out.push({ key: 'lock', tone: 'warn', title: `Locked to ${lock.resume_folder} (Settings → Resume locks)`, status: lockLabel(lock), notes: lock.reason ? [lock.reason] : [], held: ['lock_missing', 'lock_edited', 'lock_low_fit'].includes(held) });
-  // 7. About the posting itself.
-  const notes = JSON.parse(app.flags_json || '[]').filter(f => !REUSED_FLAG.test(f));
-  if (app.thin) notes.push(`Thin posting: the job description names fewer than ${config.minJdSkills} known skills, so the resume picked is a guess. Check the Resume menu.`);
-  if (notes.length) out.push({ key: 'post', tone: 'warn', title: 'Check the posting', status: `${notes.length} ${notes.length === 1 ? 'note' : 'notes'}`, notes });
-  // A personal mailbox (Gmail and the like) is where most "profile marketing" comes from: they ask for your details,
-  // book a "screening call", and the call is a pitch to market your profile. First box, right under a hold's.
-  const pv = parseVendor(app.to_email);
-  if (pv && FREE_MAIL.has(pv.domain) && pv.domain !== 'googlegroups.com') out.unshift({ key: 'personal', tone: 'warn',
-    title: 'Personal email address: may be profile marketing', status: pv.domain,
-    notes: [`${pv.address} is a personal ${pv.domain} address, not a company one. Posters on personal addresses often ask for your details and book a “screening call” that turns out to be a pitch to market your profile.`,
-      'Before you send details or take the call, ask which client the role is for and which company they work for.'] });
-  return out.sort((a, b) => Number(b.held) - Number(a.held));   // the box that explains a hold comes first (stable: the rest keep their order)
 }
 
 export function resolveForSend(app, job) {

@@ -1,7 +1,7 @@
 // The first-run setup form. Its behaviour (inline checks, Test Login, Check Folder, Save) is public/js/pages/setup.js.
-import { esc } from '../web/html.js';
+import { PROVIDERS } from '../core/mail-providers.js';
 import { documentHead } from '../web/document.js';
-import { PROVIDERS } from '../mail/providers.js';
+import { esc } from '../web/html.js';
 
 const field = ({ id, label, hint = '', control }) => `
     <div class="form-field">
@@ -27,7 +27,7 @@ export function setupPage(env, template, { base = '/setup', preview = false } = 
   const provider = env.MAIL_PROVIDER || 'gmail';
   return `${documentHead({ title: 'Set up Runner', page: 'setup', script: '/static/js/pages/setup.js' })}
 <main class="setup" id="main">
-  ${preview ? '<p class="notice notice--info" role="note">Preview: this is what a new user sees. Test Login and Check Folder work; nothing you enter is saved.</p>' : ''}
+  ${preview ? '<p class="notice" role="note">Preview: this is what a new user sees. Test Login and Check Folder work; nothing you enter is saved.</p>' : ''}
   <header class="setup__header">
     <h1 class="page-title">Set up Runner</h1>
     <p class="setup__lede">Runner finds AI/ML roles and emails the recruiters with your best-matching resume. A few details, once; everything stays on this Mac, and you can change it later in Settings.</p>

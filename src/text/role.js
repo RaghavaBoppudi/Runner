@@ -1,6 +1,6 @@
 // The role a posting is for, read from its noisy headline and its text: "URGENT :: Sr AI Engineer - W2 - Dallas, TX"
 // → "Sr AI Engineer". Used for the email's subject and wording, and by the recruiter audit to spot job emails.
-import { familyForTitle } from '../matching/resumes.js';
+import { familyForTitle } from '../matching/job-family.js';
 // The JD without nvoids' auto "Keywords:" line and the recruiter's signature, so neither is read as the role.
 import { cleanJd } from '../matching/matcher.js';
 

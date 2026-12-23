@@ -19,6 +19,22 @@ test('title prefilter never drops a posting classify would keep', () => {
   }
 });
 
+test('DevSecOps and data science titles are skipped, unless a data science title also names an AI/ML engineering role', () => {
+  const jd_text = 'LLM RAG PyTorch TensorFlow LangChain embeddings';
+  for (const title of ['Urgent role Lead DevSecOps Engineer - Agentic AI : Location Rocklin, CA ( onsite )', 'DevSecOps Lead Onshore FDE embedded',
+    'Senior Data Scientist', 'AI Data Scientist || Weehawken, NJ', 'DATA SCIENTIST LEAD || Seattle, WA', 'Data Science Architect || REMOTE',
+    'Data Scientist - Generative AI / Agentic AI: Phoenix, AZ', 'Lead Data Scientist (AI ML & Azure, GCP) - Atlanta, GA']) {
+    assert.notEqual(titleReject(title), '', title);
+    assert.equal(classify({ title, jd_text }).keep, false, title);
+  }
+  for (const title of ['Data Scientist / Machine Learning Engineer', 'Data Scientist Machine Learning Engineer', 'Data Scientist / AI Engineer',
+    'Data Scientist/ AI/ML Engineer', 'AI Architect with Data Science Background', 'Hiring :AI/ML Engineer - Data Science & MLOps',
+    'ALML engineer with data science', 'Sr AI / Data Science Engineer (Agentic Workflow)', 'Senior Cybersecurity Data Scientist / AI & ML Technical Lead']) {
+    assert.equal(titleReject(title), '', title);
+    assert.equal(classify({ title, jd_text }).keep, true, title);
+  }
+});
+
 test('recent listings only: on by default, switchable, and hides older postings in SQL', () => {
   assert.equal(windowOn(), true);
   const old = new Date(Date.now() - 72 * 3_600_000).toISOString(), fresh = new Date(Date.now() - 3_600_000).toISOString();

@@ -11,7 +11,7 @@
 /* A thin bar of segments: sends that count toward the cap, over it, manual (no cap), and queued. */
 .meter { display: flex; height: 6px; margin: var(--space-4) 0 var(--space-3); overflow: hidden; border-radius: 3px; background: var(--color-fill-strong); }
 .meter__capped { background: var(--color-accent); }
-.meter__over { background: var(--color-bad); }
+.meter__over { background: var(--color-warn); }
 .meter__manual { background: var(--color-text-tertiary); }
 .meter__queued { background: color-mix(in srgb, var(--color-accent) 40%, transparent); }
 

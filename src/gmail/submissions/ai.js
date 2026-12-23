@@ -7,8 +7,8 @@
 // Each answer is kept by a hash of what was sent, so the same emails are never sent twice, even after Runner re-reads
 // your mail with new rules. The rules' own answers stay as the fallback, and as what the accuracy check compares against.
 import { createHash } from 'node:crypto';
-import { config } from '../core/config.js';
-import { db, now } from '../core/db.js';
+import { config } from '../../core/config.js';
+import { db, now } from '../../core/db.js';
 
 db.exec(`CREATE TABLE IF NOT EXISTS submission_ai (
   key    TEXT PRIMARY KEY,                        -- sha256 of model + what was sent

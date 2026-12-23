@@ -1,10 +1,10 @@
 // Home: a tile for each section, with a count where one is useful.
+import { submissionRows } from '../../gmail/submissions/rows.js';
 import { fmtN } from '../format.js';
 import { esc } from '../html.js';
 import { icon } from '../icons.js';
 import { SECTIONS } from '../layout.js';
 import { counts, recruiterRoster } from '../queries.js';
-import { submissionRows } from '../../mail/submissions.js';
 
 export function homePage() {
   const c = counts();

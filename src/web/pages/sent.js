@@ -2,12 +2,12 @@
 // waiting) in one card, searchable by anything in it. Picking one opens it in place. Behaviour: public/js/pages/sent.js.
 import { config } from '../../core/config.js';
 import { db, dbVersion, getApp, getJob, now } from '../../core/db.js';
-import { escapeRegExp } from '../../core/text.js';
-import { toldPlaces } from '../../mail/told.js';
+import { toldPlaces } from '../../gmail/told/store.js';
+import { escapeRegExp } from '../../text/patterns.js';
 import { emailView } from '../components/email.js';
 import { fold } from '../components/job.js';
 import { capitalize, cleanTitle, fmtN, shortWhen, ymd } from '../format.js';
-import { EL, action, esc } from '../html.js';
+import { action, EL, esc } from '../html.js';
 import { icon } from '../icons.js';
 import { count, likeTerm, searchTerms } from '../queries.js';
 
@@ -16,7 +16,7 @@ const SEARCH_LIMIT = 300;   // search results: each carries a snippet of the mes
 
 // ── Today and this week against the cap ─────────────────────────────────────
 // Every email that went out, as a big number with a thin bar under it. Accent = sends that count toward the cap
-// (nvoids and Dice; red past it), gray = manual (no cap), pale accent = approved and queued for today.
+// (nvoids and Dice; yellow past it), gray = manual (no cap), pale accent = approved and queued for today.
 
 const SENT_BETWEEN = db.prepare(`
   SELECT COALESCE(SUM(j.source IS NOT 'manual'), 0) auto, COALESCE(SUM(j.source IS 'manual'), 0) manual
@@ -34,7 +34,7 @@ function meter(label, sent, cap, queued) {
   const over = sent.auto - cap;
   const fits = queued ? Math.min(queued.auto, Math.max(0, cap - sent.auto)) : 0;
   const notes = [
-    over > 0 ? `<span class="text-bad">${fmtN(sent.auto)} of ${fmtN(cap)} cap, ${fmtN(over)} over</span>` : `${fmtN(sent.auto)} of ${fmtN(cap)} cap`,
+    over > 0 ? `<span class="text-warn">${fmtN(sent.auto)} of ${fmtN(cap)} cap, ${fmtN(over)} over</span>` : `${fmtN(sent.auto)} of ${fmtN(cap)} cap`,
     sent.manual ? `${fmtN(sent.manual)} manual (no cap)` : '',
     q ? (queued.auto > fits ? `${fmtN(q)} queued, ${fmtN(queued.auto - fits)} over the cap` : `${fmtN(q)} queued`) : '',
   ].filter(Boolean);

@@ -3,9 +3,9 @@
 // on the posting and in the job description, plus the one the draft is addressed to now, each with the company and
 // name Runner knows for it, so the wrong recruiter is easy to spot.
 import { db } from '../core/db.js';
-import { EMAILS, NOT_RECRUITER } from '../core/text.js';
 import { ownAddresses } from '../mail/cc.js';
-import { FREE_MAIL, parseVendor } from './rules.js';
+import { FREE_MAIL, parseVendor } from '../recruiters/address.js';
+import { EMAILS, NOT_RECRUITER } from '../text/patterns.js';
 
 // Rejoin an address split across lines: "maya\n.rao@x.com" (next line starts with . or @), or
 // "maya.\nrao@x.com" only when that line is nothing but the address fragment, so a sentence ending

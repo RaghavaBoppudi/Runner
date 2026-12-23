@@ -46,7 +46,7 @@ test('limits: 7 this week holds an eighth until Monday, even with Send Anyway', 
   assert.equal(r.kind, 'weekly_cap');
 });
 
-const { draftNotices } = await load('drafts/rules.js');
+const { draftNotices } = await load('drafts/notices.js');
 
 test('notices: a personal Gmail address gets the profile-marketing warning first', () => {
   const { app, job } = email('poster@gmail.com', 'draft', null, 5);

@@ -7,7 +7,7 @@
 //   audit             who/when for every lock change and hold decision
 //   events            the full automation log (polls, errors, matches, sends)
 //   state             small key/value store (last seen nvoids id, pause switches, pacing clock)
-// The mail scanners keep their own tables next to their code (mail/told.js, mail/recruiter-audit.js).
+// The mail scanners keep their own tables next to their code (src/gmail/).
 import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
 import { config } from './config.js';
@@ -159,6 +159,12 @@ export const dbVersion = () => `${STARTED}.${DATA_VERSION.get().data_version}.${
 const p = (n) => String(n).padStart(2, '0');
 // Local wall-clock time, sortable: "2026-10-21 14:05:09"
 export const fmtLocal = (d) => `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+/** Runs fn as one transaction: all of its writes are kept, or none if it throws. fn must not await. */
+export function transaction(fn) {
+  db.exec('BEGIN');
+  try { fn(); db.exec('COMMIT'); } catch (error) { db.exec('ROLLBACK'); throw error; }
+}
+
 export const now = () => fmtLocal(new Date());
 export const today = () => now().slice(0, 10);
 /** Monday 00:00 of this week, local time. */

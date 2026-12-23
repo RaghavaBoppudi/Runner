@@ -3,7 +3,7 @@
 // An exact phrase is tried first, then every word anywhere.
 import { db } from '../../core/db.js';
 import { lockLabel } from '../../drafts/rules.js';
-import { toldPlaces } from '../../mail/told.js';
+import { toldPlaces } from '../../gmail/told/store.js';
 import { eventRow, rowsCard, titleBar } from '../components/lists.js';
 import { esc, joinParts } from '../html.js';
 import { likeTerm, searchTerms } from '../queries.js';

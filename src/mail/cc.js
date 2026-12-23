@@ -1,7 +1,7 @@
 // Who is Cc'd on your recruiter emails (Settings → Cc), and which addresses
 // are yours, so none of them is ever taken for a recruiter.
 import { config } from '../core/config.js';
-import { getState, setState, logEvent } from '../core/db.js';
+import { getState, logEvent, setState } from '../core/db.js';
 import { blockedAddress } from '../matching/filters.js';
 
 // Everyone CC'd on a recruiter email, minus the recipient themself.
@@ -40,3 +40,5 @@ export function ccFor(to) {
 /** Your own addresses (mailbox, sender, Cc list), lower-cased: never a recruiter. */
 export const ownAddresses = () => new Set([config.mailUser, config.senderEmail, ...getCcEmails()]
   .map((s) => String(s ?? '').trim().toLowerCase()).filter(Boolean));
+
+export const ccSet = () => new Set(getCcEmails().map((a) => a.trim().toLowerCase()));

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { load } from './helpers.js';
 
-const { mailServers } = await load('mail/providers.js');
+const { mailServers } = await load('core/mail-providers.js');
 
 test('Gmail is the default', () => assert.deepEqual(mailServers({}).smtp, { host: 'smtp.gmail.com', port: 465, secure: true }));
 test('a known provider fills in its servers', () => {

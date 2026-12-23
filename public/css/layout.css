@@ -60,8 +60,8 @@
 }
 .header-search svg.i { width: 0.9375rem; height: 0.9375rem; }
 @media (hover: hover) { .header-search:hover { background: var(--color-fill-strong); color: var(--color-text); } }
-.header-search { transition: background-color var(--duration-fast), color var(--duration-fast), scale var(--duration-medium) var(--ease-emphasized); }
-.header-search:active { background: var(--color-fill-strong); scale: var(--scale-press); transition-duration: var(--duration-press); }
+.header-search { transition: background-color var(--duration-fast), color var(--duration-fast); }
+.header-search:active { background: var(--color-fill-press); transition-duration: var(--duration-press); }
 
 .app-header__actions { justify-self: end; display: flex; align-items: center; gap: var(--space-1); margin-right: calc(-1 * var(--space-2)); }
 
@@ -92,15 +92,15 @@
   border-radius: var(--radius-pill);
   color: var(--color-text-secondary);
   font-size: var(--text-md);
-  transition: background-color var(--duration-fast), color var(--duration-fast), scale var(--duration-medium) var(--ease-emphasized);
+  transition: background-color var(--duration-fast), color var(--duration-fast);
 }
 .section-tabs svg.i { width: 0.9375rem; height: 0.9375rem; }
 @media (hover: hover) { .section-tabs a:hover { color: var(--color-text); text-decoration: none; } }
-.section-tabs a:active { background: var(--color-fill); scale: var(--scale-press); transition-duration: var(--duration-press); }
+.section-tabs a:active { background: var(--color-fill); transition-duration: var(--duration-press); }
 .section-tabs a[aria-current="page"] { background: var(--color-fill); color: var(--color-text); }
 
-/* Only what needs attention, each item a link to where it is fixed. Quiet gray for a state you chose (sending paused);
- * tinted red only when something is actually broken. */
+/* Only what needs attention, each item a link to where it is fixed. The strip stays gray;
+ * the words are red only when something is actually broken. */
 .banner {
   display: flex;
   flex-wrap: wrap;
@@ -110,7 +110,6 @@
   background: var(--color-fill);
   font-size: var(--text-sm);
 }
-.banner:has(.text-bad) { background: var(--color-bad-soft); }
 .banner a { color: var(--color-text); font-weight: 500; }
 .banner a.text-bad { color: var(--color-bad); }
 
@@ -147,8 +146,9 @@
   box-shadow: var(--shadow-overlay);
 }
 .fab svg.i { width: 1.375rem; height: 1.375rem; }
-.fab { isolation: isolate; transition: scale var(--duration-medium) var(--ease-emphasized); }
-.fab:active { scale: 0.92; transition-duration: var(--duration-press); }   /* a small round target dips further than a pill */
+.fab { isolation: isolate; transition: background-color var(--duration-fast); }
+@media (hover: hover) { .fab:hover { background: var(--color-accent-hover); } }
+.fab:active { background: var(--color-accent-press); transition-duration: var(--duration-press); }
 
 /* Generic arrangements. */
 .stack { display: flex; flex-direction: column; gap: var(--gap-section); }

@@ -2,17 +2,19 @@
 // posting — resume match, email in your format, Review, vendor rules, paced send — and are numbered
 // 1001, 1002, … so you can always tell them apart (nvoids numbers are in the millions).
 import { config } from '../core/config.js';
-import { db, now, logEvent, setJobStatus, getJob } from '../core/db.js';
-import { classify, blacklistHit } from '../matching/filters.js';
-import { extractLocation, signatureName, extractPhone } from './nvoids.js';
-import { makeDraft, jdHash } from './pipeline.js';
-import { FIELD_LABEL, isGreeting, roleTitle, stripHiring } from '../mail/role.js';
-import { parseVendor, similarity, whereIs } from '../drafts/rules.js';
+import { db, getJob, logEvent, now, setJobStatus } from '../core/db.js';
 import { glueLines } from '../drafts/recipients.js';
+import { repeatWindowStart, similarity, whereIs } from '../drafts/rules.js';
+import { gmailPhoneFor } from '../gmail/conversations.js';
 import { ownAddresses } from '../mail/cc.js';
-import { cleanPhone, setTypedPhone, typedPhoneFor } from '../mail/phones.js';
-import { gmailPhoneFor } from '../mail/told.js';
-import { EMAILS, NOT_RECRUITER } from '../core/text.js';
+import { blacklistHit, classify } from '../matching/filters.js';
+import { parseVendor } from '../recruiters/address.js';
+import { cleanPhone, setTypedPhone, typedPhoneFor } from '../recruiters/phones.js';
+import { EMAILS, NOT_RECRUITER } from '../text/patterns.js';
+import { extractPhone } from '../text/phone.js';
+import { extractLocation, signatureName } from '../text/posting.js';
+import { FIELD_LABEL, isGreeting, roleTitle, stripHiring } from '../text/role.js';
+import { jdHash, makeDraft } from './pipeline.js';
 
 const MANUAL_START = 1001;
 
@@ -36,7 +38,7 @@ function findRefId(text) {
 // re-matched against your current resumes. An email that already went out is never replaced (that would
 // email the same recruiter twice for one job).
 function priorApp(jobId) {
-  return db.prepare(`SELECT id, status, sent_at, resume_folder, resume_path FROM applications WHERE job_id = ? ORDER BY id DESC LIMIT 1`).get(jobId);
+  return db.prepare(`SELECT id, status, sent_at, updated_at, resume_folder, resume_path FROM applications WHERE job_id = ? ORDER BY id DESC LIMIT 1`).get(jobId);
 }
 // A duplicate is a warning, never a dead end: you can always add it anyway (force) as a follow-up.
 function duplicate(kind, job, to) {
@@ -50,8 +52,8 @@ function duplicate(kind, job, to) {
   to = to || db.prepare(`SELECT recruiter_email FROM jobs WHERE id = ?`).get(job.id)?.recruiter_email || '';
   const state = wasSent ? `sent ${sentAt} with the ${a.resume_folder} resume${file}` : whereIs(a?.status);
   const what = kind === 'same' ? `You already have this job description: #${job.id} “${job.title}”` : `${to} sent you a near-identical job description before: #${job.id} “${job.title}”`;
-  const SECTION = { draft: 'IN READY', held: 'IN NEEDS ATTENTION', failed: 'IN NEEDS ATTENTION', queued: 'APPROVED, IN QUEUED', skipped: 'SKIPPED EARLIER', expired: 'EXPIRED UNSENT EARLIER' };
-  const headline = wasSent ? `ALREADY EMAILED${to ? ` ${to}` : ''} — ${ago.toUpperCase()}` : `SAME JOB ALREADY ${SECTION[a?.status] ?? String(a?.status).toUpperCase()} (#${job.id}) — NOT SENT`;
+  const SECTION = { draft: 'is already in Ready', held: 'is already in Needs attention', failed: 'is already in Needs attention', queued: 'is already approved and in Queued', skipped: 'was skipped earlier', expired: 'expired unsent earlier' };
+  const headline = wasSent ? `You already emailed ${to || 'this recruiter'} ${ago}`.trim() : `This job ${SECTION[a?.status] ?? `is already ${a?.status}`} (#${job.id}), not sent`;
   return { duplicate: true, replaceable: !wasSent, prior_id: job.id, headline,
            error: `${what}, ${state}. Nothing has been added yet: you decide.` };
 }
@@ -87,10 +89,16 @@ const readLocation = (fields, jd) => String(fields.location ?? '').trim() || ext
 // Only a posting that got an email (sent, in your Queue, or one you skipped) counts as a duplicate. One that Runner
 // read on nvoids and dropped itself (filtered out, low match) never reached you, so pasting it is not a repeat.
 const HAD_EMAIL = `EXISTS (SELECT 1 FROM applications a WHERE a.job_id = jobs.id)`;
-const sameJd = (hash) => db.prepare(`SELECT id, title FROM jobs WHERE jd_hash = ? AND status != 'filtered_out' AND ${HAD_EMAIL} ORDER BY id DESC`).all(hash);
+// One still waiting in your Queue always counts; one already sent (or skipped, or expired) only within "Same job again" (Settings).
+function stillCounts({ id }) {
+  const a = priorApp(id);
+  if (a.status === 'sent') return a.sent_at >= repeatWindowStart();
+  return !['skipped', 'expired'].includes(a.status) || a.updated_at >= repeatWindowStart();
+}
+const sameJd = (hash) => db.prepare(`SELECT id, title FROM jobs WHERE jd_hash = ? AND status != 'filtered_out' AND ${HAD_EMAIL} ORDER BY id DESC`).all(hash).filter(stillCounts);
 // Same recruiter, near-identical JD already on file → probably the same requirement.
 const twinJds = (to, jd, same) => db.prepare(`SELECT id, title, jd_text FROM jobs WHERE lower(recruiter_email) = ? AND ${HAD_EMAIL} ORDER BY id DESC LIMIT 50`).all(to)
-  .filter(p => !same.some(x => x.id === p.id) && similarity(p.jd_text, jd) >= config.repostSimilarity);
+  .filter(p => !same.some(x => x.id === p.id) && similarity(p.jd_text, jd) >= config.repostSimilarity && stillCounts(p));
 
 // What a pasted JD would become, without saving anything: the paste screen shows it (and any duplicate) before you
 // create the draft. Fields you typed win over what is read from the JD.

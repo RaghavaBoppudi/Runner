@@ -1,33 +1,48 @@
-/* Design tokens. Components use these and never raw values, so Light, Dark and Increased Contrast are each one block. */
+/* Design tokens. Components use these and never raw values, so Light, Dark and Increased Contrast are each one block.
+ *
+ * What each colour means, on every page:
+ *   gray    everything by default: surfaces, text, plain facts, states you chose
+ *   orange  you: what you press, what you have selected, and your own sends (the meters, the heatmap)
+ *   red     it stopped or failed, or the button deletes or blocks something
+ *   yellow  check this first; nothing has gone wrong
+ *   green   done, found or on
+ * Red, yellow and green colour an icon, a word or a small tag, never a whole panel (except .callout, an
+ * error from the mail server). Colour is never the only sign: an icon or a word says the same. The grays lean slightly
+ * warm, toward the orange. Red leans toward rose, a clear step in hue away from the orange. */
 
 :root {
-  /* Colour: Light. A light gray page with near-white surfaces. Text is a soft near-black, not #000 on #fff: body text
+  /* Colour: Light. A light, slightly warm gray page with near-white surfaces. Text is a soft near-black, not #000 on #fff: body text
    * sits near 14:1, secondary near 8:1 and tertiary at least 4.9:1, every one above WCAG AA without glare. */
   color-scheme: light;
-  --color-page: #f2f2f5;
-  --color-surface: #fcfcfd;
-  --color-sunken: #f2f2f5;
+  --color-page: #f4f2f0;
+  --color-surface: #fdfcfb;
+  --color-sunken: #f4f2f0;
   --color-fill: rgb(0 0 0 / 0.05);
   --color-fill-strong: rgb(0 0 0 / 0.08);
+  --color-fill-press: rgb(0 0 0 / 0.13);   /* a gray control while it is pressed */
   /* A surface under the pointer: the surface tinted a step toward the text colour, in either theme. */
   --color-surface-hover: color-mix(in srgb, var(--color-surface) 96%, var(--color-text));
-  --color-text: #26262a;
-  --color-text-secondary: #4a4a50;
-  --color-text-tertiary: #68686e;
+  --color-text: #292624;
+  --color-text-secondary: #4e4946;
+  --color-text-tertiary: #6a6561;
   --color-border: rgb(0 0 0 / 0.08);
   --color-border-strong: rgb(0 0 0 / 0.16);
   /* Accent: signal orange, drawn as hardware labels it: black type on the orange, never white (white on this orange
    * is 3.3:1 and fails; black is 6.4:1). Orange as text on a card is too pale, so text uses a burnt shade (5.5:1). */
   --color-accent: #ff4f00;
   --color-on-accent: #000000;
+  /* The accent under the pointer, then pressed: one flat step darker each, black type still above 4.5:1. */
+  --color-accent-hover: color-mix(in srgb, var(--color-accent) 92%, black);
+  --color-accent-press: color-mix(in srgb, var(--color-accent) 84%, black);
   --color-accent-text: #b83d00;
   --color-accent-soft: rgb(255 79 0 / 0.1);
-  --color-bad: #b3261e;
-  --color-bad-soft: rgb(215 0 21 / 0.07);
+  --color-bad: #a70f3f;
+  --color-bad-soft: rgb(167 15 63 / 0.08);
   /* Warnings lean yellow, well away from the orange accent, so a warning never reads as an action. */
-  --color-warn: #6b5400;
+  --color-warn: #755900;
   --color-warn-soft: rgb(255 204 0 / 0.2);
-  --color-ok: #146428;
+  --color-ok: #0e6936;
+  --color-ok-soft: rgb(14 105 54 / 0.09);
   --color-switch-on: #248a3d;
   --color-scrim: rgb(0 0 0 / 0.3);
   --shadow-surface: 0 1px 2px rgb(0 0 0 / 0.04), 0 4px 16px rgb(0 0 0 / 0.04);
@@ -98,13 +113,11 @@
   --gutter: 1.375rem;
 
   /* Motion. --ease-emphasized is a gentle spring-like curve; script animations read it (public/js/ui/motion.js). */
-  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
   --ease-emphasized: cubic-bezier(0.32, 0.72, 0, 1);
   --ease-exit: cubic-bezier(0.4, 0, 1, 1);
-  /* A press lands at once and lets go on the spring: controls dip to --scale-press in --duration-press, then return
-   * over --duration-medium on --ease-emphasized. */
+  /* Hover and press only change colour; nothing moves or resizes. A press lands at once, in --duration-press. The one
+   * decoration is the ripple on the filled buttons (components/ripple.css). */
   --duration-press: 80ms;
-  --scale-press: 0.97;
   --duration-fast: 150ms;
   --duration-medium: 250ms;
   --duration-slow: 450ms;
@@ -121,25 +134,27 @@
  * 12–14:1, secondary near 8:1 and tertiary at least 5:1. */
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --color-page: #151517;
-  --color-surface: #222225;
-  --color-sunken: #1a1a1c;
+  --color-page: #161413;
+  --color-surface: #242220;
+  --color-sunken: #1b1918;
   --color-fill: rgb(255 255 255 / 0.08);
   --color-fill-strong: rgb(255 255 255 / 0.14);
-  --color-text: #e3e3e8;
-  --color-text-secondary: #b6b6bc;
-  --color-text-tertiary: #909097;
+  --color-fill-press: rgb(255 255 255 / 0.2);
+  --color-text: #e5e2df;
+  --color-text-secondary: #b9b5b0;
+  --color-text-tertiary: #94908b;
   --color-border: rgb(255 255 255 / 0.1);
   --color-border-strong: rgb(255 255 255 / 0.2);
   /* A step brighter on black, so the orange glows rather than browns; text a lighter tint (6.8:1 on a card). */
   --color-accent: #ff6a1a;
   --color-accent-text: #ff8a50;
   --color-accent-soft: rgb(255 106 26 / 0.16);   /* any stronger and a selected row turns brown */
-  --color-bad: #ff8a80;
-  --color-bad-soft: rgb(255 69 58 / 0.16);
-  --color-warn: #f2d04b;
-  --color-warn-soft: rgb(255 214 10 / 0.14);
-  --color-ok: #72e28f;
+  --color-bad: #f68199;
+  --color-bad-soft: rgb(246 129 153 / 0.13);
+  --color-warn: #e8c864;
+  --color-warn-soft: rgb(232 200 100 / 0.13);
+  --color-ok: #7bd997;
+  --color-ok-soft: rgb(123 217 151 / 0.13);
   --color-switch-on: #30d158;
   --color-scrim: rgb(0 0 0 / 0.55);
   --shadow-surface: 0 0 0 1px rgb(255 255 255 / 0.06);

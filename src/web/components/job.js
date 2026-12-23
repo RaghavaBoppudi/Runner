@@ -1,9 +1,9 @@
 // Pieces that describe a posting: its title and meta line, the job description, the recruiter's phone.
-import { typedPhoneFor } from '../../mail/phones.js';
-import { gmailPhoneFor } from '../../mail/told.js';
-import { extractPhone } from '../../sources/nvoids.js';
+import { gmailPhoneFor } from '../../gmail/conversations.js';
+import { typedPhoneFor } from '../../recruiters/phones.js';
+import { extractPhone } from '../../text/phone.js';
 import { cleanTitle, postedWhen, telHref, titleWithoutPlace } from '../format.js';
-import { EL, action, esc, joinParts, swapLabel } from '../html.js';
+import { action, EL, esc, joinParts, swapLabel } from '../html.js';
 import { icon } from '../icons.js';
 
 const location = (job) => job.location_jd || job.location_listed;

@@ -1,5 +1,5 @@
 // Phone numbers you typed for a recruiter: on Submissions, on the recruiter's page, or while adding a job description.
-// Kept by address, apart from the ones Runner reads (recruiter_phones in told.js, jobs.recruiter_phone), so a Gmail
+// Kept by address, apart from the ones Runner reads (recruiter_phones in gmail/conversations.js, jobs.recruiter_phone), so a Gmail
 // read never overwrites yours. Yours is shown everywhere until you clear it; then the number Runner read shows again.
 import { db, logEvent, now } from '../core/db.js';
 

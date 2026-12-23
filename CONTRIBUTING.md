@@ -21,13 +21,21 @@ behaviour.
 src/
   index.js            entry: first-run setup if needed, then app.js
   app.js              starts the dashboard, the watchers and the mailer
-  core/               config (the login from .env, fixed values), settings saved from the dashboard, the SQLite database, shared text patterns, self-update, the listings window
-  sources/            where postings come from: nvoids (scraper), Dice, pasted JDs, and the pipeline that drafts them
-  matching/           resume text, skill vocabulary, matching and the skip filters
-  drafts/             the rules checked before a send, and the actions on drafts (approve, skip, re-match…)
-  mail/               the email (role, place, template: compose.js), sending (send.js), Cc, Sent history,
-                      mail providers, the paced mailer, and what Runner reads from Gmail
-  setup/              the first-run setup page and .env writing (loads core/config.js only after .env is written)
+  core/               config (the login from .env, fixed values), settings saved from the dashboard, the SQLite database,
+                      self-update, the listings window, mail providers, reading and writing .env
+  text/               reading facts out of free text: a role, a place, a phone number, who signed it. No database, no network
+  sources/            where postings come from: nvoids/ and dice/ (parse.js reads a page's HTML, the other files fetch and
+                      file it), manual.js (pasted JDs), and pipeline.js, which drafts them
+  matching/           your resumes (resume-library.js, uploads.js), ranking them for a job (rank.js and what it uses;
+                      phrases.js tells a skill from filler and industry background), and the skip filters
+  recruiters/         what you've set for a recruiter: status, phone, resume lock, block; and who an address belongs to
+  drafts/             the rules checked before a send (rules.js), what a draft warns you about (notices.js), the same job
+                      through another vendor (same-job.js), and what you do to one: approve, skip or a held one (actions.js), its resume (resume-choice.js), rematch.js
+  mail/               the email you send: the template (compose.js), Cc, sending, the paced mailer, Sent history
+  gmail/              what Runner reads from your Gmail, never writing to it: the connection (client.js), one email
+                      (messages.js), running in the background (background.js), recruiters found in your mail,
+                      told/ (where you told them you live), submissions/ (RTRs; its files are listed in store.js)
+  setup/              the first-run setup page (loads core/config.js only after .env is written)
   web/
     server.js         Express app: security guard, static files, routes
     routes/           pages.js (HTML), api.js (JSON for the browser), exports.js (CSV)
@@ -38,11 +46,16 @@ src/
 public/
   css/main.css        imports the partials into cascade layers: tokens, base, layout, components, pages, utilities
   js/main.js          shared behaviour, loaded on every page; js/pages/<page>.js adds a page's own
+  js/queue/           the parts of the Drafts page
   js/core/            fetch helpers, the action registry, DOM helpers
   js/ui/              dialogs, ⌘K, the paste sheet, the drawer, motion, theme…
   images/             icons and favicons
 test/                 node:test, run with npm test
 ```
+
+Imports point one way: `web/` uses everything, `sources/`, `drafts/`, `gmail/` and `mail/` use `recruiters/`,
+`matching/` and `text/`, and `core/` uses nothing above it. No file imports in a circle. A file does one job; when one
+needs a second section of helpers for something else, that is a new file.
 
 Markup never carries inline script. A control names its action as data, `data-action='["approveCard", 12, "@el"]'`,
 and the page's module registers `approveCard` (`public/js/core/actions.js`). The Content-Security-Policy allows
@@ -63,7 +76,7 @@ and add a component's styles to its own file under `components/` or `pages/`.
   Labels say what happens in the user's terms, not internal ones.
 - **`.env` is for secrets only.** Something a person would change goes in `src/core/setting-defs.js` and on the
   Settings page, where nothing is saved until Save (`src/web/settings-form.js`); anything else is a fixed value in `src/core/config.js`.
-- **Tests.** `npm test` must pass. Add a test with any change to parsing (`src/sources/nvoids.js`) or setup. If nvoids
+- **Tests.** `npm test` must pass. Add a test with any change to parsing (`src/sources/nvoids/parse.js`) or setup. If nvoids
   changes its pages, update the parser *and* add a made-up fixture for the new layout.
 
 ## Pull requests

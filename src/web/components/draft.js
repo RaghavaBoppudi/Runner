@@ -5,19 +5,18 @@
 // details) is built for every ranked resume up front and embedded as JSON, so the Resume menu swaps them instantly in
 // the browser (public/js/pages/queue.js) and the page always shows what Approve would send.
 import { rankingOf } from '../../core/db.js';
+import { recipientChoices } from '../../drafts/recipients.js';
+import { lockFor } from '../../drafts/rules.js';
+import { toldCheck } from '../../gmail/told/check.js';
 import { ccFor, getCcEmails } from '../../mail/cc.js';
 import { buildDraft } from '../../mail/compose.js';
-import { queuedInOrder, isPriority } from '../../mail/mailer.js';
-import { conversationWith, gmailLink, toldCheck, toldLine } from '../../mail/told.js';
-import { draftNotices, lockFor, noticeFacts } from '../../drafts/rules.js';
-import { liveRanking } from '../../matching/resumes.js';
-import { recipientChoices } from '../../drafts/recipients.js';
-import { shortWhen } from '../format.js';
-import { EL, action, esc, jsonBlock, onChange, plural, swapLabel } from '../html.js';
+import { isPriority, queuedInOrder } from '../../mail/mailer.js';
+import { liveRanking } from '../../matching/resume-library.js';
+import { action, EL, esc, jsonBlock, onChange, swapLabel } from '../html.js';
 import { icon } from '../icons.js';
+import { noticesForResumes } from './draft-notices.js';
 import { emailView } from './email.js';
 import { fold, jobDescription, jobHeader, manualTag, phoneField } from './job.js';
-import { noticeBox } from './notice.js';
 
 // The buttons that resolve each kind of hold: [decision sent to /api/hold, label].
 function holdChoices(app, folder) {
@@ -36,37 +35,6 @@ function holdChoices(app, folder) {
     same_jd_edited: [['to_draft', 'Back to Ready']],
   };
   return choices[app.hold_kind] ?? [['retry', 'Retry']];
-}
-
-// ── Warnings that come from Gmail ───────────────────────────────────────────
-
-/** This recruiter has already written to you directly. Another email about a new job rarely helps. */
-function conversationNotice(app) {
-  const c = conversationWith(app.to_email);
-  if (!c?.count) return null;
-  const when = shortWhen(c.last_at);
-  const link = gmailLink(c.message_id);
-  return {
-    key: 'talked', tone: 'bad', title: 'Already in a conversation with this recruiter', status: `${plural(c.count, 'email')} from them`,
-    notes: [`${app.to_email} has written to you directly${c.count > 1 ? ` ${c.count} times` : ''}${when ? `, most recently ${when}` : ''}${c.subject ? `: “${c.subject}”` : ''}. Another email about a new job is unlikely to help. Reply in that conversation instead.`],
-    actions: link ? `<div class="notice__actions"><a class="btn btn--small" href="${esc(link)}" target="_blank" rel="noopener noreferrer" title="Opens their latest email in Gmail">Open in Gmail</a></div>` : '',
-  };
-}
-
-/** You told this recruiter one city; this job is in another. Offers the sentence and the email you said it in. */
-function toldNotice(app, job) {
-  const c = toldCheck(app, job);
-  if (!c || !c.differs || c.already) return null;
-  const told = c.told;
-  const line = toldLine(told.place);
-  const when = shortWhen(told.said_at);
-  const notes = [
-    told.source === 'gmail' ? `${when ? `${when}, ` : ''}you wrote: “${told.quote}”` : `You set this yourself${when ? ` on ${when}` : ''}.`,
-    `This job is in ${c.jobPlace}. Tell them ${told.place} again so what you've said stays the same.`,
-  ];
-  const actions = `<div class="notice__actions"><button type="button" class="btn btn--small" data-line="${esc(line)}" ${action('addToldLine', EL)}>${swapLabel(`Add “${line}”`, 'Added')}</button>`
-    + `${c.link ? `<a class="btn btn--small btn--ghost" href="${esc(c.link)}" target="_blank" rel="noopener noreferrer" title="Opens the email in Gmail">Open That Email</a>` : ''}</div>`;
-  return { key: 'told', tone: 'warn', title: `Location mentioned: ${told.place}`, status: told.source === 'gmail' ? 'from Gmail' : 'set by you', notes, actions };
 }
 
 /**
@@ -139,7 +107,8 @@ const keywordsHtml = (r) => {
   const found = (r.matched ?? []).map((k) => `<span class="keyword is-found">${esc(k)}</span>`).join('') || '–';
   const missing = (r.missing ?? []).map((k) => `<span class="keyword">${esc(k)}</span>`).join('') || '–';
   const partial = r.related?.length ? `<br>Partial credit: ${r.related.map(esc).join(', ')}` : '';
-  return `In this resume: ${found}${partial}<br>Not found: ${missing}`;
+  const industry = r.industry?.length ? `<br><span class="muted">Industry background it asks for, not counted in the match: ${r.industry.map(esc).join(', ')}</span>` : '';
+  return `In this resume: ${found}${partial}<br>Not found: ${missing}${industry}`;
 };
 
 // ── The card ────────────────────────────────────────────────────────────────
@@ -151,19 +120,7 @@ export function draftView(app, job) {
   const disabled = held ? ' disabled' : '';
   const edited = app.body !== app.auto_body;
 
-  // The slow lookups behind the warnings run once (noticeFacts), not once per resume.
-  const facts = noticeFacts(app, job);
-  const told = toldNotice(app, job);
-  const talked = conversationNotice(app);
-  const noticesFor = (folder) => {
-    const notices = draftNotices({ ...app, resume_folder: folder }, job, facts);
-    if (told) notices.unshift(told);
-    if (talked) notices.unshift(talked);
-    // A hold is explained by the box it belongs to (marked Held); a hold with no box gets its own.
-    if (held && !notices.some((n) => n.held)) notices.unshift({ key: 'held', tone: 'bad', title: 'Not sent: needs your decision', notes: [app.hold_reason ?? ''], held: true, plain: true });
-    if (app.status === 'failed') notices.unshift({ key: 'failed', tone: 'bad', title: 'Last send failed', notes: [app.error ?? 'Unknown error'] });
-    return notices.map(noticeBox).join('');
-  };
+  const noticesFor = noticesForResumes(app, job);
 
   const skip = `<button type="button" class="btn" data-act="skip" ${action('cardAction', `/api/skip/${app.id}`, app.id, EL, 'Skipped')} title="You can undo it">Skip</button>`;
   const status = '<span class="draft__message" role="status"></span><span class="spacer"></span>';
@@ -192,7 +149,7 @@ export function draftView(app, job) {
   }));
 
   const priority = app.status === 'draft' && job.source !== 'manual' && isPriority({ posted_utc: job.posted_utc });
-  const kicker = [priority ? '<span class="tag tag--accent">New</span>' : '', manualTag(job),
+  const kicker = [priority ? '<span class="tag">New</span>' : '', manualTag(job),
     `<span data-score>${app.match_score ?? chosen.score ?? '–'}% match</span>`].filter(Boolean).join('');
 
   return `<article class="draft" id="app-${app.id}" data-id="${app.id}">

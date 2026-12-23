@@ -4,8 +4,8 @@ import { load, resumeFolder } from './helpers.js';
 
 resumeFolder('ML Engineer.docx');
 const { db } = await load('core/db.js');
-const { cleanPhone, setTypedPhone, typedPhoneFor } = await load('mail/phones.js');
-await load('mail/recruiter-audit.js');   // makes recruiter_contacts, and told.js's tables
+const { cleanPhone, setTypedPhone, typedPhoneFor } = await load('recruiters/phones.js');
+await load('gmail/recruiter-audit.js');   // makes recruiter_contacts, and the conversations tables
 const { recruiterDetail, recruiterRoster } = await load('web/queries.js');
 const { telHref } = await load('web/format.js');
 const { addManualJob, previewManualJob } = await load('sources/manual.js');

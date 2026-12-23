@@ -5,19 +5,25 @@ import { config } from '../../core/config.js';
 import { getApp, getJob, logEvent, setDryRun } from '../../core/db.js';
 import { openInFirefox } from '../../core/mac.js';
 import { applyUpdate, checkForUpdate } from '../../core/updates.js';
-import {
-  addBlacklist, approve, rematch, rematchAll, rematchSome, rematchStatus, removeBlacklist, removeLock, resolveHold,
-  setLock, setResume, setVendorStatus, skip, stopQueued, stopRematch, unskip, uploadResume,
-} from '../../drafts/actions.js';
+import { approve, resolveHold, skip, stopQueued, unskip } from '../../drafts/actions.js';
+import { rematch, rematchAll, rematchSome, rematchStatus, stopRematch } from '../../drafts/rematch.js';
+import { setResume, uploadResume } from '../../drafts/resume-choice.js';
 import { isOpen } from '../../drafts/rules.js';
-import { sendTestToSelf, verifyEmail } from '../../mail/send.js';
-import { setTypedPhone } from '../../mail/phones.js';
+import { rescanRecruiters } from '../../gmail/recruiter-audit.js';
+import { rescanSubmissions } from '../../gmail/submissions/scanner.js';
+import { setSubmissionClient } from '../../gmail/submissions/store.js';
+import { sweepNow } from '../../gmail/told/scanner.js';
+import { setToldManually } from '../../gmail/told/store.js';
 import { setSendingPaused } from '../../mail/mailer.js';
-import { setToldManually, sweepNow } from '../../mail/told.js';
-import { rescanSubmissions, setSubmissionClient } from '../../mail/submissions.js';
-import { rescanRecruiters } from '../../mail/recruiter-audit.js';
-import { listResumeFiles, UPLOAD_MAX_BYTES } from '../../matching/resumes.js';
-import { markDice, openDiceJob, pollDice, resyncDiceMatches, revealDiceResume } from '../../sources/dice.js';
+import { sendTestToSelf, verifyEmail } from '../../mail/send.js';
+import { listResumeFiles } from '../../matching/resume-library.js';
+import { UPLOAD_MAX_BYTES } from '../../matching/uploads.js';
+import { addBlacklist, removeBlacklist } from '../../recruiters/blocked.js';
+import { removeLock, setLock } from '../../recruiters/locks.js';
+import { setTypedPhone } from '../../recruiters/phones.js';
+import { setVendorStatus } from '../../recruiters/status.js';
+import { markDice, openDiceJob, resyncDiceMatches, revealDiceResume } from '../../sources/dice/apply.js';
+import { pollDice } from '../../sources/dice/watcher.js';
 import { addManualJob, previewManualJob } from '../../sources/manual.js';
 import { applyAnyway, pollOnce, startBackfill } from '../../sources/pipeline.js';
 import { draftView, queuedView } from '../components/draft.js';

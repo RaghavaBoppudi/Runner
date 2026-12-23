@@ -12,15 +12,17 @@
 // last one (UIDs only grow), so no email is ever counted twice. If Gmail renumbers the mailbox (UIDVALIDITY changes),
 // the audit starts over from the beginning.
 //
-// Found recruiters then get the same per-recruiter read as a draft's recruiter (told.js readConversation): whether
+// Found recruiters then get the same per-recruiter read as a draft's recruiter (conversations.js): whether
 // they have written to you, and their phone from their signature. A few each pass, so the backlog fills gradually.
-import { config, emailConfigured } from '../core/config.js';
-import { db, fmtLocal, getState, logEvent, now, setState } from '../core/db.js';
-import { findCityState } from './place.js';
-import { findRole } from './role.js';
-import { textOf, withAllMail } from './gmail.js';
-import { ownAddresses } from './cc.js';
-import { readConversation } from './told.js';
+import { config } from '../core/config.js';
+import { db, fmtLocal, getState, logEvent, now, setState, transaction } from '../core/db.js';
+import { ownAddresses } from '../mail/cc.js';
+import { findCityState } from '../text/place.js';
+import { findRole } from '../text/role.js';
+import { backgroundReader } from './background.js';
+import { newUids, textOf } from './client.js';
+import { readConversation } from './conversations.js';
+import { headerMap, isAutomated, isBulk, people } from './messages.js';
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS recruiter_contacts (
@@ -51,31 +53,6 @@ const PER_PASS = 500;              // emails per pass, so the location reader ge
 const LOOKUPS_PER_PASS = 15;       // found recruiters checked for a conversation and phone per pass
 const CATCH_UP_SECONDS = 60;       // between passes while the first read is still going
 const IDLE_MINUTES = 15;           // between passes once it has caught up
-
-// Senders that are software, not a person: alerts, notifications, applicant-tracking systems, job boards.
-const AUTOMATED_LOCAL = /^(?:no-?reply|do-?not-?reply|donotreply|reply|notifications?|notify|alerts?|jobalerts?|job-?alerts?|mailer-daemon|postmaster|bounces?|news(?:letter)?|updates?|digest|calendar-notification)\b/i;
-const AUTOMATED_DOMAINS = /(?:^|\.)(?:linkedin\.com|indeed\.com|indeedemail\.com|dice\.com|glassdoor\.com|ziprecruiter\.com|monster\.com|careerbuilder\.com|myworkday\.com|myworkdayjobs\.com|greenhouse\.io|lever\.co|icims\.com|smartrecruiters\.com|google\.com|github\.com|facebookmail\.com)$/i;
-
-export const isAutomated = (address) => {
-  const [local, domain = ''] = String(address).split('@');
-  return AUTOMATED_LOCAL.test(local) || AUTOMATED_DOMAINS.test(domain);
-};
-
-// Raw header lines from an IMAP fetch, as a lowercase name → value map.
-export function headerMap(raw) {
-  const out = {};
-  for (const line of String(raw ?? '').replace(/\r?\n[ \t]+/g, ' ').split(/\r?\n/)) {
-    const i = line.indexOf(':');
-    if (i > 0) out[line.slice(0, i).trim().toLowerCase()] = line.slice(i + 1).trim();
-  }
-  return out;
-}
-export const isBulk = (headers) => Boolean(headers['list-id'] || headers['list-unsubscribe'] || /^(?:bulk|list|junk)$/i.test(headers.precedence ?? '')
-  || /^auto-/i.test(headers['auto-submitted'] ?? ''));
-
-/** An envelope's from, to or cc list as [{ address, name }], addresses lower-cased. */
-export const people = (list) => (list ?? []).map((p) => ({ address: String(p.address ?? '').trim().toLowerCase(), name: String(p.name ?? '').trim() }))
-  .filter((p) => p.address.includes('@'));
 
 /**
  * The recruiters one email shows, as [{ address, name, direction: 'sent' | 'received' }]. Sent by you: whoever it went
@@ -156,17 +133,15 @@ export function auditStatus() {
     read: Number(getState(STATE.read, '0')),
     caughtUpAt: getState(STATE.done, ''),
     error: getState(STATE.error, ''),
-    running,
+    running: reader.isRunning(),
   };
 }
 
 // ── A pass ──────────────────────────────────────────────────────────────────
 
-let running = false;
-
 /**
  * Reads up to PER_PASS emails past the saved UID, then looks up a few found recruiters. Returns true while there is
- * more history to read. `client` is an ImapFlow client with All Mail open (gmail.js withAllMail); `mine` and `myName`
+ * more history to read. `client` is an ImapFlow client with All Mail open (client.js withAllMail); `mine` and `myName`
  * are your own addresses and name, from Settings unless given.
  */
 export async function auditPass(client, { mine = ownAddresses(), myName = config.senderName } = {}) {
@@ -187,9 +162,7 @@ export async function auditPass(client, { mine = ownAddresses(), myName = config
   const selves = new Set([...mine, ...aliases]);
   const forget = db.prepare(`DELETE FROM recruiter_contacts WHERE address = ?`);
   const after = Number(getState(STATE.uid, '0'));
-  // "N:*" always matches the newest message, even when it is older than N, so filter to what is really new.
-  const uids = ((await client.search({ uid: `${after + 1}:*`, gmraw: QUERY }, { uid: true })) || [])
-    .filter((uid) => uid > after).sort((a, b) => a - b);
+  const uids = await newUids(client, QUERY, after);
   const todo = uids.slice(0, PER_PASS);
   for (let i = 0; i < todo.length; i += BATCH) {
     const chunk = todo.slice(i, i + BATCH);
@@ -206,15 +179,13 @@ export async function auditPass(client, { mine = ownAddresses(), myName = config
       if (!contacts.length) continue;   // step one said no: the text is never downloaded
       if (isJobEmail(m.envelope?.subject, await textOf(client, m))) found.push([m, contacts]);
     }
-    db.exec('BEGIN');
-    try {
+    transaction(() => {
       for (const address of aliases) forget.run(address);
       for (const [m, contacts] of found) recordContacts(m, contacts.filter((c) => !selves.has(c.address)));
       setState(STATE.aliases, JSON.stringify([...aliases]));
       setState(STATE.uid, String(chunk.at(-1)));
       setState(STATE.read, String(Number(getState(STATE.read, '0')) + chunk.length));
-      db.exec('COMMIT');
-    } catch (error) { db.exec('ROLLBACK'); throw error; }
+    });
   }
   const more = uids.length > todo.length;
   if (!more) setState(STATE.done, now());
@@ -226,40 +197,20 @@ export async function auditPass(client, { mine = ownAddresses(), myName = config
   return more;
 }
 
-// Runs the next pass now instead of waiting for the timer: the Rescan Gmail button on Recruiters. Set while running.
-let kick = null;
-/** Rescan Gmail now: reads new mail and looks up recruiters' phones. Throws when Gmail isn't set up or it's already reading. */
-export function rescanRecruiters() {
-  if (!kick) throw new Error('Recruiters are read from Gmail, and Gmail isn\'t set up. Open Settings to connect it.');
-  if (running) throw new Error('Already reading your Gmail. This page shows its progress.');
-  kick();
-  return { started: true };
-}
+// ── In the background ───────────────────────────────────────────────────────
 
-/** Runs passes in the background for as long as Runner is up. Gmail only: it uses Gmail's search syntax. Returns stop(). */
-export function startRecruiterAudit() {
-  if (config.mail.id !== 'gmail' || !emailConfigured()) return () => {};
-  let timer, stopped = false;
-  const tick = async () => {
-    if (stopped) return;
-    running = true;
-    let more = false;
-    try {
-      const before = auditStatus().recruiters;
-      more = await withAllMail((client) => auditPass(client));
-      const found = auditStatus().recruiters - before;
-      if (found > 0) logEvent('info', 'recruiter_audit', null, `Recruiter audit: ${found} new recruiter${found === 1 ? '' : 's'} found in your Gmail`);
-      setState(STATE.error, '');
-    } catch (error) {
-      const message = error.authenticationFailed ? 'Gmail refused the IMAP login' : error.message;
-      if (getState(STATE.error, '') !== message) logEvent('error', 'recruiter_audit', null, `Recruiter audit: ${message}`);
-      setState(STATE.error, message);
-    } finally {
-      running = false;
-      if (!stopped) timer = setTimeout(tick, more ? CATCH_UP_SECONDS * 1000 : IDLE_MINUTES * 60_000);
-    }
-  };
-  timer = setTimeout(tick, 30_000);
-  kick = () => { clearTimeout(timer); running = true; timer = setTimeout(tick, 0); };
-  return () => { stopped = true; kick = null; clearTimeout(timer); };
-}
+const reader = backgroundReader({
+  label: 'Recruiter audit', event: 'recruiter_audit', errorKey: STATE.error,
+  notConnected: 'Recruiters are read from Gmail, and Gmail isn\'t set up. Open Settings to connect it.',
+  firstAfterSeconds: 30, catchUpSeconds: CATCH_UP_SECONDS, idleMinutes: IDLE_MINUTES,
+  pass: async (client) => {
+    const before = auditStatus().recruiters;
+    const more = await auditPass(client);
+    const found = auditStatus().recruiters - before;
+    if (found > 0) logEvent('info', 'recruiter_audit', null, `Recruiter audit: ${found} new recruiter${found === 1 ? '' : 's'} found in your Gmail`);
+    return more;
+  },
+});
+export const startRecruiterAudit = reader.start;
+/** The Rescan Gmail button on Recruiters: reads new mail and looks up recruiters' phones. */
+export const rescanRecruiters = () => reader.rescan();

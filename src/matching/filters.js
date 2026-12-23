@@ -1,14 +1,14 @@
 // Which postings get a draft. Three tiers, checked in this order:
-//   1. SKIP   (EXCLUDE_TITLE, OFF_LANE_TITLE, EXCLUDE) — never drafted; the reason shows on the Postings page.
+//   1. SKIP   (EXCLUDE_TITLE, OFF_LANE_TITLE, DATA_SCIENCE, EXCLUDE) — never drafted; the reason shows on the Postings page.
 //   2. KEEP   AI/ML roles only: an AI/ML term in the title, or (for a generic technical title)
 //             AI terms in the JD alone aren't enough. Everything else is skipped.
 //   3. FLAG   (FLAGS) — still drafted, but the draft shows a warning so you read it before approving.
 // Patterns ported from the Python nvoids-resume-mailer, which tuned them on ~6,000 real nvoids postings.
 // Every entry is a case-insensitive regex; add or delete lines to widen or narrow what you get.
 
-import { cleanJd } from './matcher.js';
 import { db } from '../core/db.js';
-import { escapeRegExp } from '../core/text.js';
+import { escapeRegExp } from '../text/patterns.js';
+import { cleanJd } from './matcher.js';
 
 // nvoids' own ads on the listing: skipped without fetching the job page.
 const ADVERT = /resumes? for just|hrtech offerings|job board software/i;
@@ -139,13 +139,29 @@ const OFF_LANE_TITLE = [
   /\bjava\b/i, /\bj2ee\b/i, /\bspring\b/i, /\.net\b|\bdot\s?net\b|\bc#/i,
   /\breact\b/i, /\bangular\b/i, /\bvue\b/i, /\bnode(?:\.?js)?\b/i, /front[\s-]?end/i, /\bui\b/i, /\bandroid\b/i,
   /(?<!\bai[\s-]{0,3})\bfull[\s-]?stack\b(?![\s-]*ai\b)/i,         // "AI Full Stack" / "Full Stack AI" stay in
-  /dev[\s-]?ops/i, /\binfra(?:structure)?\b/i, /\bsre\b/i, /site reliability/i, /kubernetes|\bk8s\b/i,
+  /dev[\s-]?(?:sec[\s-]?)?ops/i, /\binfra(?:structure)?\b/i, /\bsre\b/i, /site reliability/i, /kubernetes|\bk8s\b/i,
   /platform engineer/i, /cloud\s+(?:engineer|architect|admin|developer|ops)/i, /\bnetwork\b/i,
   /\bsecurity\b/i, /\bsiem\b/i, /log ingestion/i, /\bdba\b/i, /\betl\b/i, /data engineer/i,
   /\bhpc\b/i, /high[\s-]?performance comput\w*/i, /\bstorage\b/i,
   /governance|responsible ai|ai ethics|model risk|\bai risk\b|compliance/i,
   /\banalytics\b/i, /\banalyst\b/i,
 ];
+
+// ── 2c. Data science titles: skipped, unless the title also names an AI/ML engineering role
+// ("Data Scientist / ML Engineer", "AI Architect with Data Science Background"). AI as a topic isn't a role:
+// "Data Scientist - Generative AI" and "AI Data Scientist" are skipped. Empty DATA_SCIENCE to let them all back in.
+const DATA_SCIENCE = [/\bdata[\s-]?scien\w*/i];
+// The whole data science role, cut out first so its own words ("Data Scientist Lead") don't count as a second role.
+const DATA_SCIENCE_ROLE = /\b(?:(?:ai|ml)\s+)?data[\s-]?scien\w*(?:\s+(?:engineer|developer|architect|lead|consultant|specialist)s?\b)?/gi;
+const ENGINEERING_ROLE = new RegExp([
+  String.raw`\b(?:ai|a\.i\.|ml|a[il]ml|gen[\s-]?ai|machine[\s-]?learning|deep[\s-]?learning|llms?|nlp|agentic|mlops|computer vision)\b[^|/:,()\-–—]{0,40}\b(?:engineer|developer|architect|programmer|lead|consultant|specialist)s?\b`,
+  String.raw`\bforward[\s-]?deployed\b|\bfde\b`,
+].join('|'), 'i');
+// "AI / Data Science Engineer" shares one role word: it is an AI Engineer title too.
+const SHARED_ROLE = /\b(?:ai|ml|machine learning)\s*(?:\/|&|and)\s*data[\s-]?science\s+(?:engineer|developer|architect)/i;
+
+const dataScienceOnly = (title) => Boolean(first(DATA_SCIENCE, title)) && !SHARED_ROLE.test(title)
+  && !ENGINEERING_ROLE.test(title.replace(DATA_SCIENCE_ROLE, ' | '));
 
 // Your Blocked list (Recruiters). A term matches the recruiter's email domain or address, the company
 // name, or appears as a phrase in the JD (e.g. "acme systems" in a gmail posting's signature).
@@ -193,6 +209,7 @@ function titleOut(title) {
   if (t) return `the title says "${title.match(t)[0].trim()}", which isn't one of your roles`;
   const off = first(OFF_LANE_TITLE, title);
   if (off) return `"${title.match(off)[0].trim()}" roles are outside AI/ML`;
+  if (dataScienceOnly(title)) return `"${title.match(first(DATA_SCIENCE, title))[0].trim()}" roles aren't ones you apply for`;
   return '';
 }
 
