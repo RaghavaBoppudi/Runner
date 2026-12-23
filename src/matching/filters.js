@@ -1,14 +1,13 @@
 // Which postings get a draft. Three tiers, checked in this order:
 //   1. SKIP   (EXCLUDE_TITLE, OFF_LANE_TITLE, EXCLUDE) — never drafted; the reason shows on the Postings page.
 //   2. KEEP   AI/ML roles only: an AI/ML term in the title, or (for a generic technical title)
-//             at least MIN_AI_JD_TERMS distinct AI/ML technologies in the JD. Everything else is skipped.
+//             AI terms in the JD alone aren't enough. Everything else is skipped.
 //   3. FLAG   (FLAGS) — still drafted, but the draft shows a warning so you read it before approving.
 // Patterns ported from the Python nvoids-resume-mailer, which tuned them on ~6,000 real nvoids postings.
 // Every entry is a case-insensitive regex; add or delete lines to widen or narrow what you get.
 
 import { cleanJd } from './matcher.js';
 import { db } from '../core/db.js';
-import { config } from '../core/config.js';
 import { escapeRegExp } from '../core/text.js';
 
 // nvoids' own ads on the listing: skipped without fetching the job page.
@@ -147,8 +146,6 @@ const OFF_LANE_TITLE = [
   /governance|responsible ai|ai ethics|model risk|\bai risk\b|compliance/i,
   /\banalytics\b/i, /\banalyst\b/i,
 ];
-// A generic title needs to at least name a technical role before the JD is allowed to qualify it.
-const TECH_ROLE_TITLE = /\b(?:engineers?|developers?|programmers?|scientists?|researchers?|architects?|modelers?|leads?|specialists?|consultants?|experts?|smes?|mlops|llmops)\b/i;
 
 // Your Blocked list (Recruiters). A term matches the recruiter's email domain or address, the company
 // name, or appears as a phrase in the JD (e.g. "acme systems" in a gmail posting's signature).
@@ -207,8 +204,6 @@ export function titleReject(title = '') {
   const out = titleOut(title);
   if (out) return out;
   if (first(AI_TITLE, title.replace(INCIDENTAL_AI, ' '))) return '';
-  // A generic technical title can still get in on its JD's AI terms when AI_JD_ONLY is on, so it needs the JD.
-  if (config.aiJdOnly && TECH_ROLE_TITLE.test(title)) return '';
   return 'not an AI/ML role (the title names no AI/ML work)';
 }
 
@@ -234,15 +229,13 @@ export function classify(job) {
   const attached = CANDIDATE_ATTACHED.exec(both);
   if (attached) return drop(`it is a candidate’s profile, not a job ("${attached[0].trim()}")`);
 
-  // An AI/ML term in the title is sufficient ("Gen AI Engineer", "ML Engineer II", "AI/ML Lead").
-  // A generic technical title must show several distinct AI/ML technologies in the JD, so
-  // incidental mentions ("exposure to AI tools") do not pull in unrelated jobs.
+  // The title must name AI/ML work ("Gen AI Engineer", "ML Engineer II", "AI/ML Lead"): AI terms in the JD alone
+  // ("exposure to AI tools") pull in unrelated jobs. Their count is only for the reason shown.
   const jdHits = AI_JD_TERMS.filter(re => re.test(jd)).length;
   const aiTitle = title.replace(INCIDENTAL_AI, ' ');
   const titleHit = first(AI_TITLE, aiTitle);
   let reason;
   if (titleHit) reason = `AI/ML title ("${aiTitle.match(titleHit)[0].trim()}")`;
-  else if (config.aiJdOnly && TECH_ROLE_TITLE.test(title) && jdHits >= config.minAiJdTerms) reason = `AI/ML JD (${jdHits} AI terms)`;
   else return drop(`not an AI/ML role (only ${jdHits} AI terms in the description)`);
 
   const flags = FLAGS.filter(f => {

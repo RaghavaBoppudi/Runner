@@ -195,7 +195,7 @@ async function processDiceJob(id) {
 // best one matches too little. Returns the status it set and the resume it picked.
 async function fileForApply(job, verdict) {
   const { ranked, method, jdSkills } = await rankResumes(job.jd_text || job.title, job.title);
-  if (!ranked.length) { setJobStatus(job.id, 'no_resume', 'no resumes found in RESUMES_DIR'); return { status: 'no_resume' }; }
+  if (!ranked.length) { setJobStatus(job.id, 'no_resume', 'no resumes in your resume folder'); return { status: 'no_resume' }; }
   const best = ranked[0];
   const fit = best.keyword ?? best.score;
   db.prepare(`UPDATE jobs SET match_score = ?, match_method = ?, ranking_json = ?, updated_at = ? WHERE id = ?`).run(best.score, method, JSON.stringify(ranked), now(), job.id);
@@ -223,7 +223,7 @@ export async function resyncDiceMatches() {
     if (status !== job.status || folder !== before) changed++;
   }
   if (rows.length) logEvent('info', 'dice_resync', null, `Rescan resumes: re-scored ${rows.length} Dice posting(s) in Apply on Dice / Low resume fit, ${changed} changed`);
-  return { rescored: rows.length, changed };
+  return { changed };
 }
 
 let running = false;
@@ -280,9 +280,8 @@ export async function pollDice({ force = false } = {}) {
   }
 }
 
-// Every DICE_POLL_MINUTES, give or take two minutes. First check a minute after Runner starts.
+// Every 20 minutes, give or take two (a check does nothing while Dice is off in Settings). First check a minute after Runner starts.
 export function startDiceWatcher() {
-  if (!config.diceWatch) return () => {};
   let timer;
   const loop = async () => {
     try {

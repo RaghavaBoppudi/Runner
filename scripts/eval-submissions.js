@@ -9,13 +9,15 @@
 // was typed from memory too, so a difference is something to look at, not proof Runner is wrong.
 // Reads data/runner.db (or DATA_DIR); sends nothing anywhere.
 import { readFileSync } from 'node:fs';
+import { loadSettings } from '../src/core/settings.js';
 import { submissionRows } from '../src/mail/submissions.js';
 
+loadSettings();
 const file = process.argv[2];
 if (!file) { console.error('Usage: npm run eval:submissions -- <your sheet as .csv>'); process.exit(1); }
 
 /** RFC 4180-ish CSV: quoted fields, "" inside quotes, CRLF or LF. */
-export function parseCsv(text) {
+function parseCsv(text) {
   const rows = []; let row = [], field = '', quoted = false;
   for (let i = 0; i < text.length; i++) {
     const c = text[i];

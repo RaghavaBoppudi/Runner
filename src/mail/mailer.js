@@ -2,12 +2,12 @@
 //
 //   queue → re-check vendor rules (rules.js) → send → record → Sent_History.md → wait → next
 //
-// After each REAL send it waits a random PACE_MIN..PACE_MAX seconds (60–120 by default). A posting still
-// within PRIORITY_WINDOW_MINUTES of its nvoids posting time is "priority": it goes first and only waits
-// PRIORITY_PACE_MIN..MAX (50–70 s by default), because a fresh C2C posting is worth answering fast. There is no wait
+// After each REAL send it waits a random 60–120 s. A posting still
+// within 10 minutes of its nvoids posting time is "priority": it goes first and only waits
+// 50–70 s, because a fresh C2C posting is worth answering fast. There is no wait
 // after a held or failed email, and none before the first send after idle.
 import { existsSync } from 'node:fs';
-import { config, dailyCap } from '../core/config.js';
+import { config } from '../core/config.js';
 import { db, fmtLocal, now, today, logEvent, audit, getState, setState, setJobStatus, getApp, getJob, updateApp, rankingEntry, isDryRun, deliveryMode } from '../core/db.js';
 import { resolveForSend, sentTodayCount, dailyCapSentTodayCount } from '../drafts/rules.js';
 import { assertNoJobDetails, buildDraft } from './compose.js';
@@ -64,16 +64,9 @@ function nextForCap(queue, sent, cap) {
   return queue.find(row => row.source === 'manual') ?? first;
 }
 
-export function queueStatus() {
-  const q = queuedInOrder();
-  const waitingLater = db.prepare(`SELECT COUNT(*) n FROM applications WHERE status = 'queued' AND send_after > ?`).get(now()).n;
-  const sent = dailyCapSentTodayCount();
-  const cap = dailyCap();
-  const next = nextForCap(q, sent, cap);
-  const nextAt = next ? (next.source === 'manual' ? Math.max(Date.now(), manualGate()) : Math.max(Date.now(), gate(next.priority))) : null;
-  return { paused: sendingPaused(), queued: q.length, waitingLater, nextAt, nextIsPriority: Boolean(next?.priority),
-    sentToday: sentTodayCount(), dailyCapSentToday: sent, cap, dryRun: isDryRun() };
-}
+export const queueStatus = () => ({
+  paused: sendingPaused(), sentToday: sentTodayCount(), dailyCapSentToday: dailyCapSentTodayCount(), cap: config.dailySendCap, dryRun: isDryRun(),
+});
 
 let capLoggedFor = '';
 
@@ -89,7 +82,7 @@ async function sendNext() {
   if (sendingPaused()) return;
   const queue = readyToSend();
   const sent = dailyCapSentTodayCount();
-  const cap = dailyCap();
+  const cap = config.dailySendCap;
   const next = nextForCap(queue, sent, cap);
   if (!next) return;
 

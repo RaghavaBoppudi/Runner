@@ -7,7 +7,7 @@ const { db } = await load('core/db.js');
 const { xlsxTables } = await load('core/xlsx.js');
 const { licenseState } = await load('mail/license.js');
 const mod = await load('mail/submissions.js');
-const { isRtr, rtrRole, clientIn, readAttachment, submissionsPass, submissionRows, i94Ask, statusLine, carriesDocs, useOcr, quotedOrigin } = await load('mail/submissions.js');
+const { isRtr, rtrRole, readAttachment, submissionsPass, submissionRows, i94Ask, statusLine, carriesDocs, useOcr, quotedOrigin } = await load('mail/submissions.js');
 
 const ME = 'me@example.com', MY_RECRUITER = 'priya@my-employer.example';
 const mine = new Set([ME]);
@@ -67,7 +67,13 @@ test('submissions: Status from the I-94 back and forth, and which emails carry d
   assert.equal(carriesDocs([{ name: 'Resume.docx' }, { name: 'IMG_2041.jpg' }]), true);
   assert.equal(carriesDocs([{ name: 'Skill Matrix.docx' }]), true);
   assert.equal(carriesDocs([{ name: 'image001.png', type: 'image/png', size: 4000 }, { name: 'image002.png', size: 9000 }]), false);   // a signature's logos
-  assert.equal(carriesDocs([{ name: 'image.png', type: 'image/png', size: 900_000 }]), true);   // a pasted photo of your DL
+  assert.equal(carriesDocs([{ name: 'image.png', type: 'image/png', size: 900_000 }]), true);   // an attached photo of your DL
+  // A big picture inside your reply's text, with your resume: not a document unless it reads as one (Mokka, 12/22).
+  assert.equal(carriesDocs([{ name: 'image.png', type: 'image/png', size: 400_000, inline: true }, { name: 'raghava-aiarch.docx', size: 30_000 }]), false);
+  // A vendor's signature pictures carried into your reply (Akraya, 12/18).
+  assert.equal(carriesDocs([{ name: 'linkedinlogo_90bf28b9-044d-44c7-b094-eca629fd5150.png', size: 200_000 },
+    { name: 'employeebenefitssig(1)_fda4313d-3a8d-4870-9d82-624b1af44335.png', size: 300_000 }, { name: 'powered_by_ct@2x_8dbe488b-0e55-4509-b068-765e5cd51be5.png', size: 150_000 }]), false);
+  assert.equal(carriesDocs([{ name: 'Filled Form.pdf', size: 90_000 }]), true);   // an unrecognised PDF still counts
 });
 
 test('submissions: who a passed-on RTR really came from', () => {
@@ -78,13 +84,8 @@ test('submissions: who a passed-on RTR really came from', () => {
   assert.equal(quotedOrigin('Please sign the RTR attached.', skip), null);
 });
 
-test('submissions: client, implementation partner and vendor company', () => {
-  const { partiesIn, companyOf, statusLine: line } = mod;
-  assert.deepEqual(partiesIn('Role: AI Engineer\nImplementation Partner: Xebia\nEnd Client: Delta Airlines\nLocation: Alpharetta, GA'), { client: 'Delta Airlines', prime: 'Xebia' });
-  assert.deepEqual(partiesIn('Senior Data Scientist :: San Jose, CA with the client: Tech Mahindra/ Cisco'), { client: 'Cisco', prime: 'Tech Mahindra' });
-  assert.equal(companyOf('Thanks,\nShubh Kumar\nGTech LLC\n(469) 224-4692', 'skumar@greattechglobal.com'), 'GTech LLC');
-  assert.equal(companyOf('Thanks,\nShubh', 'skumar@greattechglobal.com'), 'Greattechglobal');
-  assert.equal(companyOf('Thanks', 'someone@gmail.com'), '');
+test('submissions: the Status line, and what a file is by its name', () => {
+  const { statusLine: line } = mod;
   assert.equal(line('', ['diploma', 'i94', 'dl']), 'RTR sent - DL, i94 and diploma copy sent');
   assert.equal(line('', [], { pp: true }), 'RTR sent - PP number requested');
   const { kindByName } = mod;
@@ -92,14 +93,13 @@ test('submissions: client, implementation partner and vendor company', () => {
     .map(kindByName), ['dl', 'dl', 'visa', 'visa', 'i94', 'passport', 'diploma', 'matrix', 'resume', '']);
 });
 
-test('submissions: what counts as an RTR, and the role and client it names', () => {
+test('submissions: what counts as an RTR, and the role it names', () => {
   assert.equal(isRtr('RTR for ML Engineer', ''), true);
   assert.equal(isRtr('Re: AI Engineer - Dallas, TX', 'Please confirm the Right to Represent below.'), true);
   assert.equal(isRtr('ML Engineer opening', 'We are hiring. Send your resume.'), false);
   assert.equal(isRtr('Strtr Inc newsletter', ''), false);
   assert.equal(rtrRole('RTR: Senior Machine Learning Engineer - Austin, TX', ''), 'Senior Machine Learning Engineer');
   assert.equal(rtrRole('Re: RTR for GenAI Engineer', ''), 'GenAI Engineer');
-  assert.equal(clientIn('Role: ML Engineer\nClient: Northwind Bank\nLocation: Austin, TX'), 'Northwind Bank');
   // The RTR form's own sentence names the role.
   assert.equal(rtrRole('RTR', 'I authorize Adam InfoTech to represent me exclusively for the position of Python AI Developer, Location NYC NY'), 'Python AI Developer');
   assert.equal(rtrRole('Details Required', 'Job Title: Senior AI Engineer\nLocation: Tampa, FL and Colorado'), 'Senior AI Engineer');
@@ -121,7 +121,7 @@ test('submissions: ID numbers are taken out before anything is sent to Claude', 
 });
 
 test('submissions: a licence scan gives its state; a visa or I-797 does not', () => {
-  assert.deepEqual(licenseState(LICENCE_OCR), { state: 'TX', stateName: 'Texas', city: 'Dallas', quote: 'TEXAS / DALLAS, TX 75201-1234' });
+  assert.deepEqual(licenseState(LICENCE_OCR), { state: 'TX', city: 'Dallas', quote: 'TEXAS / DALLAS, TX 75201-1234' });
   const va = licenseState('Commonwealth of Virginia\nDRIVER\'S LICENSE\n100 MAIN ST\nRICHMOND, VA 23219');
   assert.equal(`${va.state} ${va.city}`, 'VA Richmond');
   assert.equal(licenseState('UNITED STATES OF AMERICA\nVISA\nH-1B\nCHENNAI'), null);
@@ -217,20 +217,16 @@ test('submissions: reads RTRs, leaves out your own recruiters, finds your docume
   assert.ok(after.some((r) => r.sender === MY_RECRUITER && r.role === 'AI Python Engineer'));
   const lee = rows.find((r) => r.sender === 'lee@acme-staffing.example');
   assert.equal(lee.role, 'Machine Learning Engineer');
-  assert.equal(lee.client, 'Northwind Bank');
   assert.equal(lee.job_location, 'Austin, TX');
   assert.equal(lee.phone, '(469) 555-0142');
   assert.equal(lee.rtr_count, 1);
   assert.ok(lee.docs_at);
-  assert.equal(lee.docs_files, 'Document.pdf, Skill Matrix.xlsx');   // both emails, the same name once
   // The first scan can't be read here, so its name shows; the second is the I-94 the email says it is.
   assert.equal(lee.status, 'RTR sent - unable to pull i94 - i94 copy sent - skill matrix and "Document.pdf" sent');
   assert.equal(lee.role_location_shown, 'Austin, TX');
   assert.equal(lee.told, 'Plano, TX');            // the email's own words beat the attachment
   assert.equal(lee.told_source, 'email');
-  assert.equal(lee.vendor_company, 'Acme Staffing LLC');
   const sam = rows.find((r) => r.sender === 'sam@other-vendor.example');
-  assert.equal(sam.docs_files, 'Jane_Doe_Resume.docx');   // the reply in its thread, not the separate application
   assert.equal(sam.status, 'RTR sent - unable to pull i94 - i94 copy sent - resume sent');
 
   // A new RTR thread for the same role from Lee adds to the count.
@@ -243,7 +239,7 @@ test('submissions: reads RTRs, leaves out your own recruiters, finds your docume
 test('submissions: an RTR titled just "RTR" takes its role and the job\'s location from the email it answered', async () => {
   const { useAiCaller } = await load('mail/submissions-ai.js');
   const { submissionsCsv } = await load('web/pages/submissions.js');
-  const { setSubmissionField } = mod;
+  const { setSubmissionClient } = mod;
   const abdul = person('fardeen@yochana.example', 'Abdul Fardeen');
   const mail = [
     message({ uid: 20, from: abdul, subject: 'Senior AI Engineer', date: '2026-12-01T10:00:00Z', thread: 'ta',
@@ -278,7 +274,7 @@ test('submissions: an RTR titled just "RTR" takes its role and the job\'s locati
   assert.equal(JSON.parse(row.ai).role, 'Senior AI Engineer');
 
   // IP/Client is yours: kept by thread, and in the export.
-  setSubmissionField(row.id, 'client', 'Bilvanties / Genpact');
+  setSubmissionClient(row.id, 'Bilvanties / Genpact');
   const csv = submissionsCsv();
   assert.deepEqual(csv.columns, ['Date', 'Name', 'Email', 'Phone Number', 'IP/Client', 'Role', 'Location', 'License used', 'Status', 'Thread']);
   const out = csv.rows.find((r) => r.Email === 'fardeen@yochana.example');

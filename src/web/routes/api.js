@@ -2,7 +2,7 @@
 // handle() answer { ok: true, ...result } or { ok: false, error }.
 import express, { Router } from 'express';
 import { config } from '../../core/config.js';
-import { getApp, getJob, logEvent, setDeliveryMode, setDryRun, setState } from '../../core/db.js';
+import { getApp, getJob, logEvent, setDryRun } from '../../core/db.js';
 import { openInFirefox } from '../../core/mac.js';
 import { applyUpdate, checkForUpdate } from '../../core/updates.js';
 import {
@@ -10,22 +10,22 @@ import {
   setLock, setResume, setVendorStatus, skip, stopQueued, stopRematch, unskip, uploadResume,
 } from '../../drafts/actions.js';
 import { isOpen } from '../../drafts/rules.js';
-import { setCcEmails } from '../../mail/cc.js';
 import { sendTestToSelf, verifyEmail } from '../../mail/send.js';
+import { setTypedPhone } from '../../mail/phones.js';
 import { setSendingPaused } from '../../mail/mailer.js';
 import { setToldManually, sweepNow } from '../../mail/told.js';
-import { rescanSubmissions, setSubmissionField } from '../../mail/submissions.js';
+import { rescanSubmissions, setSubmissionClient } from '../../mail/submissions.js';
 import { rescanRecruiters } from '../../mail/recruiter-audit.js';
 import { listResumeFiles, UPLOAD_MAX_BYTES } from '../../matching/resumes.js';
 import { markDice, openDiceJob, pollDice, resyncDiceMatches, revealDiceResume } from '../../sources/dice.js';
 import { addManualJob, previewManualJob } from '../../sources/manual.js';
 import { applyAnyway, pollOnce, startBackfill } from '../../sources/pipeline.js';
-import { setWindowOn } from '../../core/listing-window.js';
 import { draftView, queuedView } from '../components/draft.js';
 import { emailView } from '../components/email.js';
 import { notFound } from '../layout.js';
 import { boardLink } from '../pages/boards.js';
 import { freshItems } from '../pages/queue.js';
+import { saveSettingsForm, setWatcherPaused } from '../settings-form.js';
 
 /** Wrap a handler: its return value (an object or nothing) is the answer; a thrown error becomes { ok: false }. */
 const handle = (fn) => async (req, res) => {
@@ -113,7 +113,7 @@ apiRoutes.post('/api/resume-upload/:id', (req, res, next) => rawResume(req, res,
   if (e) return res.json({ ok: false, error: e.type === 'entity.too.large' ? `That file is over ${UPLOAD_MAX_BYTES / 1024 / 1024} MB.` : e.message });
   next();
 }), handle(async (req) => {
-  let name = '';
+  let name;
   try { name = decodeURIComponent(text(req.headers['x-filename'])); } catch { throw new Error('Bad file name.'); }
   return uploadResume(req.params.id, name, Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0));
 }));
@@ -141,26 +141,23 @@ apiRoutes.post('/api/locks', handle((req) => { setLock(body(req)); }));
 apiRoutes.post('/api/locks/:id/delete', handle((req) => { removeLock(req.params.id); }));
 apiRoutes.post('/api/vendor-status', handle((req) => { setVendorStatus(body(req)); }));
 apiRoutes.post('/api/told-location', handle((req) => { setToldManually(req.body?.address, req.body?.place); }));
+apiRoutes.post('/api/recruiter-phone', handle((req) => ({ phone: setTypedPhone(req.body?.address, req.body?.phone) })));
 apiRoutes.post('/api/told-sweep', handle(() => { sweepNow(); }));
-apiRoutes.post('/api/submissions/:id/notes', handle((req) => setSubmissionField(req.params.id, 'notes', req.body?.notes)));
 apiRoutes.post('/api/submissions/rescan', handle(() => rescanSubmissions()));
 apiRoutes.post('/api/recruiters/rescan', handle(() => rescanRecruiters()));
-apiRoutes.post('/api/submissions/:id/client', handle((req) => setSubmissionField(req.params.id, 'client', req.body?.client)));
+apiRoutes.post('/api/submissions/:id/client', handle((req) => setSubmissionClient(req.params.id, req.body?.client)));
 apiRoutes.post('/api/blacklist', handle((req) => addBlacklist(body(req))));
 apiRoutes.post('/api/blacklist/:id/delete', handle((req) => { removeBlacklist(req.params.id); }));
 
 // ── Switches and settings ───────────────────────────────────────────────────
 
+// Save on the Settings page: { changes: { name: value } }.
+apiRoutes.post('/api/settings', handle((req) => saveSettingsForm(req.body?.changes ?? {})));
+// The same three switches, one at a time, from ⌘K.
 apiRoutes.post('/api/dry-run', handle((req) => { setDryRun(on(req)); }));
-apiRoutes.post('/api/delivery-mode', handle((req) => { setDeliveryMode(on(req) ? 'drafts' : 'send'); }));
 apiRoutes.post('/api/pause-sending', handle((req) => { setSendingPaused(on(req)); }));
-apiRoutes.post('/api/listing-window', handle((req) => { setWindowOn(on(req)); }));
+apiRoutes.post('/api/pause-watcher', handle((req) => { setWatcherPaused(on(req)); }));
 apiRoutes.post('/api/backfill', handle(() => startBackfill()));
-apiRoutes.post('/api/pause-watcher', handle((req) => {
-  setState('watcher_paused', on(req) ? '1' : '0');
-  logEvent('info', on(req) ? 'watcher_paused' : 'watcher_resumed', null, on(req) ? 'Watcher paused by you' : 'Watcher resumed');
-}));
-apiRoutes.post('/api/cc', handle((req) => setCcEmails(text(req.body?.emails))));
 apiRoutes.post('/api/update-check', handle(() => checkForUpdate()));
 apiRoutes.post('/api/update', handle(() => applyUpdate()));
 apiRoutes.post('/api/verify-email', handle(async () => {

@@ -1,9 +1,11 @@
-// One recruiter's page (/recruiter/<address>): the city you told them, their status, a resume lock, and Block.
+// One recruiter's page (/recruiter/<address>): their phone, the city you told them, their status, a resume lock, and Block.
 // Markup: src/web/pages/recruiters.js.
 import { register } from '../core/actions.js';
 import { post } from '../core/api.js';
 import { post as postAndReload } from '../ui/common-actions.js';
+import { markSheetsStale } from '../ui/data-sheet.js';
 import { alert, confirm } from '../ui/dialogs.js';
+import { showToast } from '../ui/toast.js';
 
 const address = () => document.querySelector('.recruiter')?.dataset.address ?? '';
 
@@ -12,6 +14,20 @@ function isDate(text) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return false;
   const date = new Date(`${text}T00:00:00Z`);
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === text;
+}
+
+// Redraws the page's content in place instead of reloading: after a reload Back would no longer know you came from
+// Submissions, and a phone number is often typed on the way back to that list.
+async function saveRecruiterPhone(button) {
+  button.disabled = true;
+  const reply = await post('/api/recruiter-phone', { address: address(), phone: document.getElementById('recruiter-phone').value });
+  if (!reply.ok) { alert(reply.error); button.disabled = false; return; }
+  markSheetsStale();
+  try {
+    const page = new DOMParser().parseFromString(await (await fetch(location.href, { cache: 'no-store' })).text(), 'text/html');
+    document.querySelector('.recruiter').replaceWith(page.querySelector('.recruiter'));
+    showToast({ text: 'Phone number saved', timeout: 2500 });
+  } catch { location.reload(); }
 }
 
 async function saveRecruiterTold(button) {
@@ -52,4 +68,4 @@ async function blockRecruiter(addressToBlock, button) {
   postAndReload('/api/blacklist', { term: addressToBlock }, button);
 }
 
-register({ blockRecruiter, lockRecruiter, saveRecruiterStatus, saveRecruiterTold });
+register({ blockRecruiter, lockRecruiter, saveRecruiterPhone, saveRecruiterStatus, saveRecruiterTold });

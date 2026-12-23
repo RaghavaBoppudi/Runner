@@ -41,7 +41,7 @@ async function saveDraft(message) {
 }
 
 // The single place an email leaves the machine (or, in Drafts mode, lands in your Drafts). Returns the message id.
-// `cc` defaults to CC_EMAILS; the test email passes [] so it only goes to you.
+// `cc` defaults to your Cc list; the test email passes [] so it only goes to you.
 // `job` is required (not optional/defaulted) specifically so the no-job-ID/no-location-leak check below can't
 // be skipped by a future call site that forgets to pass it — mailer.js and sendTestToSelf already check this
 // earlier too, for a friendlier "held" message, but this is the backstop every send path must pass through.

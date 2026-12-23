@@ -73,7 +73,8 @@ export function headerMap(raw) {
 export const isBulk = (headers) => Boolean(headers['list-id'] || headers['list-unsubscribe'] || /^(?:bulk|list|junk)$/i.test(headers.precedence ?? '')
   || /^auto-/i.test(headers['auto-submitted'] ?? ''));
 
-const people = (list) => (list ?? []).map((p) => ({ address: String(p.address ?? '').trim().toLowerCase(), name: String(p.name ?? '').trim() }))
+/** An envelope's from, to or cc list as [{ address, name }], addresses lower-cased. */
+export const people = (list) => (list ?? []).map((p) => ({ address: String(p.address ?? '').trim().toLowerCase(), name: String(p.name ?? '').trim() }))
   .filter((p) => p.address.includes('@'));
 
 /**
@@ -166,7 +167,7 @@ let running = false;
 /**
  * Reads up to PER_PASS emails past the saved UID, then looks up a few found recruiters. Returns true while there is
  * more history to read. `client` is an ImapFlow client with All Mail open (gmail.js withAllMail); `mine` and `myName`
- * are your own addresses and name, from .env unless given.
+ * are your own addresses and name, from Settings unless given.
  */
 export async function auditPass(client, { mine = ownAddresses(), myName = config.senderName } = {}) {
   // The mailbox numbering, plus the version of these rules: either changing means reading everything again.

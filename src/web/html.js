@@ -34,9 +34,6 @@ export const plural = (n, word, many = `${word}s`) => `${n} ${n === 1 ? word : m
 /** Join the truthy parts with a separator; parts are used as given (escape them first). */
 export const joinParts = (parts, sep = ' · ') => parts.filter(Boolean).join(sep);
 
-/**
- * An on/off switch: a native checkbox with the switch role. invert: the switch reads as the opposite of the setting
- * it sends (on = "sending is not paused").
- */
-export const toggle = ({ on, url, label, invert = false }) =>
-  `<label class="switch"><input type="checkbox" role="switch" ${on ? 'checked' : ''} ${onChange('flip', EL, url, invert)} aria-label="${esc(label)}"><span aria-hidden="true"></span></label>`;
+/** An on/off switch: a native checkbox with the switch role. Its name is what Save sends (src/web/settings-form.js). */
+export const toggle = ({ on, name, label }) =>
+  `<label class="switch"><input type="checkbox" role="switch" autocomplete="off" ${on ? 'checked' : ''} data-setting="${esc(name)}" aria-label="${esc(label)}"><span aria-hidden="true"></span></label>`;

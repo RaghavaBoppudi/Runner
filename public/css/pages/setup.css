@@ -6,7 +6,8 @@
 .setup__section { display: flex; flex-direction: column; gap: var(--space-4); margin: 0; padding: var(--space-5) var(--space-6) var(--space-6); border: 0; }
 .setup__heading { float: left; width: 100%; padding: 0; font-size: var(--text-lg); font-weight: 600; }   /* float: lets a legend sit in the flex flow */
 .setup__heading + * { clear: both; }
-.setup__section textarea { min-height: 16rem; }
+.setup__section textarea { min-height: 4rem; }
+.setup__section .input--code { min-height: 16rem; }
 .setup__message { color: var(--color-text-secondary); font-size: var(--text-sm); }
 .setup__footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-3) var(--space-4); margin-top: var(--space-2); }
 .setup__footer > .muted { flex: 1 1 16rem; margin-right: auto; font-size: var(--text-sm); }

@@ -11,8 +11,8 @@ export const PROVIDERS = {
   custom:   { name: 'Other (SMTP)',   smtp: null, imap: null, appPasswords: '' },
 };
 
-// The servers to use: the provider's, or SMTP_* / IMAP_* from .env for "custom" (and as overrides for any provider).
-export function mailServers(env = process.env) {
+// The servers to use: the provider's, or the SMTP_* / IMAP_* values given for "custom" (and as overrides for any provider).
+export function mailServers(env) {
   const id = PROVIDERS[String(env.MAIL_PROVIDER ?? '').toLowerCase()] ? String(env.MAIL_PROVIDER).toLowerCase() : 'gmail';
   const p = PROVIDERS[id];
   const num = (v, d) => (v === undefined || v === '' || Number.isNaN(Number(v)) ? d : Number(v));

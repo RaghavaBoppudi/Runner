@@ -1,7 +1,7 @@
-// Settings: sending and watcher switches, the mail connection, resume locks, the blocked list, updates and your data.
+// Settings: your details, sending and watcher switches, limits, matching, the mail connection, resume locks, the blocked list, updates and your data.
 // Behaviour: public/js/pages/settings.js.
 import { existsSync, statSync } from 'node:fs';
-import { config, emailConfigured } from '../../core/config.js';
+import { config, emailConfigured, settingValue } from '../../core/config.js';
 import { DB_PATH, db, deliveryMode, getState } from '../../core/db.js';
 import { updateStatus } from '../../core/updates.js';
 import { lockLabel } from '../../drafts/rules.js';
@@ -18,6 +18,15 @@ import { icon } from '../icons.js';
 import { count, counts } from '../queries.js';
 
 const smallButton = (label, ...act) => `<button type="button" class="btn btn--small" ${action(...act)}>${label}</button>`;
+/** A setting you type. Nothing is saved until Save (public/js/pages/settings.js). */
+function field({ key, label, detail, type = 'text', unit = '', attrs = '' }) {
+  const value = settingValue(key), id = `set-${key}`;
+  const shared = `id="${id}" data-setting="${key}" aria-describedby="${id}-note" autocomplete="off"${attrs}`;
+  const input = type === 'lines' ? `<textarea class="input setting__input" rows="2" ${shared}>${esc(value)}</textarea>`
+    : type === 'number' ? `<input type="number" class="setting__number" inputmode="numeric" step="1" value="${esc(value)}" ${shared}><span class="setting__unit">${unit}</span>`
+      : `<input type="${type}" class="setting__input" value="${esc(value)}" ${shared}>`;
+  return row({ label: `<label for="${id}">${label}</label>`, detail: `<span id="${id}-note" role="status">${detail}</span>`, control: input });
+}
 const smallLink = (label, href) => `<a class="btn btn--small" href="${href}">${label}</a>`;
 
 function quickActions() {
@@ -41,6 +50,28 @@ function quickActions() {
   });
 }
 
+function you() {
+  return group({
+    title: 'You',
+    body: field({ key: 'senderName', label: 'Name', detail: 'Signs every email.' })
+      + field({ key: 'senderPhone', label: 'Phone', type: 'tel', detail: 'Shown under your name.' })
+      + field({ key: 'senderEmail', label: 'Email in your signature', type: 'email', detail: 'Empty: the address you send from.', attrs: ` placeholder="${esc(config.mailUser)}"` })
+      + field({ key: 'senderYears', label: 'Years of experience', detail: 'Fills “I bring 10+ years of…”.' })
+      + field({ key: 'senderSignature', label: 'Extra signature line', type: 'lines', detail: 'Optional, for example your title.' })
+      + footnote('Changes also go into waiting drafts you haven’t edited.'),
+  });
+}
+
+function matching() {
+  const resumes = listResumeFiles();
+  return group({
+    title: 'Resumes and matching',
+    body: field({ key: 'resumesDir', label: 'Resume folder', detail: 'Every .docx or .pdf directly in it is one resume.', attrs: ' spellcheck="false"' })
+      + row({ label: 'Resumes', ok: resumes.length > 0, detail: resumes.length ? `${resumes.length}: ${resumes.map((r) => esc(r.name)).join(', ')}` : `None found in ${esc(config.resumesDir)}` })
+      + field({ key: 'minMatchScore', label: 'Lowest match', type: 'number', unit: '%', detail: 'A posting your best resume matches less than this gets no draft.', attrs: ' min="0" max="100"' }),
+  });
+}
+
 function sending(q) {
   const mail = config.mail.name;
   const drafts = deliveryMode() === 'drafts';
@@ -50,21 +81,26 @@ function sending(q) {
     title: 'Sending',
     body: [
       row({ label: 'Send approved emails', detail: q.paused ? 'Paused: approved emails wait in the queue.' : 'One at a time, paced like a person.',
-        control: toggle({ on: !q.paused, url: '/api/pause-sending', invert: true, label: 'Send approved emails' }) }),
+        control: toggle({ on: !q.paused, name: 'sending', label: 'Send approved emails' }) }),
       row({ label: esc(mail), ok: emailConfigured(),
         detail: emailConfigured() ? `${esc(config.mailUser)} <span id="verify-message" role="status"></span>` : 'Not set up: open /setup',
         control: emailConfigured() ? smallButton('Test Login', 'verifyLogin', EL) : '' }),
       row({ label: 'Drafts mode', detail: drafts ? `On: approved emails are saved to your ${esc(mail)} Drafts for you to send yourself.` : 'Off: approved emails are sent for you.',
-        control: toggle({ on: drafts, url: '/api/delivery-mode', label: 'Drafts mode' }) }),
+        control: toggle({ on: drafts, name: 'draftsMode', label: 'Drafts mode' }) }),
       row({ label: 'Dry run', detail: q.dryRun ? 'On: approved emails go through every step, but nothing is really sent.' : 'Off: emails really go out.',
-        control: toggle({ on: q.dryRun, url: '/api/dry-run', label: 'Dry run' }) }),
+        control: toggle({ on: q.dryRun, name: 'dryRun', label: 'Dry run' }) }),
       row({ label: 'Stuck sends', ok: !stuck, detail: stuck ? `${plural(stuck, 'email')} stuck in “sending”` : 'None' }),
-      row({ label: 'Daily cap', detail: `${q.dailyCapSentToday} of ${q.cap} today` }),
+      field({ key: 'dailySendCap', label: 'Daily cap', type: 'number', unit: 'a day', attrs: ' min="0" max="2000"',
+        detail: `${q.dailyCapSentToday} of ${q.cap} sent today. Jobs you paste yourself don’t count.` }),
       row({ label: 'Test email', detail: 'A sample with a real resume, to your own address.', control: smallButton('Send Test…', 'testSend', EL) }),
+      subhead('Limits for each recruiter'),
+      field({ key: 'maxPerRecipientPerDay', label: 'Emails to one recruiter', type: 'number', unit: 'a day', detail: 'More than this waits for you in Needs attention.', attrs: ' min="1" max="50"' }),
+      field({ key: 'maxPerRecipientPerWeek', label: 'Emails to one recruiter', type: 'number', unit: 'a week', detail: 'Starts over on Monday.', attrs: ' min="1" max="100"' }),
+      field({ key: 'duplicateWindowDays', label: 'Same job again', type: 'number', unit: 'days', detail: 'Hold an email when they already got one for the same job within this many days.', attrs: ' min="0" max="365"' }),
       subhead('Cc on every email'),
       `<div class="chip-field" id="cc-field">${cc.map((e) => `<span class="chip" data-cc="${esc(e)}">${esc(e)}<button type="button" class="chip__remove" data-cc-remove aria-label="Remove ${esc(e)}">${icon('close')}</button></span>`).join('')}`
         + `<input type="email" id="cc-add" placeholder="${cc.length ? 'Add another…' : 'name@example.com'}" aria-label="Add a Cc address" aria-describedby="cc-message" autocomplete="off"></div>`,
-      footnote('<span id="cc-message" role="status">Press Return after each address. Overrides CC_EMAILS in .env.</span>'),
+      footnote('<span id="cc-message" role="status">Press Return after each address.</span>'),
     ].join(''),
   });
 }
@@ -87,15 +123,18 @@ function watcher() {
   return group({
     title: 'Watcher', id: 'watcher',
     body: row({ label: 'Watch nvoids', detail, ok: paused ? true : age !== null && age < 10 && ok,
-      control: toggle({ on: !paused, url: '/api/pause-watcher', invert: true, label: 'Watch nvoids' }) })
-      + recentListings(),
+      control: toggle({ on: !paused, name: 'watchNvoids', label: 'Watch nvoids' }) })
+      + row({ label: 'Watch Dice', detail: config.diceWatch ? 'Every 20 min: jobs with a recruiter email become drafts, the rest show on Boards.' : 'Off: Dice is not read.',
+        control: toggle({ on: config.diceWatch, name: 'diceWatch', label: 'Watch Dice' }) })
+      + recentListings()
+      + (process.env.ANTHROPIC_API_KEY ? row({ label: 'Claude reads RTRs', detail: config.submissionsAi ? 'On: the text of each RTR email goes to Claude, ID numbers taken out first, to fill gaps in Submissions.' : 'Off: only Runner’s own rules read them.',
+        control: toggle({ on: config.submissionsAi, name: 'submissionsAi', label: 'Claude reads RTRs' }) }) : ''),
   });
 }
 
 /** Recent listings only (src/core/listing-window.js), and Pull to read the whole window from nvoids now. */
 function recentListings() {
   const h = windowHours();
-  if (!h) return row({ label: 'Recent listings only', detail: 'Off: MAX_LISTING_AGE_HOURS is 0 in .env.' });
   const on = windowOn();
   let detail = `Off: every listing shows, however old, and Rescan resumes re-matches them all.`;
   if (on) {
@@ -106,8 +145,9 @@ function recentListings() {
       + (hidden ? ` ${plural(hidden, 'older draft')} hidden.` : '');
   }
   const { backfilling } = pollActivity();
-  return row({ label: 'Recent listings only', detail, control: toggle({ on, url: '/api/listing-window', label: 'Recent listings only' }) })
-    + (on ? row({ label: `Pull the last ${h}h`,
+  return row({ label: 'Recent listings only', detail, control: toggle({ on, name: 'recentListings', label: 'Recent listings only' }) })
+    + (on ? field({ key: 'listingWindowHours', label: 'How recent', type: 'number', unit: 'hours', detail: 'The oldest posting to show and fetch.', attrs: ' min="1" max="720"' })
+      + row({ label: `Pull the last ${h}h`,
       detail: backfilling ? 'Reading nvoids now… this takes a few minutes. New drafts appear in the Queue as they’re made.'
         : `Reads every nvoids posting from the last ${h}h that Runner hasn’t seen yet: fills gaps from while this Mac was off. Takes a few minutes.`,
       control: `<button type="button" class="btn btn--small" ${action('post', '/api/backfill', {}, EL)}${backfilling ? ' disabled' : ''}>Pull</button>` })
@@ -184,7 +224,6 @@ function blocked() {
 }
 
 function data() {
-  const resumes = listResumeFiles();
   const errors = count(`SELECT COUNT(*) n FROM events WHERE level = 'error' AND ts >= datetime('now','localtime','-1 day')`);
   const t0 = ymd(new Date());
   const scraped = count(`SELECT COUNT(*) n FROM jobs WHERE scraped_at >= ? AND source IS NOT 'manual'`, t0);
@@ -198,7 +237,6 @@ function data() {
   return group({
     title: 'Data',
     body: [
-      row({ label: 'Resumes', ok: resumes.length > 0, detail: resumes.length ? `${resumes.length}: ${resumes.map((r) => esc(r.name)).join(', ')}` : `None found in ${esc(config.resumesDir)}` }),
       row({ label: 'Errors in the last 24 hours', ok: errors ? null : true, detail: String(errors), control: smallLink('Log', '/logs?level=error') }),
       row({ label: 'Postings', detail: `Today: ${scraped} read · ${drafted} drafted · ${skipped} skipped${expired ? ` · ${expired} expired` : ''}`, control: smallLink('Open', '/scraped') }),
       row({ label: 'Database', detail: `${size} · ${count('SELECT COUNT(*) n FROM jobs')} postings · ${count('SELECT COUNT(*) n FROM applications')} emails` }),
@@ -213,12 +251,19 @@ export function settingsPage() {
   return `<h1 class="page-title">Settings</h1>
 <div class="stack">
 ${quickActions()}
+${you()}
 ${sending(q)}
 ${watcher()}
+${matching()}
 ${locationsMentioned()}
 ${updates()}
 ${resumeLocks()}
 ${blocked()}
 ${data()}
+</div>
+<div class="save-bar" id="save-bar" role="region" aria-label="Unsaved changes" hidden>
+  <span class="save-bar__text" id="save-message" role="status"></span>
+  <button type="button" class="btn btn--small" ${action('discardSettings')}>Discard</button>
+  <button type="button" class="btn btn--small btn--primary" id="save-settings" ${action('saveSettings')}>Save</button>
 </div>`;
 }

@@ -83,8 +83,8 @@ a.pill:hover { text-decoration: none; }
 .keyword { display: inline-block; margin: 0 var(--space-1) var(--space-1) 0; padding: 0 var(--space-3); border-radius: var(--radius-pill); background: var(--color-fill); font-size: var(--text-sm); line-height: 1.6; }
 .keyword.is-found { background: var(--color-accent-soft); color: var(--color-accent-text); }
 
-/* ── Toast: one message at the bottom centre, with a button or two ───────── */
-.toast {
+/* ── Toast: one message at the bottom centre, with a button or two; and Save and Discard on Settings ───────── */
+:is(.toast, .save-bar) {
   position: fixed;
   z-index: var(--z-toast);
   bottom: calc(var(--space-6) + env(safe-area-inset-bottom));
@@ -102,7 +102,10 @@ a.pill:hover { text-decoration: none; }
   translate: -50% 0;
 }
 .toast[role="alert"] { border-radius: var(--radius-lg); }
-.toast__text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.save-bar { z-index: var(--z-fab); }
+/* A narrow window has no room for both: the floating button steps aside for Save. */
+@media (width < 47.5rem) { body:has(.save-bar:not([hidden])) .fab { display: none; } }
+:is(.toast__text, .save-bar__text) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .toast[role="alert"] .toast__text::before { content: ""; display: inline-block; width: 0.5rem; height: 0.5rem; margin-right: var(--space-2); border-radius: 50%; background: var(--color-bad); vertical-align: 1px; }
 
 @media (width < 47.5rem) {

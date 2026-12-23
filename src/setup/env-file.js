@@ -1,4 +1,4 @@
-// Reading and writing .env files for first-run setup. No Runner imports, so it can be tested on its own.
+// Reading and writing .env files, for first-run setup and for tidying an older .env. No Runner imports, so it can be tested on its own.
 import { readFileSync } from 'node:fs';
 import { parseEnv } from 'node:util';
 

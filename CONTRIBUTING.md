@@ -8,7 +8,7 @@ Thanks for helping. Runner is small and opinionated; these notes keep it that wa
 git clone https://github.com/RaghavaBoppudi/Runner.git && cd Runner
 npm install
 npm test
-npm start            # then http://127.0.0.1:7892/setup; turn on Dry run before trying anything real
+npm start            # then http://127.0.0.1:7892/setup; it starts in Dry run
 ```
 
 Node 22.13 or newer. Runner is plain JavaScript (ES modules), Express, SQLite (`node:sqlite`) and no front-end
@@ -21,13 +21,13 @@ behaviour.
 src/
   index.js            entry: first-run setup if needed, then app.js
   app.js              starts the dashboard, the watchers and the mailer
-  core/               config (.env), the SQLite database, shared text patterns, self-update, the listings window
+  core/               config (the login from .env, fixed values), settings saved from the dashboard, the SQLite database, shared text patterns, self-update, the listings window
   sources/            where postings come from: nvoids (scraper), Dice, pasted JDs, and the pipeline that drafts them
   matching/           resume text, skill vocabulary, matching and the skip filters
   drafts/             the rules checked before a send, and the actions on drafts (approve, skip, re-match…)
   mail/               the email (role, place, template: compose.js), sending (send.js), Cc, Sent history,
                       mail providers, the paced mailer, and what Runner reads from Gmail
-  setup/              the first-run setup page and .env writing (imports nothing from core/)
+  setup/              the first-run setup page and .env writing (loads core/config.js only after .env is written)
   web/
     server.js         Express app: security guard, static files, routes
     routes/           pages.js (HTML), api.js (JSON for the browser), exports.js (CSV)
@@ -61,6 +61,8 @@ and add a component's styles to its own file under `components/` or `pages/`.
   Don't add analytics, remote logging or calls to outside services.
 - **Calm UI.** Follow the existing look: one thing in focus, plain words, no status dots, Apple's spacing and type.
   Labels say what happens in the user's terms, not internal ones.
+- **`.env` is for secrets only.** Something a person would change goes in `src/core/setting-defs.js` and on the
+  Settings page, where nothing is saved until Save (`src/web/settings-form.js`); anything else is a fixed value in `src/core/config.js`.
 - **Tests.** `npm test` must pass. Add a test with any change to parsing (`src/sources/nvoids.js`) or setup. If nvoids
   changes its pages, update the parser *and* add a made-up fixture for the new layout.
 

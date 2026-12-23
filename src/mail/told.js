@@ -1,5 +1,5 @@
 // Where you told each recruiter you live, so a later email for a job somewhere else doesn't contradict it.
-//   From Gmail  1. A sweep of ALL your sent mail, twice a day (TOLD_SWEEP_HOURS, default 8 AM and 7 PM, this Mac's
+//   From Gmail  1. A sweep of ALL your sent mail, twice a day (SWEEP_HOURS, 8 AM and 7 PM, this Mac's
 //                  clock). The first one, right after this feature arrives, reads your whole history; later ones read
 //                  only what's new since the last. A sweep missed while the Mac was asleep or Runner was off runs as
 //                  soon as it's back. Gmail's own search picks the emails ("based in", "located in"…), so a sweep
@@ -82,7 +82,7 @@ export function toldPlaces() {
 
 const addHistory = db.prepare(`INSERT OR IGNORE INTO told_history (address, place, source, said_at, message_id, quote, subject) VALUES (?, ?, ?, ?, ?, ?, ?)`);
 
-const SWEEP_HOURS = String(process.env.TOLD_SWEEP_HOURS ?? '8,19').split(',').map(Number).filter(h => h >= 0 && h < 24).sort((a, b) => a - b);
+const SWEEP_HOURS = [8, 19];
 // Gmail search terms for a sweep: one of these phrases in an email from you. placeIn() then reads the actual sentence.
 // "location" covers every form label (Current Location, Candidate Location, DL Location…).
 const PHRASES = ['location', 'based in', 'based out of', 'located in', 'live in', 'living in', 'residing', 'reside in', 'staying in', 'current city', 'I am in', "I'm in"];
@@ -430,7 +430,7 @@ export function startToldScanner() {
     try {
       const last = getState('told_sweep_at', '');
       const upgrade = getState('told_reader', '') !== READER_VERSION;
-      if (!sweeping && (upgrade || (SWEEP_HOURS.length && (!last || last < lastSlot())))) await runSweep(!last || upgrade);   // first ever, or a better reader = all history
+      if (!sweeping && (upgrade || !last || last < lastSlot())) await runSweep(!last || upgrade);   // first ever, or a better reader = all history
       const todo = staleAddresses().slice(0, 40);
       if (todo.length) await scanAddresses(todo);
       if (getState('told_last_error', '')) setState('told_last_error', '');

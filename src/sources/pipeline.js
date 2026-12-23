@@ -69,7 +69,7 @@ async function processJob(id) {
 export async function makeDraft(job, verdict, { manual = false, matchResult, force = false } = {}) {
   const id = job.id;
   const { ranked, method, jdSkills } = matchResult ?? await rankResumes(job.jd_text || job.title, job.title);
-  if (!ranked.length) { setJobStatus(id, 'no_resume', 'no resumes found in RESUMES_DIR'); logEvent('error', 'no_resume', id, 'No resumes found — check RESUMES_DIR'); return null; }
+  if (!ranked.length) { setJobStatus(id, 'no_resume', 'no resumes in your resume folder'); logEvent('error', 'no_resume', id, 'No resumes found — check the resume folder in Settings'); return null; }
 
   const thin = jdSkills.length < config.minJdSkills;
   const lock = lockFor(job.recruiter_email);
@@ -158,7 +158,7 @@ export async function pollOnce({ force = false, backfill = false } = {}) {
   if (running) return { skipped: true };
   if (getState('watcher_paused', '0') === '1') return { paused: true };
   const br = breakerState();
-  if (!force && br.until > Date.now()) return { breaker: true, retry_in_s: Math.round((br.until - Date.now()) / 1000) };
+  if (!force && br.until > Date.now()) return { breaker: true };
   running = true;
   const started = Date.now();
   try {

@@ -1,7 +1,7 @@
 // Submissions: every RTR you were sent, in your columns: Date (the RTR), Name, Email, Phone Number, IP/Client (yours to
 // fill in), Role, Location ("where the job is - where you told them you live"), License used, Status, and a link to the
-// thread so you can check which licence you sent. Read from Gmail by mail/submissions.js; IP/Client is saved by
-// public/js/pages/submissions.js; /export/submissions.csv is the same sheet.
+// thread so you can check which licence you sent. Read from Gmail by mail/submissions.js; IP/Client and the phone
+// number are saved by public/js/pages/submissions.js; a click anywhere else on a row opens that recruiter's page; /export/submissions.csv is the same sheet.
 import { config } from '../../core/config.js';
 import { gmailLink } from '../../mail/told.js';
 import { NAME_OF } from '../../mail/license.js';
@@ -10,6 +10,7 @@ import { fmtN, shortWhen } from '../format.js';
 import { EL, esc, onChange } from '../html.js';
 import { icon } from '../icons.js';
 import { dataSheet, rescanButton } from '../components/data-sheet.js';
+import { recruiterHref } from './recruiters.js';
 
 function summary(rows, fromRecruiters) {
   const s = submissionsStatus();
@@ -33,7 +34,7 @@ const sheetDate = (ts) => {
 };
 
 /** "Tampa, FL - Florida": where the job is, then where you told them you live; '?' for a side nobody said (the CSV). */
-export const locationLine = (r) => (r.role_location_shown || r.told ? `${r.role_location_shown || '?'} - ${r.told || '?'}` : '');
+const locationLine = (r) => (r.role_location_shown || r.told ? `${r.role_location_shown || '?'} - ${r.told || '?'}` : '');
 const licence = (r) => (r.dl_state ? `${r.dl_state}${r.dl_city ? `, ${r.dl_city}` : ''}` : '');
 const none = (text = '–') => `<span class="data-sheet__none">${esc(text)}</span>`;
 const td = (value, cls = '') => `<td${cls ? ` class="${cls}"` : ''}>${value || none()}</td>`;
@@ -45,11 +46,11 @@ function row(r) {
   const toldFrom = r.told_source && r.told_source !== 'email' ? `Where you live: from ${r.told_source}` : '';
   const dl = r.dl_state ? `<span title="${esc([licence(r), r.dl_file, r.dl_quote].filter(Boolean).join('\n'))}">${esc(NAME_OF[r.dl_state] ?? r.dl_state)}</span>` : '';
   const what = r.docs_message_id ? 'your reply with your documents' : 'the RTR';
-  return `<tr>
+  return `<tr data-href="${recruiterHref(r.sender)}">
   ${td(esc(sheetDate(r.last_at)), 'nowrap')}
   ${td(name, 'sub-col--name')}
-  ${td(`<a href="/recruiter/${encodeURIComponent(r.sender)}">${esc(r.sender)}</a>`, 'sub-col--email')}
-  ${td(r.phone ? esc(r.phone) : '', 'nowrap')}
+  ${td(`<a href="${recruiterHref(r.sender)}">${esc(r.sender)}</a>`, 'sub-col--email')}
+  <td class="data-sheet__input sub-col--phone"><input type="text" inputmode="tel" aria-label="Phone number" placeholder="Add" size="14" maxlength="40" autocomplete="off" value="${esc(r.phone)}" data-phone-of="${esc(r.sender)}" data-read="${esc(r.phone_read)}" ${onChange('saveSubmissionPhone', EL)}>${r.phone ? `<span hidden>${esc(r.phone)} ${r.phone.replace(/\D/g, '')}</span>` : ''}</td>
   <td class="data-sheet__input"><input type="text" aria-label="IP / Client" placeholder="Add" size="10" maxlength="200" value="${esc(r.ip_client)}" ${onChange('saveSubmissionClient', r.id, EL)}></td>
   ${td(role, 'sub-col--role')}
   ${td(place && `<span${toldFrom ? ` title="${esc(toldFrom)}"` : ''}>${esc(place)}</span>`, 'sub-col--place')}
@@ -60,7 +61,7 @@ function row(r) {
 }
 
 const HEAD = ['Date', 'Name', 'Email', 'Phone Number', 'IP/Client', 'Role', 'Location', 'License used', 'Status', 'Thread'];
-const TIPS = { Date: 'When the RTR came', Location: 'Where the job is - where you told them you live', 'License used': 'The state on the driver\'s licence you sent, read on this Mac. Hover a state for the lines it was read from.',
+const TIPS = { Date: 'When the RTR came', 'Phone Number': 'Type or correct a number: it is saved for this recruiter everywhere. Clear it to go back to the one Runner read.', Location: 'Where the job is - where you told them you live', 'License used': 'The state on the driver\'s licence you sent, read on this Mac. Hover a state for the lines it was read from.',
   Thread: 'Your reply with your documents in Gmail (the RTR, if you didn\'t reply)' };
 
 export function submissionsPage() {

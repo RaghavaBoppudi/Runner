@@ -279,7 +279,7 @@ export async function rematch(id) {
   // (Sync Resumes, bulk Re-match) picked a second later.
   const now_ = getApp(app.id);
   if (!now_ || now_.status !== app.status || now_.updated_at !== app.updated_at || now_.resume_folder !== app.resume_folder || now_.body !== app.body) {
-    return { changed: false, folder: now_?.resume_folder ?? app.resume_folder, edited: false, superseded: true };
+    return { changed: false, folder: now_?.resume_folder ?? app.resume_folder, edited: false };
   }
   const edited = app.body !== app.auto_body;
   // An uploaded resume you picked is a deliberate choice, like edited text: keep it, refresh only its score.
@@ -342,7 +342,7 @@ export function rematchSome(ids) {
       }
     } finally {
       rematchRunning = false;
-      saveProgress({ done, total: ids.length, changed, running: false, stopped, finished_at: now() });
+      saveProgress({ done, total: ids.length, changed, running: false, stopped });
       logEvent('info', stopped ? 'rematch_stopped' : 'rematched_all', null, stopped
         ? `Re-match stopped by you after ${done} of ${ids.length} draft(s); ${changed} switched to a better resume`
         : `Re-matched ${done} draft(s); ${changed} switched to a better resume`);
@@ -373,9 +373,10 @@ export function clearStaleRematch() {
 
 // Drafts you haven't approved yet carry no edits (edits are saved on approve), so after the template
 // changes they are simply rebuilt with the current wording. Called at startup.
-export function refreshDrafts() {
+export function refreshDrafts({ keepEdited = false } = {}) {
   let n = 0;
   for (const app of db.prepare(`SELECT * FROM applications WHERE status = 'draft'`).all()) {
+    if (keepEdited && app.body !== app.auto_body) continue;
     const entry = rankingEntry(app, app.resume_folder);
     const d = buildDraft(jobOf(app), entry, { thin: Boolean(app.thin) });
     if (d.body === app.body && d.subject === app.subject) continue;

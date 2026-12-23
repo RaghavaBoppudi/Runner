@@ -1,5 +1,5 @@
 // New email from a job description. Paste a JD anywhere outside a text field (or press the pen button, or pick it in
-// ⌘K): this sheet shows the JD beside what Runner read from it (recruiter, role, location) and any duplicate, before
+// ⌘K): this sheet shows the JD beside what Runner read from it (recruiter, phone, role, location) and any duplicate, before
 // anything is saved. Fix a field if it's wrong, then Add to Ready (⌘↩). A duplicate never blocks: every way forward
 // stays open, and each ends in a draft to review in the Queue.
 import { post } from '../core/api.js';
@@ -17,6 +17,7 @@ const TEMPLATE = `
     <h3 class="sheet__subhead">Read from the job description</h3>
     <div class="form-grid">
       <label for="paste-to">Recruiter</label><input class="input" id="paste-to" type="email" placeholder="No email found: type it">
+      <label for="paste-phone">Phone</label><input class="input" id="paste-phone" type="tel" placeholder="No phone found: type it" autocomplete="off">
       <label for="paste-role">Role</label><input class="input" id="paste-role" type="text">
       <label for="paste-location">Location</label><input class="input" id="paste-location" type="text" placeholder="None">
     </div>
@@ -45,12 +46,12 @@ function build() {
   document.body.append(sheet);
   const $ = (selector) => sheet.querySelector(selector);
   parts = {
-    jd: $('#paste-jd'), to: $('#paste-to'), role: $('#paste-role'), location: $('#paste-location'),
+    jd: $('#paste-jd'), to: $('#paste-to'), phone: $('#paste-phone'), role: $('#paste-role'), location: $('#paste-location'),
     duplicate: $('#paste-duplicate'), message: $('#paste-message'), create: $('#paste-create'),
   };
   $('[data-paste-cancel]').addEventListener('click', () => closeDialog(sheet));
   parts.jd.addEventListener('input', schedulePreview);
-  for (const field of [parts.to, parts.role, parts.location]) {
+  for (const field of [parts.to, parts.phone, parts.role, parts.location]) {
     field.addEventListener('input', () => { edited.add(field); schedulePreview(); });
   }
   parts.create.addEventListener('click', () => submit());
@@ -88,6 +89,7 @@ async function preview() {
   if (p.ok === false) { say('Could not read the job description.', true); return; }
   if (p.short) { say(parts.jd.value.trim() ? 'This looks too short for a full job description.' : ''); showDuplicate(null); return; }
   if (!edited.has(parts.to)) parts.to.value = p.to_email || '';
+  if (!edited.has(parts.phone)) parts.phone.value = p.phone || '';
   if (!edited.has(parts.role)) parts.role.value = p.title || '';
   if (!edited.has(parts.location)) parts.location.value = p.location || '';
   if (p.blocked) say(`${p.to_email} is on your Blocked list (“${p.blocked}”).`, true);
@@ -128,6 +130,7 @@ async function submit(mode = '') {
   say('Matching resumes…');
   const reply = await post('/api/manual', {
     ...fields(), to_email: parts.to.value, title: parts.role.value, location: parts.location.value,
+    phone: edited.has(parts.phone) ? parts.phone.value : '',   // one Runner read is not yours: don't pin it
     replace: mode === 'replace', force: mode === 'force',
   });
   for (const b of buttons) b.disabled = false;
@@ -141,7 +144,7 @@ async function submit(mode = '') {
 export function openPasteSheet(text = '') {
   if (!sheet) build();
   edited.clear();
-  for (const field of [parts.to, parts.role, parts.location]) field.value = '';
+  for (const field of [parts.to, parts.phone, parts.role, parts.location]) field.value = '';
   parts.jd.value = text;
   parts.jd.scrollTop = 0;
   parts.duplicate.hidden = true;

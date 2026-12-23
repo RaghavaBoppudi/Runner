@@ -6,6 +6,7 @@ import { db } from '../../core/db.js';
 import { VENDOR_STATUSES } from '../../drafts/actions.js';
 import { FREE_MAIL, lockFor, lockLabel, parseVendor } from '../../drafts/rules.js';
 import { cityState } from '../../mail/place.js';
+import { typedPhoneFor } from '../../mail/phones.js';
 import { auditStatus } from '../../mail/recruiter-audit.js';
 import { gmailLink, toldFor, toldHistory, toldPlaces } from '../../mail/told.js';
 import { blockedAddress } from '../../matching/filters.js';
@@ -18,7 +19,7 @@ import { icon } from '../icons.js';
 import { notFound } from '../layout.js';
 import { recruiterDetail, recruiterDetails, recruiterRoster } from '../queries.js';
 
-const recruiterHref = (address) => `/recruiter/${encodeURIComponent(String(address).toLowerCase())}`;
+export const recruiterHref = (address) => `/recruiter/${encodeURIComponent(String(address).toLowerCase())}`;
 
 /** One line on where the list comes from, and how far the Gmail audit has got. */
 function auditSummary(total) {
@@ -42,7 +43,7 @@ export function recruitersPage() {
     const status = statuses.get(addr);
     const places = told.get(addr) ?? [];
     const { name, phone } = details.get(addr);
-    return `<tr>
+    return `<tr data-href="${recruiterHref(addr)}">
   <td class="rec-col--name"><a class="data-sheet__strong" href="${recruiterHref(addr)}">${esc(name || addr.split('@')[0])}</a>${status ? `<span class="data-sheet__sub">${esc(VENDOR_STATUSES[status.status])}</span>` : ''}</td>
   <td class="rec-col--email"><a href="${recruiterHref(addr)}">${esc(addr)}</a></td>
   <td class="rec-col--places">${places.length ? places.map(esc).join('<br>') : '<span class="data-sheet__none">–</span>'}</td>
@@ -91,6 +92,7 @@ export function recruiterPage(rawAddress) {
   const vendor = parseVendor(address);
   if (!vendor) return notFound(`“${esc(rawAddress)}” isn't an email address.`);
   const { name, phone } = recruiterDetail(address);
+  const typedPhone = typedPhoneFor(address);
   const company = db.prepare(`SELECT company FROM jobs WHERE lower(recruiter_email) = ? AND coalesce(company, '') != '' ORDER BY id DESC LIMIT 1`).get(address)?.company ?? '';
   const status = db.prepare(`SELECT * FROM vendor_status WHERE address = ?`).get(address);
   const lock = lockFor(address);
@@ -126,6 +128,11 @@ export function recruiterPage(rawAddress) {
   <div class="facts">${facts}</div>
 </header>
 <div class="stack">
+${group({ title: 'Phone number',
+    body: row({ label: phone ? `<a href="${telHref(phone)}">${esc(phone)}</a>` : '<span class="muted">None found.</span>',
+      detail: typedPhone ? 'Typed by you. Clear the box and save to go back to the one Runner found, if any.' : `${phone ? 'Read from their emails or postings. ' : ''}One you type here shows everywhere for this recruiter.`,
+      control: `<label class="visually-hidden" for="recruiter-phone">Phone number</label><input type="text" inputmode="tel" id="recruiter-phone" class="input--city" value="${esc(typedPhone)}" placeholder="(212) 555-0123" autocomplete="off">`
+        + `<button type="button" class="btn btn--small" ${action('saveRecruiterPhone', EL)}>Save</button>` }) })}
 ${group({ title: 'Location mentioned', aside: history.length ? plural(history.length, 'time') : '',
     body: (history.map(toldRow).join('') || row({ label: '<span class="muted">Not found in your sent Gmail.</span>' }))
       + row({ label: 'Mentioned somewhere else?', detail: 'On a call or WhatsApp. This beats Gmail until you clear it.',

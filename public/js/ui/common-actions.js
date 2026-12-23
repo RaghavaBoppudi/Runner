@@ -16,25 +16,6 @@ export async function post(url, data = {}, button = null, confirmText = '') {
   if (button) button.disabled = false;
 }
 
-/**
- * A settings switch. The thumb finishes sliding before the page reloads; on failure it slides back. invert: the
- * switch shows the opposite of the setting it sends ("Send approved emails" on = sending not paused).
- */
-export async function flip(input, url, invert = false) {
-  const started = performance.now();
-  input.disabled = true;
-  const reply = await postJSON(url, { on: invert ? !input.checked : input.checked });
-  if (!reply.ok) {
-    input.checked = !input.checked;
-    input.disabled = false;
-    alert(reply.error || 'That didn’t work.');
-    return;
-  }
-  const remaining = 160 - (performance.now() - started);
-  if (remaining > 0) await new Promise((resolve) => setTimeout(resolve, remaining));
-  location.reload();
-}
-
 /** Take an approved email out of the send line and open it in Ready to edit. */
 export async function stopQueued(id, button) {
   if (button) button.disabled = true;
@@ -82,13 +63,12 @@ export async function copyText(button, text) {
   setTimeout(() => setLabel(button, 'Copy'), 1200);
 }
 
-// Board searches and Dice jobs open in Firefox on the Mac, through the server. ⌘/Ctrl/Shift/middle clicks, and any
-// visit from another device, keep the browser's own behaviour. If Firefox can't be opened, say why and open it here.
-const onThisMac = () => /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+// Board searches and Dice jobs open in Firefox on the Mac, through the server. ⌘/Ctrl/Shift/middle clicks
+// keep the browser's own behaviour. If Firefox can't be opened, say why and open it here.
 
 function openInFirefox(event, url, data) {
   const link = event.target.closest('a');
-  if (!link || !plainClick(event) || !onThisMac()) return true;
+  if (!link || !plainClick(event)) return true;
   const fallback = () => window.open(link.href, '_blank', 'noopener');
   postJSON(url, data).then((reply) => { if (!reply.ok) { alert(reply.error || 'Could not open Firefox.'); fallback(); } });
   return false;

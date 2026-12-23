@@ -1,6 +1,6 @@
 // Controls name what they do as data instead of inline script (see src/web/html.js):
 //   data-action='["approveCard", 12, "@el"]'   runs on click
-//   data-change='["flip", "@el", "/api/dry-run", false]'   runs on change
+//   data-change='["saveTold", "@el"]'   runs on change
 // The first item names a function registered here; the rest are its arguments, with "@el" standing for the control
 // and "@event" for the DOM event. Only registered functions can be called, so the Content-Security-Policy can forbid
 // inline script entirely. A function that returns false cancels the event's default (a link is not followed).

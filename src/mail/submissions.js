@@ -27,9 +27,10 @@ import { getCcEmails } from './cc.js';
 import { bodyOf, gmailAfter, htmlToText, withAllMail } from './gmail.js';
 import { licenseState } from './license.js';
 import { cityState } from './place.js';
-import { headerMap, isAutomated, isBulk } from './recruiter-audit.js';
+import { headerMap, isAutomated, isBulk, people } from './recruiter-audit.js';
 import { NAMES_ROLE, findRole } from './role.js';
 import { escapeRegExp } from '../core/text.js';
+import { typedPhoneFor } from './phones.js';
 import { findStatement, gmailPhoneFor, ownHtml, ownText, toldHistory } from './told.js';
 import { aiRead } from './submissions-ai.js';
 
@@ -42,12 +43,6 @@ CREATE TABLE IF NOT EXISTS submissions (
   origin_name     TEXT,
   role            TEXT NOT NULL,
   role_key        TEXT NOT NULL,                  -- role, lowercase, letters and digits only: what "same role" means
-  client          TEXT,                           -- "Client: …" in the RTR, when it names one
-  vendor_company  TEXT,                           -- the sender's company, from their signature (else their email domain)
-  prime_vendor    TEXT,                           -- "Implementation Partner: …" / "Prime Vendor: …" in the RTR
-  resume_used     TEXT,                           -- the resume file you sent them
-  pp_asked        INTEGER,                        -- they asked for your passport number
-  diploma_sent_at TEXT,                           -- you sent a diploma / degree copy
   job_location    TEXT,                           -- where the job is, when the RTR says
   subject         TEXT,
   phone           TEXT,                           -- from the sender's signature in the RTR
@@ -59,20 +54,15 @@ CREATE TABLE IF NOT EXISTS submissions (
   message_id      TEXT,                           -- Message-ID of the newest RTR, for the Gmail link
   docs_at         TEXT,                           -- your reply with attachments: when
   docs_message_id TEXT,
-  docs_files      TEXT,                           -- its attachment names, comma-separated
   told            TEXT,                           -- where you told them you live, from that reply or its skill matrix
-  told_quote      TEXT,
   told_source     TEXT,                           -- email | <attachment name>
   dl_state        TEXT,                           -- state on the licence you attached (OCR), 'TX'
   dl_city         TEXT,
   dl_file         TEXT,
   dl_quote        TEXT,                           -- the licence lines the state and city were read from
-  i94             TEXT,                           -- they asked for your I-94 ('asked') or couldn't pull it ('unable')
-  i94_sent_at     TEXT,                           -- you sent an I-94 copy
   status          TEXT,                           -- "RTR sent - unable to pull i94 - DL, visa and i94 copy sent"
   role_found      TEXT,                           -- the role from the email the RTR replied to, or Claude, when the RTR doesn't name it
   role_location   TEXT,                           -- where the job is: "Location:" in the RTR or the email it replied to
-  docs_kinds      TEXT,                           -- what you sent: 'dl,visa,i94,diploma,passport,matrix,resume,details,other'
   ai              TEXT,                           -- Claude's reading (submissions-ai.js), as JSON, when it's on
   no_rtr          INTEGER,                        -- found from your sent mail: you sent them documents, and no RTR came
   checked_at      TEXT,                           -- last look for your reply
@@ -83,10 +73,10 @@ CREATE TABLE IF NOT EXISTS submission_files (
   key    TEXT PRIMARY KEY,                        -- <Message-ID>#<part>: one attachment already read
   result TEXT NOT NULL                            -- what it told, as JSON (readAttachment)
 );
--- Your Notes, by Gmail thread, so they survive Runner reading your mail again with new rules (rows are rebuilt then).
+-- What you typed in, by Gmail thread, so it survives Runner reading your mail again with new rules (rows are rebuilt then).
 CREATE TABLE IF NOT EXISTS submission_notes (
   thread_id  TEXT PRIMARY KEY,
-  notes      TEXT NOT NULL,
+  notes      TEXT NOT NULL,                       -- from an earlier Notes column; '' now
   ip_client  TEXT,                                -- the IP / client you typed in
   updated_at TEXT NOT NULL
 );
@@ -94,19 +84,14 @@ CREATE TABLE IF NOT EXISTS submission_threads (
   thread_id     TEXT PRIMARY KEY,                 -- one row per Gmail thread already counted
   submission_id INTEGER NOT NULL
 );`);
-// Columns added after the table first shipped.
-for (const [col, type] of [['i94', 'TEXT'], ['i94_sent_at', 'TEXT'], ['status', 'TEXT'], ['dl_quote', 'TEXT'], ['origin', 'TEXT'], ['origin_name', 'TEXT'],
-  ['vendor_company', 'TEXT'], ['prime_vendor', 'TEXT'], ['resume_used', 'TEXT'], ['pp_asked', 'INTEGER'], ['diploma_sent_at', 'TEXT'],
-  ['role_found', 'TEXT'], ['role_location', 'TEXT'], ['docs_kinds', 'TEXT'], ['ai', 'TEXT'], ['no_rtr', 'INTEGER']]) {
-  if (!db.prepare(`PRAGMA table_info(submissions)`).all().some((c) => c.name === col)) db.exec(`ALTER TABLE submissions ADD COLUMN ${col} ${type}`);
-}
-if (!db.prepare(`PRAGMA table_info(submission_notes)`).all().some((c) => c.name === 'ip_client')) db.exec(`ALTER TABLE submission_notes ADD COLUMN ip_client TEXT`);
+// A column added after the table first shipped.
+if (!db.prepare(`PRAGMA table_info(submissions)`).all().some((c) => c.name === 'no_rtr')) db.exec(`ALTER TABLE submissions ADD COLUMN no_rtr INTEGER`);
 
 // Gmail's search, wide; isRtr below decides. Your own mail is left out here and again by address.
 const QUERY = '{rtr "right to represent" "right-to-represent"} -from:me -in:chats -category:social -category:forums';
 const RTR = /\brtr\b|right[\s-]+to[\s-]+represent/i;
 // Bump when the rules change, so the next pass reads all your mail again with them.
-const RULES_VERSION = 10;
+const RULES_VERSION = 11;
 
 const BATCH = 100, PER_PASS = 500, LOOKUPS_PER_PASS = 20;
 const CATCH_UP_SECONDS = 5, IDLE_MINUTES = 15;   // short waits while the first read is still going
@@ -168,13 +153,12 @@ function rawRole(subject, text, me) {
   if (head && (NAMES_ROLE(head) || ROLE_ISH.test(head)) && !isMe(head)) return head;
   return 'Role not named';
 }
-export const roleKey = (role) => String(role).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+const roleKey = (role) => String(role).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 // A labelled value in the RTR: "End Client: Delta Airlines", "Implementation Partner - Xebia", "for CLIENT: T-Mobile".
 const labelled = (text, label) => {
   const m = new RegExp(String.raw`(?:^|[\s(|,;])(?:${label})\s*(?:name)?\s*[:\-–]+\s*([^\n|;]{2,80})`, 'im').exec(String(text ?? '').replace(/[*_]+/g, '').slice(0, MAX_TEXT));
   return m ? m[1].replace(/\s{2,}.*$|\s+(?:location|rate|duration|role|position|job)\s*[:\-–].*$/i, '').replace(/[.,\s]+$/, '').trim() : '';
 };
-const CLIENT_LABEL = String.raw`end\s+client|client`;
 const ROLE_LABEL = String.raw`job\s+title|position\s+title|title\s+of\s+the\s+(?:position|role)|position|role|job\s+role`;
 const LOCATION_LABEL = String.raw`job\s+location|work\s+location|location`;
 /** Where the job is, from a "Location:" line: "Tampa, FL and Colorado". '' when there's none. */
@@ -185,36 +169,6 @@ export function roleLocationIn(text) {
   const clean = place.replace(/\s*\b[A-Za-z][\w ]{0,15}:.*$/, '').trim();
   return clean && !/^(?:tbd|n\/?a|-+)$/i.test(clean) ? clean.slice(0, 60) : '';
 }
-const PRIME_LABEL = String.raw`prime\s+vendor|implementation\s+partner|implementing\s+partner|implementation\s+vendor|\bIP\b|prime`;
-/** { client, prime } from an RTR: labels first; "Client: Tech Mahindra / Cisco" is partner / client. */
-export function partiesIn(text) {
-  let client = labelled(text, CLIENT_LABEL), prime = labelled(text, PRIME_LABEL);
-  const both = /^(.{2,40}?)\s*\/\s*(.{2,40})$/.exec(client);
-  if (both && !prime) [prime, client] = [both[1].trim(), both[2].trim()];
-  return { client: client.slice(0, 60), prime: prime.slice(0, 60) };
-}
-export const clientIn = (text) => partiesIn(text).client;
-
-const COMPANY_WORD = /\b(?:inc|llc|l\.l\.c|corp(?:oration)?|ltd|limited|technologies|technology|tech|solutions|systems|consulting|consultants|group|global|software|services|infotech|infosystems|labs|staffing|partners|enterprises)\b\.?/i;
-const NOT_COMPANY = /@|https?:|www\.|\d{3}.*\d{4}|client|implementation|position|role\b|c2c|w2|rate|duration|location|confidential|disclaimer|unsubscribe|recruit(?:er|ing)\s*$/i;
-/**
- * The sender's company: the line in their signature that reads like one ("GTech LLC", "Brillas Technologies Inc"),
- * else their email domain ("greattechglobal.com" → "Greattechglobal"). Free-mail senders have no company.
- */
-export function companyOf(ownWordsText, address) {
-  const lines = String(ownWordsText ?? '').split('\n').map((l) => l.replace(/^[\s|•\-–]+|[\s|•]+$/g, '').trim()).filter(Boolean);
-  for (const line of lines.slice(-15)) {
-    if (line.length <= 60 && COMPANY_WORD.test(line) && !NOT_COMPANY.test(line) && line.split(/\s+/).length <= 7) return line.replace(/\s*\|.*$/, '');
-  }
-  const domain = String(address ?? '').split('@')[1] ?? '';
-  if (!domain || FREE_MAIL.has(domain)) return '';
-  const label = domain.split('.').slice(-2, -1)[0] ?? '';
-  return label ? label.charAt(0).toUpperCase() + label.slice(1) : '';
-}
-
-const people = (list) => (list ?? []).map((p) => ({ address: String(p.address ?? '').trim().toLowerCase(), name: String(p.name ?? '').trim() }))
-  .filter((p) => p.address.includes('@'));
-
 // Your own addresses: mailbox, sender, and other addresses of yours the recruiter audit learned. Not the Cc list: RTRs
 // from your recruiters are kept too, and sorted at read time (submissionRows), so adding or removing someone in
 // Settings → Cc re-sorts the page at once, with nothing to re-read.
@@ -248,7 +202,7 @@ const bySenderRole = db.prepare(`SELECT * FROM submissions WHERE sender = ? AND 
  * Adds one RTR email (already known to be one) to the table. rtr: { sender, name, subject, text, at, messageId,
  * threadId, phone }. Returns 'new' | 'repeat' | 'seen'.
  */
-export function recordRtr(rtr) {
+function recordRtr(rtr) {
   if (rtr.threadId && threadSeen.get(rtr.threadId)) return 'seen';   // another email in a thread already counted
   const role = rtrRole(rtr.subject, rtr.text);
   // A passed-along RTR is keyed by who it came from too, so two vendors' RTRs relayed by one recruiter stay apart.
@@ -256,24 +210,22 @@ export function recordRtr(rtr) {
   const unnamed = role === 'Role not named';
   const key = `${rtr.noRtr ? 'no rtr: ' : ''}${unnamed ? `role not named${rtr.threadId ? ` #${rtr.threadId}` : ''}` : roleKey(role)}${rtr.origin ? ` via ${rtr.origin}` : ''}`;
   const existing = bySenderRole.get(rtr.sender, key);
-  const parties = partiesIn(rtr.text);
   let id, result;
   if (existing) {
     const newer = rtr.at >= existing.last_at;
     db.prepare(`UPDATE submissions SET rtr_count = rtr_count + 1, first_at = min(first_at, :at), last_at = max(last_at, :at),
                 thread_id = CASE WHEN :newer THEN :threadId ELSE thread_id END, thread_at = CASE WHEN :newer THEN :at ELSE thread_at END,
                 message_id = CASE WHEN :newer THEN :messageId ELSE message_id END, subject = CASE WHEN :newer THEN :subject ELSE subject END,
-                phone = coalesce(phone, :phone), client = coalesce(nullif(client, ''), :client), job_location = coalesce(nullif(job_location, ''), :place),
-                prime_vendor = coalesce(nullif(prime_vendor, ''), :prime), vendor_company = coalesce(nullif(vendor_company, ''), :company),
+                phone = coalesce(phone, :phone), job_location = coalesce(nullif(job_location, ''), :place),
                 sender_name = CASE WHEN :newer AND :name != '' THEN :name ELSE sender_name END, checked_at = CASE WHEN :newer THEN NULL ELSE checked_at END,
                 updated_at = :now WHERE id = :id`)
       .run({ at: rtr.at, newer: newer ? 1 : 0, threadId: rtr.threadId ?? null, messageId: rtr.messageId ?? null, subject: rtr.subject ?? '',
-        phone: rtr.phone || null, client: parties.client, prime: parties.prime, company: rtr.company ?? '', place: cityState({ title: rtr.subject, jd_text: rtr.text }) || '', name: rtr.name ?? '', now: now(), id: existing.id });
+        phone: rtr.phone || null, place: cityState({ title: rtr.subject, jd_text: rtr.text }) || '', name: rtr.name ?? '', now: now(), id: existing.id });
     id = existing.id; result = 'repeat';
   } else {
-    id = db.prepare(`INSERT INTO submissions (sender, sender_name, origin, origin_name, role, role_key, client, prime_vendor, vendor_company, job_location, subject, phone, first_at, last_at, thread_id, thread_at, message_id, no_rtr, updated_at)
-                     VALUES (:sender, :name, :origin, :originName, :role, :key, :client, :prime, :company, :place, :subject, :phone, :at, :at, :threadId, :at, :messageId, :noRtr, :now)`)
-      .run({ sender: rtr.sender, name: rtr.name ?? '', origin: rtr.origin ?? null, originName: rtr.originName ?? null, role, key, client: parties.client, prime: parties.prime, company: rtr.company ?? '', place: cityState({ title: rtr.subject, jd_text: rtr.text }) || '',
+    id = db.prepare(`INSERT INTO submissions (sender, sender_name, origin, origin_name, role, role_key, job_location, subject, phone, first_at, last_at, thread_id, thread_at, message_id, no_rtr, updated_at)
+                     VALUES (:sender, :name, :origin, :originName, :role, :key, :place, :subject, :phone, :at, :at, :threadId, :at, :messageId, :noRtr, :now)`)
+      .run({ sender: rtr.sender, name: rtr.name ?? '', origin: rtr.origin ?? null, originName: rtr.originName ?? null, role, key, place: cityState({ title: rtr.subject, jd_text: rtr.text }) || '',
         subject: rtr.subject ?? '', phone: rtr.phone || null, at: rtr.at, threadId: rtr.threadId ?? null, messageId: rtr.messageId ?? null, noRtr: rtr.noRtr ? 1 : null, now: now() }).lastInsertRowid;
     result = 'new';
   }
@@ -284,11 +236,13 @@ export function recordRtr(rtr) {
 // ── Attachments ─────────────────────────────────────────────────────────────
 
 /** A message's attachments from its bodyStructure: [{ part, name, type, size }]. */
-export function attachmentsOf(node, out = []) {
+function attachmentsOf(node, out = []) {
   if (!node) return out;
   const name = node.dispositionParameters?.filename ?? node.parameters?.name ?? '';
   if (!node.childNodes?.length && (node.disposition === 'attachment' || (name && !/^text\//.test(node.type ?? ''))))
-    out.push({ part: node.part ?? '1', name: name || 'attachment', type: node.type ?? '', size: node.size ?? 0 });
+    out.push({ part: node.part ?? '1', name: name || 'attachment', type: node.type ?? '', size: node.size ?? 0,
+      // Shown inside the email's text (a pasted picture, a signature's logo) rather than attached to it.
+      inline: node.disposition === 'inline' || (node.disposition !== 'attachment' && Boolean(node.id)) || /^\d+\.\d/.test(String(node.part ?? '')) });
   for (const c of node.childNodes ?? []) attachmentsOf(c, out);
   return out;
 }
@@ -359,11 +313,24 @@ const ownWords = (body) => ownText(body.plain || htmlToText(ownHtml(body.html)))
 // or a file called resume/CV, with no word in its name that says ID, visa, licence or form. Pictures always count.
 const DOC_WORD = /skill|matrix|\bsm\b|candidate|detail|form|\bdl\b|driv|licen|visa|i[\s_-]?94|\bead\b|\bgc\b|green|passport|h-?1b|i-?797|rtr|\bid\b|scan|document|stamp|approval/i;
 const isResume = (f) => !DOC_WORD.test(f.name) && (/\.docx?$/i.test(f.name) || (/\.pdf$/i.test(f.name) && /resume|\bcv\b/i.test(f.name)));
-// A logo or signature picture ("image001.png", a small inline image): not something you sent.
-export const isSignatureImage = (f) => /^image\//i.test(f.type ?? '') || /\.(png|jpe?g|gif)$/i.test(f.name)
-  ? (/^(image|logo|outlook|signature)[\w-]*\.(png|jpe?g|gif)$/i.test(f.name) && (f.size ?? 0) < 120_000) || (f.size > 0 && f.size < 15_000)
+const isPicture = (f) => /^image\//i.test(f.type ?? '') || /\.(png|jpe?g|gif|heic|webp)$/i.test(f.name);
+// A logo or signature picture ("image001.png", "linkedinlogo_<id>.png", a small inline image): not something you sent.
+// Signature tools name their pictures with a long id, and quoting a vendor's email carries them into your reply.
+const SIGNATURE_NAME = /signature|\blogo|logo[\W_]|linkedin|facebook|twitter|instagram|banner|powered_by|@2x|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+const isSignatureImage = (f) => isPicture(f)
+  ? SIGNATURE_NAME.test(f.name) || (/^(image|outlook)[\w-]*\.(png|jpe?g|gif)$/i.test(f.name) && (f.size ?? 0) < 120_000) || (f.size > 0 && f.size < 15_000)
   : false;
-export const carriesDocs = (files) => files.some((f) => !isResume(f) && !isSignatureImage(f));
+// A picture inside the email's text counts only when it reads as a document (a pasted DL photo); anything else there
+// (a screenshot, someone's banner) isn't something you sent them.
+const isEmbeddedPicture = (f) => isPicture(f) && Boolean(f.inline);
+export const carriesDocs = (files) => files.some((f) => !isResume(f) && !isSignatureImage(f) && !isEmbeddedPicture(f));
+const IDENTIFIED = (got) => Boolean(got.dl || got.visa || got.passport || got.i94 || got.diploma);
+// carriesDocs, or a picture in the text that reads as a document. Reads those pictures (cached), so call it last.
+async function sendsDocs(client, m, files) {
+  if (carriesDocs(files)) return true;
+  for (const f of files.filter((x) => isEmbeddedPicture(x) && !isSignatureImage(x))) if (IDENTIFIED(await readCached(client, m, f))) return true;
+  return false;
+}
 
 // I-94: their asking for it, their saying they can't pull it, and you sending a copy.
 // "I-94", or the CBP site's own words for it ("travel history", "arrival record").
@@ -380,7 +347,7 @@ const DETAIL_LABELS = /^\s*\W*(?:full\s+(?:legal\s+)?name|date\s+of\s+birth|dob|
 const hasDetails = (text) => (String(text).match(DETAIL_LABELS) ?? []).length >= 3;
 // An ID typed into your own words: "Passport Number: P123…", "DOB: …", "Last 4 SSN", "DL No …". Your signature never has these.
 const TYPED_ID = /\b(?:passport\s*(?:number|no\.?|#)|pp\s*(?:number|no\.?|#)|date\s+of\s+birth|d\.?o\.?b\b|ssn\b|last\s*4|(?:dl|driver'?s?\s+licen[cs]e)\s*(?:number|no\.?|#)|i-?94\s*(?:number|no\.?|#))\s*[:\-–#]?\s*\S/i;
-export const typedIds = (text) => TYPED_ID.test(String(text ?? ''));
+const typedIds = (text) => TYPED_ID.test(String(text ?? ''));
 // Which IDs you typed out, for the Status column.
 const TYPED_NAMES = { ppnumber: 'passport number', dob: 'date of birth', ssn: 'SSN', dlnumber: 'DL number', i94number: 'i94 number' };
 const TYPED_KIND = {
@@ -390,7 +357,7 @@ const TYPED_KIND = {
   dlnumber: /\b(?:dl|driver'?s?\s+licen[cs]e)\s*(?:number|no\.?|#)\s*[:\-–#]?\s*[A-Z0-9]/i,
   i94number: /\bi-?94\s*(?:number|no\.?|#)\s*[:\-–#]?\s*[A-Z0-9]/i,
 };
-export const typedKinds = (text) => Object.keys(TYPED_KIND).filter((k) => TYPED_KIND[k].test(String(text ?? '')));
+const typedKinds = (text) => Object.keys(TYPED_KIND).filter((k) => TYPED_KIND[k].test(String(text ?? '')));
 /** What their own words (quotes cut) say about the I-94: 'unable' | 'asked' | ''. */
 export function i94Ask(text) {
   const t = String(text ?? '');
@@ -400,7 +367,7 @@ const COPY_NAMES = { dl: 'DL', visa: 'visa', i94: 'i94', passport: 'passport', d
 const andList = (a) => (a.length > 1 ? `${a.slice(0, -1).join(', ')} and ${a.at(-1)}` : a[0] ?? '');
 /**
  * The Status column, in your sheet's words: "RTR sent - unable to pull i94 - PP number requested - DL, visa and i94
- * copy sent - skill matrix sent". kinds: what you sent (docs_kinds).
+ * copy sent - skill matrix sent". kinds: what you sent, as kindByName and typedKinds name it.
  */
 export function statusLine(ask, kinds = [], { pp = false, noRtr = false, files = [] } = {}) {
   const has = new Set(kinds);
@@ -431,7 +398,7 @@ const PASSPORT_DOCUMENT = /\bpassport\s+no|type\s*\/?\s*country\s+code|p<[a-z]{3
 const DIPLOMA_DOCUMENT = /\bdiploma\b|bachelor\s+of|master\s+of|degree\s+of|has\s+conferred|conferred\s+upon|transcript\s+of\s+record/i;
 const DIPLOMA_NAME = /diploma|degree|transcript|bachelor|master'?s|\bbtech\b|\bmtech\b|\bms\b|\bbs\b|graduation|certificate/i;
 const PP_ASK = /\bpassport\s*(?:number|no\.?|#)|\bPP\s*(?:number|no\.?|#)|passport\s+details/i;
-export const isResumeFile = (name) => /\.(?:docx?|pdf)$/i.test(name) && (/resume|\bcv\b/i.test(name) || (/\.docx?$/i.test(name) && !DOC_WORD.test(name)));
+const isResumeFile = (name) => /\.(?:docx?|pdf)$/i.test(name) && (/resume|\bcv\b/i.test(name) || (/\.docx?$/i.test(name) && !DOC_WORD.test(name)));
 
 /**
  * Every email that belongs to one RTR: its whole thread, plus separate emails between you and that sender (anyone at
@@ -540,7 +507,7 @@ async function lookUp(client, sub, mine) {
   let ask = '';
   const raise = (a) => { if (a === 'unable' || (a === 'asked' && !ask)) ask = a; };
   let told = null, toldSource = '', dl = null, dlFile = '', first = null, pp = false;
-  const files = [], kinds = new Set(), unnamed = new Set(), replies = [];
+  const kinds = new Set(), unnamed = new Set(), replies = [];
   let rtrText = '';
   for (const m of emails) {
     const body = await bodyOf(client, m);
@@ -553,7 +520,7 @@ async function lookUp(client, sub, mine) {
     const list = attachmentsOf(m.bodyStructure);
     const details = hasDetails(words);
     const typed = typedIds(words);
-    if (!(inThread ? list.length > 0 || details || typed : carriesDocs(list) || typed)) continue;
+    if (!(inThread ? list.length > 0 || details || typed : typed || await sendsDocs(client, m, list))) continue;
     first ??= m;
     replies.push(words);
     if (details) kinds.add('details');
@@ -561,13 +528,13 @@ async function lookUp(client, sub, mine) {
     for (const k of ids) kinds.add(k);
     if (typed && !details && !ids.length) kinds.add('details');
     if (!told) { told = findStatement(body); if (told) toldSource = 'email'; }
-    files.push(...list.map((a) => a.name));
     if (list.length && sendsI94(words)) kinds.add('i94');
     for (const a of [...list].filter((f) => !isSignatureImage(f)).sort((x, y) => formFirst(x) - formFirst(y))) {   // logos: not worth reading
       const got = await readCached(client, m, a);
       if (got.told && !told) { told = got.told; toldSource = a.name; }
       if (got.dl && !dl) { dl = got.dl; dlFile = a.name; }
       const kind = got.dl ? 'dl' : got.i94 ? 'i94' : got.visa ? 'visa' : got.passport ? 'passport' : got.diploma ? 'diploma' : got.told ? 'matrix' : kindByName(a.name) || 'other';
+      if (kind === 'other' && isEmbeddedPicture(a)) continue;   // a picture in the text that isn't a document
       if (kind !== 'other' || !isSignatureImage(a)) kinds.add(kind);
       if (kind === 'other' && sendsI94(words)) kinds.add('i94');   // "attached is my I-94": the file is it
       else if (kind === 'other' && !isSignatureImage(a)) unnamed.add(a.name);
@@ -592,28 +559,21 @@ async function lookUp(client, sub, mine) {
     if (ai.i94 && !ask) raise(ai.i94);
     if (ai.passport_number_asked) pp = true;
   }
-  const kindList = [...kinds];
-  const status = statusLine(ask, kindList, { pp, noRtr: Boolean(sub.no_rtr), files: [...unnamed] });
-  db.prepare(`UPDATE submissions SET docs_at = ?, docs_message_id = ?, docs_files = ?, docs_kinds = ?, told = ?, told_quote = ?, told_source = ?,
-              dl_state = ?, dl_city = ?, dl_file = ?, dl_quote = ?, i94 = ?, i94_sent_at = ?, diploma_sent_at = ?, pp_asked = ?, resume_used = ?,
+  const status = statusLine(ask, [...kinds], { pp, noRtr: Boolean(sub.no_rtr), files: [...unnamed] });
+  db.prepare(`UPDATE submissions SET docs_at = ?, docs_message_id = ?, told = ?, told_source = ?, dl_state = ?, dl_city = ?, dl_file = ?, dl_quote = ?,
               role_found = ?, role_location = ?, ai = ?, status = ?, checked_at = ?, updated_at = ? WHERE id = ?`)
-    .run(first ? localTime(first) : null, first?.envelope?.messageId ?? null, [...new Set(files)].join(', ') || null, kindList.join(',') || null,
-      told?.place ?? null, told?.quote ?? null, toldSource || null, dl?.state ?? null, dl?.city || null, dlFile || null, dl?.quote || null, ask || null,
-      kinds.has('i94') && first ? localTime(first) : null, kinds.has('diploma') && first ? localTime(first) : null, pp ? 1 : 0,
-      files.find((f) => isResumeFile(f)) ?? null, roleFound || null, roleLocation || null, ai ? JSON.stringify(ai) : null,
+    .run(first ? localTime(first) : null, first?.envelope?.messageId ?? null, told?.place ?? null, toldSource || null,
+      dl?.state ?? null, dl?.city || null, dlFile || null, dl?.quote || null, roleFound || null, roleLocation || null, ai ? JSON.stringify(ai) : null,
       status, now(), now(), sub.id);
-  return Boolean(first);
 }
 
 // ── A pass ──────────────────────────────────────────────────────────────────
 
-const STATE = { sentUid: 'submissions_sent_uid', uid: 'submissions_uid', validity: 'submissions_uidvalidity', done: 'submissions_done_at', read: 'submissions_read', error: 'submissions_error' };
+const STATE = { sentUid: 'submissions_sent_uid', uid: 'submissions_uid', validity: 'submissions_uidvalidity', done: 'submissions_done_at', error: 'submissions_error' };
 let running = false;
 
 export function submissionsStatus() {
   return {
-    rows: db.prepare(`SELECT COUNT(*) n FROM submissions`).get().n,
-    read: Number(getState(STATE.read, '0')),
     caughtUpAt: getState(STATE.done, ''),
     error: getState(STATE.error, ''),
     running,
@@ -650,10 +610,10 @@ async function sentPass(client, { mine, cc }) {
       if (sentNear.get({ to: vendor.address, domain: companyDomain(vendor.address), at })) continue;        // an RTR from them close by: the same submission
       const body = await bodyOf(client, m);
       const words = ownWords(body);
-      if (!carriesDocs(files) && !typedIds(words) && !hasDetails(words)) continue;
+      if (!typedIds(words) && !hasDetails(words) && !(await sendsDocs(client, m, files))) continue;
       const text = body.plain || htmlToText(body.html);
       found.push({ sender: vendor.address, name: vendor.name, subject: m.envelope?.subject ?? '', text, at, messageId: m.envelope?.messageId ?? null,
-        threadId, phone: null, company: companyOf('', vendor.address), noRtr: true });
+        threadId, phone: null, noRtr: true });
     }
     db.exec('BEGIN');
     try {
@@ -670,7 +630,7 @@ export async function submissionsPass(client, { mine = selves(), cc = ccSet() } 
   const validity = `${client.mailbox?.uidValidity ?? ''}/${RULES_VERSION}`;
   if (getState(STATE.validity, '') !== validity) {
     db.exec(`DELETE FROM submissions; DELETE FROM submission_threads; DELETE FROM submission_files;`);
-    setState(STATE.uid, '0'); setState(STATE.sentUid, '0'); setState(STATE.read, '0'); setState(STATE.done, ''); setState(STATE.validity, validity);
+    setState(STATE.uid, '0'); setState(STATE.sentUid, '0'); setState(STATE.done, ''); setState(STATE.validity, validity);
   }
   const after = Number(getState(STATE.uid, '0'));
   const uids = ((await client.search({ uid: `${after + 1}:*`, gmraw: QUERY }, { uid: true })) || []).filter((u) => u > after).sort((a, b) => a - b);
@@ -691,14 +651,13 @@ export async function submissionsPass(client, { mine = selves(), cc = ccSet() } 
       // From one of your recruiters: note who it was passed on from, in case you remove them from the Cc list later
       // or it really is another vendor's RTR they forwarded.
       const origin = cc.has(from.address) ? quotedOrigin(text, new Set([...mine, ...cc])) : null;
-      found.push({ sender: from.address, name: from.name, origin: origin?.address, originName: origin?.name, company: origin ? '' : companyOf(own, from.address), subject: m.envelope?.subject ?? '', text, at: localTime(m),
+      found.push({ sender: from.address, name: from.name, origin: origin?.address, originName: origin?.name, subject: m.envelope?.subject ?? '', text, at: localTime(m),
         messageId: m.envelope?.messageId ?? null, threadId: m.threadId ? String(m.threadId) : null, phone: extractPhone(own, from.address) });
     }
     db.exec('BEGIN');
     try {
       for (const rtr of found) if (recordRtr(rtr) === 'new') added++;
       setState(STATE.uid, String(chunk.at(-1)));
-      setState(STATE.read, String(Number(getState(STATE.read, '0')) + chunk.length));
       db.exec('COMMIT');
     } catch (error) { db.exec('ROLLBACK'); throw error; }
   }
@@ -759,28 +718,21 @@ export function startSubmissions() {
 
 // ── Reading the table ───────────────────────────────────────────────────────
 
-/** Saves what you typed on one row, Notes or IP / Client, under every Gmail thread it covers so it survives a re-read. '' clears it. */
-export function setSubmissionField(id, field, value) {
-  const col = { notes: 'notes', client: 'ip_client' }[field];
-  if (!col) throw new Error('Unknown field.');
-  const text = String(value ?? '').trim().slice(0, col === 'notes' ? 2000 : 200);
-  const threads = db.prepare(`SELECT thread_id FROM submission_threads WHERE submission_id = ?`).all(Number(id)).map((t) => t.thread_id);
+/** Saves the IP / Client you typed on one row, under every Gmail thread it covers so it survives a re-read. '' clears it. */
+export function setSubmissionClient(id, value) {
+  const client = String(value ?? '').trim().slice(0, 200);
+  const threads = db.prepare(`SELECT thread_id FROM submission_threads WHERE submission_id = ?`).all(Number(id));
   if (!threads.length) throw new Error('That submission is no longer there. Reload the page.');
-  for (const t of threads) {
-    if (col === 'notes') db.prepare(`INSERT INTO submission_notes (thread_id, notes, updated_at) VALUES (?, ?, ?)
-                ON CONFLICT(thread_id) DO UPDATE SET notes = excluded.notes, updated_at = excluded.updated_at`).run(t, text, now());
-    else db.prepare(`INSERT INTO submission_notes (thread_id, notes, ip_client, updated_at) VALUES (?, '', ?, ?)
-                ON CONFLICT(thread_id) DO UPDATE SET ip_client = excluded.ip_client, updated_at = excluded.updated_at`).run(t, text, now());
+  for (const { thread_id } of threads) {
+    db.prepare(`INSERT INTO submission_notes (thread_id, notes, ip_client, updated_at) VALUES (?, '', ?, ?)
+                ON CONFLICT(thread_id) DO UPDATE SET ip_client = excluded.ip_client, updated_at = excluded.updated_at`).run(thread_id, client, now());
   }
   db.prepare(`DELETE FROM submission_notes WHERE notes = '' AND coalesce(ip_client, '') = ''`).run();
-  return { [field]: text };
+  return { client };
 }
-export const setSubmissionNote = (id, notes) => setSubmissionField(id, 'notes', notes);
 
-const notesFor = db.prepare(`SELECT n.notes, n.ip_client FROM submission_threads t JOIN submission_notes n ON n.thread_id = t.thread_id
+const clientFor = db.prepare(`SELECT n.ip_client FROM submission_threads t JOIN submission_notes n ON n.thread_id = t.thread_id
                              WHERE t.submission_id = ? ORDER BY n.updated_at DESC LIMIT 1`);
-// The resume Runner itself sent this address, when your reply's attachments don't say.
-const runnerResume = db.prepare(`SELECT resume_folder, resume_path FROM applications WHERE lower(to_email) = ? AND status = 'sent' ORDER BY sent_at DESC LIMIT 1`);
 
 /**
  * Every RTR, newest first, sorted by your Cc list as it is right now (so adding or removing a recruiter in Settings
@@ -833,25 +785,20 @@ export function submissionRows(cc = ccSet()) {
   }
   for (let i = kept.length - 1; i >= 0; i--) if (joined.has(kept[i].id)) kept.splice(i, 1);
   for (const r of kept) {
-    r.phone ||= gmailPhoneFor(r.sender)?.phone ?? null;
-    const typed = notesFor.get(r.id);
-    r.notes = typed?.notes ?? '';
-    r.ip_client = typed?.ip_client ?? '';
+    // On a passed-on RTR the signature is your recruiter's, not the vendor's this row shows. A number you typed wins.
+    r.phone_read = (r.via ? null : r.phone) || gmailPhoneFor(r.sender)?.phone || null;
+    r.phone = typedPhoneFor(r.sender) || r.phone_read;
+    r.ip_client = clientFor.get(r.id)?.ip_client ?? '';
     // What the page shows: the rules' reading, with Claude's (when it's on) where the rules found nothing.
     const ai = r.ai ? JSON.parse(r.ai) : null;
     r.role_rules = r.role_found || r.role;
     r.role_shown = r.role_rules !== 'Role not named' ? r.role_rules : ai?.role || r.role_rules;
     r.role_location_shown = r.role_location || ai?.role_location || r.job_location || '';
-    if (!r.resume_used) {
-      const app = runnerResume.get(r.sender);
-      if (app) r.resume_used = app.resume_path ? String(app.resume_path).split('/').pop() : app.resume_folder;
-    }
-    if (r.via) r.vendor_company = '';   // the row's sender is the vendor your recruiter quoted; their company isn't known
     if (!r.told) {
       const upTo = r.docs_at ?? r.last_at;
       const earlier = toldHistory(r.sender).find((t) => (t.said_at ?? '') <= upTo) ?? null;
-      if (earlier) Object.assign(r, { told: earlier.place, told_quote: earlier.quote ?? '', told_source: 'an earlier email' });
-      else if (ai?.location_told) Object.assign(r, { told: ai.location_told, told_quote: '', told_source: 'Claude' });
+      if (earlier) Object.assign(r, { told: earlier.place, told_source: 'an earlier email' });
+      else if (ai?.location_told) Object.assign(r, { told: ai.location_told, told_source: 'Claude' });
     }
     r.link_message_id = r.docs_message_id || r.message_id;
   }

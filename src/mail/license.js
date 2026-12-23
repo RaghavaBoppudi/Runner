@@ -12,7 +12,7 @@ const NOT_LICENCE = /service\s+center|homeland\s+security|immigration|passport|v
 const ADDRESS = /([A-Za-z][A-Za-z .'-]{1,40}?),?\s+([A-Z]{2})\s+\d{5}(?:-\d{4})?\b/;
 const titleCase = (s) => s.toLowerCase().replace(/\b[a-z]/g, (l) => l.toUpperCase());
 
-/** { state: 'TX', stateName: 'Texas', city: 'Dallas', quote } (city '' when the address can't be read), or null. */
+/** { state: 'TX', city: 'Dallas', quote } (city '' when the address can't be read), or null. */
 export function licenseState(text) {
   const t = String(text ?? '').replace(/united\s+states(?:\s+of\s+america)?/gi, ' ');
   if (!LICENCE.test(t) || NOT_LICENCE.test(t)) return null;
@@ -34,5 +34,5 @@ export function licenseState(text) {
     break;
   }
   // quote: the lines it was read from, so you can check it on the page.
-  return state ? { state, stateName: NAME_OF[state], city, quote: [header, address].filter(Boolean).join(' / ') } : null;
+  return state ? { state, city, quote: [header, address].filter(Boolean).join(' / ') } : null;
 }

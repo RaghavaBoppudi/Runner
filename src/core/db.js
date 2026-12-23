@@ -184,12 +184,12 @@ export const getState = (key, fallback = null) => db.prepare(`SELECT value FROM 
 export const setState = (key, value) =>
   db.prepare(`INSERT INTO state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(key, String(value));
 
-// Dry run: everything runs except the actual send. DRY_RUN in .env is the starting value; the switch in the
-// dashboard overrides it from then on (stored in state, so it survives restarts).
-export const isDryRun = () => { const v = getState('dry_run'); return v === null ? config.dryRun : v === '1'; };
-// Drafts mode: approved emails go to your mailbox's Drafts instead of out. DELIVERY_MODE in .env is the starting
-// value; the switch in Settings overrides it from then on.
-export const deliveryMode = () => getState('delivery_mode') ?? config.deliveryMode;
+// Dry run: everything runs except the actual send. off until the switch in the
+// dashboard (or first-run setup) turns it on. Stored in state, so it survives restarts.
+export const isDryRun = () => getState('dry_run') === '1';
+// Drafts mode: approved emails go to your mailbox's Drafts instead of out. Chosen in
+// setup; the switch is in Settings.
+export const deliveryMode = () => getState('delivery_mode', 'send');
 export function setDeliveryMode(mode) {
   const m = mode === 'drafts' ? 'drafts' : 'send';
   setState('delivery_mode', m);

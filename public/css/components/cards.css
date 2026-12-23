@@ -53,6 +53,14 @@
 .setting__value { color: var(--color-text-secondary); text-align: right; }
 .setting > input:not([type]), .setting > input[type="text"] { flex: 1; }
 .setting--wrap { flex-wrap: wrap; gap: var(--space-2); }
+/* A setting you type: the field sits on the right like a switch does, a number with its unit after it. */
+.setting > .setting__input[data-setting] { flex: 0 1 20rem; min-width: 0; }
+.setting > textarea.setting__input { min-height: 4rem; }
+.setting > .setting__number { flex: none; width: 5rem; text-align: right; font-variant-numeric: tabular-nums; }
+.setting__unit { flex: none; width: 2.75rem; margin-left: calc(-1 * var(--space-2)); color: var(--color-text-secondary); font-size: var(--text-sm); }
+/* Changed on the page but not saved: its description still tells what is in effect now, so say so. */
+.setting.is-unsaved > .setting__text::after { content: "Not saved yet"; color: var(--color-warn); font-size: var(--text-sm); }
+@media (width < 47.5rem) { .setting:has(> .setting__input) { flex-direction: column; align-items: stretch; gap: var(--space-2); } .setting > .setting__input[data-setting] { flex: none; } }
 /* Fields in a row stand at the row's button height (small, as everything on a card), so a field and its Save or
  * Block button share one top and one bottom. */
 .setting :is(input:not([type="checkbox"], [type="radio"]), select) { height: var(--control-height-sm); }

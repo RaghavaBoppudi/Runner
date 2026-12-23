@@ -18,7 +18,7 @@ const providerOptions = (current) => Object.entries(PROVIDERS)
   .join('');
 
 /**
- * @param env       values to fill the form with (the current .env, or blanks for the preview)
+ * @param env       values to fill the form with (what's already saved, or blanks for the preview)
  * @param template  the email template text
  * @param base      where the form posts: /setup, or /setup/preview inside a running Runner
  * @param preview   true when nothing should be saved
@@ -30,7 +30,7 @@ export function setupPage(env, template, { base = '/setup', preview = false } = 
   ${preview ? '<p class="notice notice--info" role="note">Preview: this is what a new user sees. Test Login and Check Folder work; nothing you enter is saved.</p>' : ''}
   <header class="setup__header">
     <h1 class="page-title">Set up Runner</h1>
-    <p class="setup__lede">Runner finds AI/ML roles and emails the recruiters with your best-matching resume. A few details, once; everything stays in <code>.env</code> on this Mac.</p>
+    <p class="setup__lede">Runner finds AI/ML roles and emails the recruiters with your best-matching resume. A few details, once; everything stays on this Mac, and you can change it later in Settings.</p>
   </header>
 
   <form id="setup" class="stack" novalidate data-base="${esc(base)}"${preview ? ' data-preview' : ''}>
@@ -40,7 +40,7 @@ export function setupPage(env, template, { base = '/setup', preview = false } = 
       ${field({ id: 'SENDER_PHONE', label: 'Phone', control: input(env, 'SENDER_PHONE', { type: 'tel', attrs: ' autocomplete="tel"' }) })}
       ${field({ id: 'SENDER_EMAIL', label: 'Email in your signature', hint: 'Leave empty to use the address you send from.', control: input(env, 'SENDER_EMAIL', { type: 'email', attrs: ' autocomplete="email"' }) })}
       ${field({ id: 'SENDER_YEARS', label: 'Years of experience', hint: 'Fills “I bring 10+ years of…”.', control: input(env, 'SENDER_YEARS', { fallback: '10+' }) })}
-      ${field({ id: 'SENDER_SIGNATURE', label: 'Extra signature line', hint: 'Optional, for example your title.', control: input(env, 'SENDER_SIGNATURE') })}
+      ${field({ id: 'SENDER_SIGNATURE', label: 'Extra signature line', hint: 'Optional, for example your title.', control: `<textarea class="input" id="SENDER_SIGNATURE" name="SENDER_SIGNATURE" rows="2">${esc(env.SENDER_SIGNATURE ?? '')}</textarea>` })}
     </fieldset>
 
     <fieldset class="card setup__section">

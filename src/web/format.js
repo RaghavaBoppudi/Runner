@@ -52,10 +52,10 @@ export function age(row) {
 /** When a listing appeared: nvoids' posting time, or when it was pasted / scraped. */
 export const listedAt = (row) => (row.posted_utc && Date.parse(row.posted_utc)) || parseLocal(row.scraped_at).getTime() || 0;
 
-/** A tel: link for a US number written "212-555-0123" or "212-555-0123 ext. 45". */
+/** A tel: link for a US number written "(212) 555-0123" or "(212) 555-0123 ext. 45", or one with its own country code ("+91 …"). */
 export function telHref(phone) {
   const [num, ext] = String(phone).split(' ext. ');
-  return `tel:+1${num.replace(/\D/g, '')}${ext ? `,${ext}` : ''}`;
+  return `tel:+${num.startsWith('+') ? '' : '1'}${num.replace(/\D/g, '')}${ext ? `,${ext}` : ''}`;
 }
 
 export const capitalize = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);

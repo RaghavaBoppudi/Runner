@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 process.env.DATA_DIR ||= mkdtempSync(join(tmpdir(), 'runner-test-'));
-process.env.NVOIDS_UTC_OFFSET_MINUTES = '330';
 
 // A resume folder holding (empty) files with these names, for tests that approve a draft: approving checks the
 // draft's resume is still in the folder. Call it before loading any src module.

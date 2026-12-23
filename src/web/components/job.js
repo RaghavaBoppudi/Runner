@@ -1,4 +1,5 @@
 // Pieces that describe a posting: its title and meta line, the job description, the recruiter's phone.
+import { typedPhoneFor } from '../../mail/phones.js';
 import { gmailPhoneFor } from '../../mail/told.js';
 import { extractPhone } from '../../sources/nvoids.js';
 import { cleanTitle, postedWhen, telHref, titleWithoutPlace } from '../format.js';
@@ -44,9 +45,9 @@ export const fold = ({ title, summary = '', open = false, body, className = '', 
 export const jobDescription = (job, { open = false } = {}) =>
   fold({ title: 'Job description', summary: 'The posting as it was read', open, body: `<pre class="jd">${esc(job.jd_text)}</pre>` });
 
-/** The recruiter's phone, to call or copy: their own Gmail signature beats one scraped from the posting. */
+/** The recruiter's phone, to call or copy: the one you typed, else their own Gmail signature, else the posting's. */
 export function phoneField(job) {
-  const phone = gmailPhoneFor(job.recruiter_email)?.phone || extractPhone(job.jd_text, job.recruiter_email);
+  const phone = typedPhoneFor(job.recruiter_email) || gmailPhoneFor(job.recruiter_email)?.phone || extractPhone(job.jd_text, job.recruiter_email);
   if (!phone) return '';
   return `<div class="field"><span class="field__label">Phone</span><div class="inline-actions">
     <a href="${telHref(phone)}">${esc(phone)}</a>

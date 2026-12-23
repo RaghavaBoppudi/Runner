@@ -4,7 +4,7 @@
 import { inflateRawSync } from 'node:zlib';
 
 /** The files in a zip, as Map(name → Buffer). Stored and deflated entries only (all an .xlsx or .docx uses). */
-export function unzip(buf) {
+function unzip(buf) {
   const out = new Map();
   const eocd = buf.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
   if (eocd < 0) return out;

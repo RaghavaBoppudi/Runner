@@ -20,9 +20,6 @@ async function hasTesseract() {
   return tesseract;
 }
 
-/** Whether this machine can read pictures at all. */
-export const ocrAvailable = async () => process.platform === 'darwin' || hasTesseract();
-
 /** The text in a picture or PDF (bytes, with its file name for the type). '' when it can't be read. */
 export async function ocrText(bytes, name) {
   const ext = (/\.([a-z0-9]+)$/i.exec(name)?.[1] ?? 'png').toLowerCase();

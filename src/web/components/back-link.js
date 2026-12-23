@@ -14,6 +14,7 @@ const PAGE_TITLES = [
   [/^\/sent$/, (url) => (url.searchParams.get('q') ? 'Results' : 'Sent')],
   [/^\/boards$/, () => 'Boards'],
   [/^\/recruiters$/, () => 'Recruiters'],
+  [/^\/submissions$/, () => 'Submissions'],
   [/^\/settings$/, () => 'Settings'],
   [/^\/logs$/, () => 'Log'],
   [/^\/scraped$/, () => 'Postings'],

@@ -1,7 +1,8 @@
-// Runner itself: dashboard + watchers (nvoids every POLL_SECONDS, Dice every DICE_POLL_MINUTES, with jitter) + paced mailer.
+// Runner itself: dashboard + watchers (nvoids every minute, Dice every 20, with jitter) + paced mailer.
 // Started by src/index.js once setup is done.
-import { config, emailConfigured, validateConfig } from './core/config.js';
+import { config, emailConfigured } from './core/config.js';
 import { db, logEvent, now, isDryRun } from './core/db.js';
+import { loadSettings, tidyEnvFile } from './core/settings.js';
 import { pollOnce } from './sources/pipeline.js';
 import { listResumeFiles } from './matching/resumes.js';
 import { startServer } from './web/server.js';
@@ -16,7 +17,8 @@ import { collapseOpenReposts } from './drafts/rules.js';
 
 const once = process.argv.includes('--once');
 
-validateConfig();
+loadSettings();
+tidyEnvFile();   // an older .env's settings are saved now, so they can leave the file
 
 // A crash mid-send leaves a row in 'sending'; we can't know if Gmail accepted it.
 const stuck = db.prepare(`UPDATE applications SET status = 'failed', error = 'Interrupted while sending — check your Gmail Sent folder before retrying', updated_at = ? WHERE status = 'sending'`).run(now());

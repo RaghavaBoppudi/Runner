@@ -1,4 +1,4 @@
-// Who is Cc'd on your recruiter emails (Settings → Cc; CC_EMAILS in .env is the starting list), and which addresses
+// Who is Cc'd on your recruiter emails (Settings → Cc), and which addresses
 // are yours, so none of them is ever taken for a recruiter.
 import { config } from '../core/config.js';
 import { getState, setState, logEvent } from '../core/db.js';
@@ -6,18 +6,21 @@ import { blockedAddress } from '../matching/filters.js';
 
 // Everyone CC'd on a recruiter email, minus the recipient themself.
 export function getCcEmails() {
-  const saved = getState('cc_emails');
-  const value = saved === null ? config.ccEmails.join(',') : saved;
-  return value.split(',').map(s => s.trim()).filter(Boolean);
+  return getState('cc_emails', '').split(',').map(s => s.trim()).filter(Boolean);
 }
 
-export function setCcEmails(raw) {
+/** The Cc list as it will be saved; throws with what to fix. */
+export function checkCcEmails(raw) {
   const unique = normalizeCcEmails(raw);
   const blocked = unique.find(c => blockedAddress(c));
   if (blocked) throw new Error(`${blocked} is on your Blocked list, so it can't be CC'd.`);
+  return unique;
+}
+
+export function setCcEmails(raw) {
+  const unique = checkCcEmails(raw);
   setState('cc_emails', unique.join(','));
   logEvent('info', 'cc_updated', null, `Dashboard CC list updated (${unique.length} recipient${unique.length === 1 ? '' : 's'})`);
-  return { emails: unique };
 }
 
 export function normalizeCcEmails(raw) {
@@ -35,5 +38,5 @@ export function ccFor(to) {
 }
 
 /** Your own addresses (mailbox, sender, Cc list), lower-cased: never a recruiter. */
-export const ownAddresses = () => new Set([config.mailUser, config.senderEmail, ...config.ccEmails, ...getCcEmails()]
+export const ownAddresses = () => new Set([config.mailUser, config.senderEmail, ...getCcEmails()]
   .map((s) => String(s ?? '').trim().toLowerCase()).filter(Boolean));

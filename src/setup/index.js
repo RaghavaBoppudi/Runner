@@ -1,8 +1,9 @@
 // First-run setup: a page at http://127.0.0.1:PORT/setup that asks for your details, your email login (an app password),
-// resume folder and email wording, then writes .env and templates/email.txt. Shown when .env has no email login.
+// resume folder and email wording, then writes the login to .env, the rest to the database, and templates/email.txt.
+// Shown when there is no email login or no name to sign with.
 //
-// Nothing here may import Runner's config or database: they read .env when they load (src/core/config.js), so
-// src/index.js imports them only after setup has written it.
+// Nothing here may import Runner's config or database up front: they read .env when they load (src/core/config.js), so
+// Save imports them once it has written .env, and src/index.js starts Runner after that.
 //
 // Security: this page handles a password. It listens on 127.0.0.1 only, answers only to a localhost Host header,
 // and every POST needs the X-Runner header and a same-origin Origin, as the dashboard does (src/web/guard.js).
@@ -12,9 +13,11 @@ import nodemailer from 'nodemailer';
 import { existsSync, readFileSync, writeFileSync, readdirSync, statSync, chmodSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { homedir } from 'node:os';
+import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { PROVIDERS, mailServers } from '../mail/providers.js';
 import { CSP } from '../web/document.js';
+import { SETTINGS, settingsFromEnv, settingsFromState } from '../core/setting-defs.js';
 import { readEnv, setEnvLines } from './env-file.js';
 import { setupPage } from './page.js';
 
@@ -23,12 +26,25 @@ const ENV_PATH = join(ROOT, '.env');
 const EXAMPLE_ENV = join(ROOT, 'env.example');
 const TEMPLATE = join(ROOT, 'templates', 'email.txt');
 const EXAMPLE_TEMPLATE = join(ROOT, 'templates', 'email.example.txt');
-const PLACEHOLDERS = /^(you@gmail\.com|you@example\.com|Your Name|C:\\Resumes)$/;   // env.example's sample values
+const SAMPLE_ADDRESS = /^you@(gmail|example)\.com$/;   // env.example's, now and before
+
+// Settings already chosen: those in the database, then those in an older .env. The database is only read.
+function chosenSettings(env) {
+  const path = join(process.env.DATA_DIR || env.DATA_DIR || join(ROOT, 'data'), 'runner.db');
+  let saved = {};
+  if (existsSync(path)) {
+    let db;
+    try { db = new DatabaseSync(path, { readOnly: true }); saved = settingsFromState(db.prepare(`SELECT key, value FROM state`).all()); }
+    catch { /* a database from before this table */ } finally { db?.close(); }
+  }
+  return { ...settingsFromEnv(env), ...saved };
+}
 
 export function needsSetup() {
   const env = { ...readEnv(ENV_PATH), ...pick(process.env, ['MAIL_USER', 'MAIL_APP_PASSWORD', 'GMAIL_USER', 'GMAIL_APP_PASSWORD']) };
-  const user = env.MAIL_USER || (env.GMAIL_USER !== 'you@gmail.com' && env.GMAIL_USER);   // GMAIL_*: older installs
-  return !(user && (env.MAIL_APP_PASSWORD || env.GMAIL_APP_PASSWORD));
+  const user = env.MAIL_USER || env.GMAIL_USER;   // GMAIL_*: older installs
+  if (!user || SAMPLE_ADDRESS.test(user) || !(env.MAIL_APP_PASSWORD || env.GMAIL_APP_PASSWORD)) return true;
+  return !chosenSettings({ ...env, ...process.env }).senderName;
 }
 function pick(obj, keys) { const o = {}; for (const k of keys) if (obj[k]) o[k] = obj[k]; return o; }
 
@@ -96,9 +112,10 @@ export function mountSetupPreview(app) {
 export function runSetup() {
   const port = Number(process.env.PORT || readEnv(ENV_PATH).PORT || 7892);
   const local = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
-  const existing = { ...readEnv(EXAMPLE_ENV), ...readEnv(ENV_PATH) };
-  existing.MAIL_USER ||= existing.GMAIL_USER;   // older installs
-  for (const k of ['MAIL_USER', 'SENDER_NAME', 'RESUMES_DIR']) if (PLACEHOLDERS.test(existing[k] ?? '')) existing[k] = '';
+  const env = readEnv(ENV_PATH);
+  const existing = { MAIL_USER: env.MAIL_USER || env.GMAIL_USER || '', DELIVERY_MODE: env.DELIVERY_MODE };
+  if (SAMPLE_ADDRESS.test(existing.MAIL_USER)) existing.MAIL_USER = '';
+  for (const [key, value] of Object.entries(chosenSettings(env))) existing[SETTINGS[key].env] = value;
   const template = readFileSync(existsSync(TEMPLATE) ? TEMPLATE : EXAMPLE_TEMPLATE, 'utf8');
 
   return new Promise((done) => {
@@ -121,20 +138,20 @@ export function runSetup() {
     app.post('/setup/check-resumes', checkResumes);
 
     let server;
-    app.post('/setup/save', (req, res) => {
+    app.post('/setup/save', async (req, res) => {
       const v = check(req.body);
       if (v.error) return res.json({ ok: false, error: v.error });
       const { values, tpl } = v;
-      if (!existsSync(ENV_PATH)) values.DRY_RUN = 'true';
+      const { MAIL_USER, MAIL_APP_PASSWORD, ...settings } = values;
       try {
         const base = readFileSync(existsSync(ENV_PATH) ? ENV_PATH : EXAMPLE_ENV, 'utf8');
-        writeFileSync(ENV_PATH, setEnvLines(base, values), { mode: 0o600 });
+        writeFileSync(ENV_PATH, setEnvLines(base, { MAIL_USER, MAIL_APP_PASSWORD }), { mode: 0o600 });
         chmodSync(ENV_PATH, 0o600);
         writeFileSync(TEMPLATE, tpl.replace(/\n*$/, '\n'));
+        const { saveSetup } = await import('../core/settings.js');
+        saveSetup(settings, { user: MAIL_USER, password: MAIL_APP_PASSWORD });
       } catch (e) { return res.json({ ok: false, error: `Could not save: ${e.message}` }); }
 
-      // Runner's modules read the new .env when they load (src/core/config.js), right after this; variables already set
-      // in the environment (PORT=… npm start) keep winning, as they always do.
       res.json({ ok: true });
       console.log('Setup saved. Starting Runner…');
       server.close(() => done());

@@ -9,10 +9,10 @@
 //
 // Order at send time (first that applies wins):
 //   1. PERMANENT LOCK  vendor locked to resume folder N → that folder, always. Missing folder or poor fit → HOLD.
-//   2. REPOST          same vendor already got this job (same title within DUPLICATE_WINDOW_DAYS, or a JD
-//                      ≥ REPOST_SIMILARITY alike within REPOST_COOLDOWN_HOURS) → HOLD (you can "send anyway").
-//   3. WEEKLY CAP      MAX_PER_RECIPIENT_PER_WEEK sends to this address since Monday 00:00 → HOLD (next week).
-//   4. DAILY CAP       MAX_PER_RECIPIENT_PER_DAY sends to this address today → HOLD (tomorrow, or send anyway).
+//   2. REPOST          same vendor already got this job (same title within the repeat window (Settings), or a JD
+//                      ≥ 70% alike within 3 hours) → HOLD (you can "send anyway").
+//   3. WEEKLY CAP      your weekly limit (Settings) of sends to this address since Monday 00:00 → HOLD (next week).
+//   4. DAILY CAP       your daily limit (Settings) of sends to this address today → HOLD (tomorrow, or send anyway).
 import { domainToASCII } from 'node:url';
 import { config } from '../core/config.js';
 import { db, domainOf, fmtLocal, rankingOf, startOfWeek, today } from '../core/db.js';
@@ -82,7 +82,7 @@ function containment(a, b) {
 
 // nvoids reposts a job under a new id, and each copy's text carries its own nvoids link and timestamp, so the exact
 // JD hash differs and both would be drafted. An open email (draft, held, failed) to the same recruiter with a
-// ≥ REPOST_SIMILARITY identical JD is the same requirement: only one of them belongs in the Queue.
+// ≥ 70% identical JD is the same requirement: only one of them belongs in the Queue.
 const OPEN_ROW = `SELECT a.id, a.status, a.body, a.auto_body, a.to_email, j.id job_id, j.title, j.jd_text, j.source
                   FROM applications a JOIN jobs j ON j.id = a.job_id WHERE a.status IN ('draft','held','failed')`;
 export function openTwins(job) {
@@ -91,7 +91,7 @@ export function openTwins(job) {
     .filter(r => similarity(r.jd_text, job.jd_text) >= config.repostSimilarity);
 }
 // Where an email is, in the words on screen: the Queue's sections (New, Needs attention, Ready, Queued) and Sent.
-export const WHERE = {
+const WHERE = {
   draft: 'in Ready, waiting for you to approve', held: 'in Needs attention (held, not sent)', failed: 'in Needs attention (its send failed)',
   queued: 'approved and in Queued, waiting to send', sending: 'being sent right now', sent: 'already sent',
   skipped: 'skipped', expired: 'expired: approved but never sent',
@@ -197,8 +197,8 @@ export const FREE_MAIL = new Set(['gmail.com', 'googlemail.com', 'yahoo.com', 'y
 const sameVendor = (a, b) => Boolean(a && b && (a.address === b.address || (a.domain === b.domain && !FREE_MAIL.has(a.domain))));
 
 // The same JD already went to another recruiter at the same vendor company (same email domain): returns
-// what was sent, so this one goes out with the same resume. Same JD = same title, or ≥ REPOST_SIMILARITY
-// identical text, within DUPLICATE_WINDOW_DAYS. The same recruiter is handled by findRepost (held).
+// what was sent, so this one goes out with the same resume. Same JD = same title, or ≥ 70%
+// identical text, within the repeat window (Settings). The same recruiter is handled by findRepost (held).
 export function sameJdAtVendor(address, job) {
   const v = parseVendor(address); if (!v || FREE_MAIL.has(v.domain)) return null;
   const rows = db.prepare(`SELECT a.id, a.to_email, a.resume_folder, a.sent_at, j.id job_id, j.title, j.jd_text FROM applications a JOIN jobs j ON j.id = a.job_id
@@ -215,7 +215,7 @@ export function sameJdAtVendor(address, job) {
 }
 
 // An nvoids posting you already applied to through a JD you pasted (#1001+): same title from
-// the same vendor company, or ≥ REPOST_SIMILARITY identical text from anyone, within DUPLICATE_WINDOW_DAYS.
+// the same vendor company, or ≥ 70% identical text from anyone, within the repeat window (Settings).
 function manualMatch(job) {
   const v = parseVendor(job.recruiter_email);
   const rows = db.prepare(`SELECT a.id, a.status, a.to_email, a.resume_folder, a.sent_at, a.queued_at, j.id job_id, j.title, j.jd_text FROM applications a JOIN jobs j ON j.id = a.job_id

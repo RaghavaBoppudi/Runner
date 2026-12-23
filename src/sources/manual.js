@@ -10,6 +10,8 @@ import { FIELD_LABEL, isGreeting, roleTitle, stripHiring } from '../mail/role.js
 import { parseVendor, similarity, whereIs } from '../drafts/rules.js';
 import { glueLines } from '../drafts/recipients.js';
 import { ownAddresses } from '../mail/cc.js';
+import { cleanPhone, setTypedPhone, typedPhoneFor } from '../mail/phones.js';
+import { gmailPhoneFor } from '../mail/told.js';
 import { EMAILS, NOT_RECRUITER } from '../core/text.js';
 
 const MANUAL_START = 1001;
@@ -50,8 +52,7 @@ function duplicate(kind, job, to) {
   const what = kind === 'same' ? `You already have this job description: #${job.id} “${job.title}”` : `${to} sent you a near-identical job description before: #${job.id} “${job.title}”`;
   const SECTION = { draft: 'IN READY', held: 'IN NEEDS ATTENTION', failed: 'IN NEEDS ATTENTION', queued: 'APPROVED, IN QUEUED', skipped: 'SKIPPED EARLIER', expired: 'EXPIRED UNSENT EARLIER' };
   const headline = wasSent ? `ALREADY EMAILED${to ? ` ${to}` : ''} — ${ago.toUpperCase()}` : `SAME JOB ALREADY ${SECTION[a?.status] ?? String(a?.status).toUpperCase()} (#${job.id}) — NOT SENT`;
-  return { duplicate: true, forceable: true, replaceable: !wasSent, prior_id: job.id, prior_title: job.title, prior_state: state,
-           sent_at: sentAt || null, days_ago: days, headline, prior_resume: wasSent ? a.resume_folder : null,
+  return { duplicate: true, replaceable: !wasSent, prior_id: job.id, headline,
            error: `${what}, ${state}. Nothing has been added yet: you decide.` };
 }
 // Of several matches, the one you actually emailed is the one worth warning about.
@@ -102,11 +103,13 @@ export function previewManualJob(fields) {
   const blocked = to ? blacklistHit({ recruiter_email: to, title: fields.title ?? '', jd_text: jd }) : '';
   return {
     to_email: to, valid_to: Boolean(parseVendor(to)), title: readTitle(fields, jd), location: readLocation(fields, jd), blocked,
+    phone: typedPhoneFor(to) || gmailPhoneFor(to)?.phone || extractPhone(jd, to),
     duplicate: same.length ? duplicate('same', pickDup(same)) : twins.length ? duplicate('twin', pickDup(twins), to) : null,
   };
 }
 
-// fields: { jd_text (required), to_email?, title?, location? } — anything left blank is read from the JD.
+// fields: { jd_text (required), to_email?, title?, location?, phone? } — anything left blank is read from the JD.
+// phone is only sent when you typed one: it is saved for that recruiter everywhere, not just on this email.
 export async function addManualJob(fields) {
   const jd = cleanText(fields.jd_text);
   if (jd.length < 80) throw new Error('Paste the full job description (it looks too short).');
@@ -122,6 +125,8 @@ export async function addManualJob(fields) {
   // with an email, valid or not, can be sent until Approve's own check (drafts/actions.js) passes a real one.
   const to = String(fields.to_email ?? '').trim().toLowerCase() || findRecruiterEmail(jd);
   if (to && !parseVendor(to)) throw new Error(`“${to}” is not a valid email address.`);
+  const phone = cleanPhone(fields.phone);
+  if (phone && !to) throw new Error('A phone number is saved under the recruiter\'s email: type their email too, or clear the phone.');
   const bl = to ? blacklistHit({ recruiter_email: to, title: fields.title ?? '', jd_text: jd }) : '';
   if (bl) throw new Error(`${to} is on your Blocked list (“${bl}”). Nothing was added.`);
 
@@ -140,6 +145,7 @@ export async function addManualJob(fields) {
               VALUES (?, 'manual', ?, ?, ?, ?, ?, ?, NULL, ?, ?, '', ?, ?, ?, 'new', 'pasted by you', 'manual', ?, ?, ?)`)
     .run(id, `manual:${id}`, title, location, location, `added ${t}`, t.slice(0, 16), to, signatureName(jd), jd, hash, extractPhone(jd, to), findRefId(jd), t, t);
   logEvent('info', 'manual_added', id, `MANUAL #${id}: “${title}” → ${to} (pasted by you)`);
+  if (phone) setTypedPhone(to, phone);
   for (const j of replaced) retire(j.id, id);
 
   const job = getJob(id);
@@ -152,5 +158,5 @@ export async function addManualJob(fields) {
     db.prepare(`UPDATE applications SET override_repost = 1, updated_at = ? WHERE id = ?`).run(now(), app.id);
     logEvent('info', 'follow_up', id, `MANUAL #${id} added as a follow-up to #${dupOf.id} (you chose to email ${to} again)`);
   }
-  return { id, app_id: app.id, title, to_email: to, resume_folder: app.resume_folder, score: app.match_score, replaced: replaced.map(j => j.id), follow_up_of: dupOf?.id ?? null };
+  return { app_id: app.id };
 }

@@ -1,6 +1,6 @@
 // Resume library + matcher.
 //
-// Library: every Word file directly in RESUMES_DIR is one resume, named by its file name.
+// Library: every Word file directly in the resume folder is one resume, named by its file name.
 // Matching is fully local (no API):
 //   score = weighted keyword coverage (matcher.js: the share of the JD's skill weight the resume has),
 //   adjusted for stack coverage and family fit (resume-lanes.json)
@@ -22,7 +22,7 @@ const inFlight = new Map(); // path → shared promise, so concurrent jobs load 
 const RESUME_CACHE_VERSION = 1;
 const RESUME_CACHE_DIR = join(config.dataDir, 'resume-cache');
 
-// Every .docx or .pdf directly in RESUMES_DIR is one resume, named by its filename. A .docx and .pdf with the same name
+// Every .docx or .pdf directly in the resume folder is one resume, named by its filename. A .docx and .pdf with the same name
 // are one resume: the .docx is used.
 export function listResumeFiles() {
   if (!existsSync(config.resumesDir)) return [];
@@ -323,7 +323,7 @@ export async function rankResumes(jdText, title = '') {
 
 // ── Uploaded resumes ────────────────────────────────────────────────────────
 // A resume you upload for one email (Queue → Resume → Upload). It lives in DATA_DIR/uploads/<email id>/, outside
-// RESUMES_DIR, so it is scored against that one job only and never competes for any other. Its ID starts with
+// the resume folder, so it is scored against that one job only and never competes for any other. Its ID starts with
 // UPLOAD_PREFIX, so it can't clash with a library resume of the same file name.
 export const UPLOAD_PREFIX = 'upload:';
 const UPLOAD_TYPES = new Set(['.docx', '.pdf']);

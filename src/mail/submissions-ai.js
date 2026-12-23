@@ -1,5 +1,5 @@
 // Optional: Claude reads an RTR's emails and says what the rules might miss. Off unless ANTHROPIC_API_KEY is set in .env
-// (SUBMISSIONS_AI=off turns it off again; SUBMISSIONS_AI_MODEL picks the model, Claude Haiku 5.5 by default).
+// (the switch for it then appears in Settings).
 //
 // What is sent: the text of three things only, the RTR, the email it replied to, and your replies, each cut to a few
 // thousand characters, after redact() has taken out ID numbers (SSN, passport, licence, I-94, A-number, date of birth
@@ -7,6 +7,7 @@
 // Each answer is kept by a hash of what was sent, so the same emails are never sent twice, even after Runner re-reads
 // your mail with new rules. The rules' own answers stay as the fallback, and as what the accuracy check compares against.
 import { createHash } from 'node:crypto';
+import { config } from '../core/config.js';
 import { db, now } from '../core/db.js';
 
 db.exec(`CREATE TABLE IF NOT EXISTS submission_ai (
@@ -15,8 +16,8 @@ db.exec(`CREATE TABLE IF NOT EXISTS submission_ai (
   at     TEXT NOT NULL
 )`);
 
-export const aiModel = () => process.env.SUBMISSIONS_AI_MODEL || 'claude-haiku-5-5';
-export const aiWanted = () => Boolean(process.env.ANTHROPIC_API_KEY) && !/^(?:0|off|false|no)$/i.test(process.env.SUBMISSIONS_AI ?? '');
+const aiModel = () => 'claude-haiku-5-5';
+const aiWanted = () => Boolean(process.env.ANTHROPIC_API_KEY) && config.submissionsAi;
 
 // ── Taking your numbers out first ──────────────────────────────────────────
 

@@ -1,5 +1,5 @@
-// Recent listings only: the Settings switch that keeps Runner to postings from the last MAX_LISTING_AGE_HOURS (48 by
-// default). While it's on:
+// Recent listings only: the Settings switch that keeps Runner to postings from the last so many hours (48 by
+// default, changed beside the switch). While it's on:
 //   - the Queue, its counts and Boards' Dice lists hide older postings (nothing is skipped or changed: turn the switch
 //     off and they're all back, exactly as they were)
 //   - Rescan resumes only re-matches drafts and Dice postings inside the window
@@ -11,8 +11,8 @@ import { config } from './config.js';
 import { fmtLocal, getState, setState, logEvent } from './db.js';
 
 export const windowHours = () => config.listingWindowHours;
-/** On unless you turned it off in Settings (or MAX_LISTING_AGE_HOURS=0 in .env). */
-export const windowOn = () => windowHours() > 0 && getState('listing_window', '1') === '1';
+/** On unless you turned it off in Settings. */
+export const windowOn = () => getState('listing_window', '1') === '1';
 
 export function setWindowOn(on) {
   setState('listing_window', on ? '1' : '0');

@@ -19,6 +19,7 @@
 .data-sheet th { background: var(--color-fill); color: var(--color-text-secondary); font-weight: 600; font-size: var(--text-xs); letter-spacing: var(--tracking-small); white-space: nowrap; }
 .data-sheet td + td, .data-sheet th + th { border-left: 1px solid var(--color-border); }
 .data-sheet tbody tr:last-child td { border-bottom: 0; }
+.data-sheet tr[data-href] { cursor: pointer; }
 @media (hover: hover) { .data-sheet tbody tr:hover td { background: var(--color-fill); } }
 
 /* Text, not a sea of links: a link in a sheet reads as text until you point at it. */
@@ -31,8 +32,8 @@
 .data-sheet__none { color: var(--color-text-tertiary); }
 
 /* A cell you type into: reads as an empty cell until you point at it or click. */
-.data-sheet td.data-sheet__input { width: 9rem; min-width: 9rem; max-width: 9rem; padding: 0; }
-.data-sheet__input input { display: block; width: 100%; min-width: 0; min-height: 2.25rem; padding: var(--space-2) var(--space-3); border: 0; border-radius: 0; background: transparent; color: inherit; font: inherit; }
+.data-sheet td.data-sheet__input { width: 9rem; min-width: 9rem; max-width: 9rem; padding: 0; cursor: text; }
+.data-sheet__input input { display: block; width: 100%; min-width: 0; height: calc(1.35em + 2 * var(--space-2)); min-height: 0; padding: var(--space-2) var(--space-3); border: 0; border-radius: 0; background: transparent; color: inherit; font: inherit; }
 .data-sheet__input input::placeholder { color: transparent; }
 @media (hover: hover) { .data-sheet tr:hover .data-sheet__input input::placeholder { color: var(--color-text-tertiary); } }
 .data-sheet__input input:focus { outline: 2px solid var(--color-accent); outline-offset: -2px; background: var(--color-surface); }

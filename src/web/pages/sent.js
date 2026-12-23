@@ -1,6 +1,6 @@
 // Sent: today and this week against the cap, then every email that left the Queue (sent, skipped, failed, expired or
 // waiting) in one card, searchable by anything in it. Picking one opens it in place. Behaviour: public/js/pages/sent.js.
-import { dailyCap } from '../../core/config.js';
+import { config } from '../../core/config.js';
 import { db, dbVersion, getApp, getJob, now } from '../../core/db.js';
 import { escapeRegExp } from '../../core/text.js';
 import { toldPlaces } from '../../mail/told.js';
@@ -56,11 +56,9 @@ function sendMeters() {
   const monday = new Date(today);
   monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
   const plusDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
-  let weekCap = 0;
-  for (let i = 0; i < 7; i++) weekCap += dailyCap(plusDays(monday, i));
   const day = SENT_BETWEEN.get(ymd(today), ymd(plusDays(today, 1)));
   const week = SENT_BETWEEN.get(ymd(monday), ymd(plusDays(monday, 7)));
-  return `<section class="card stats" id="send-meters" aria-label="Sends against the cap">${meter('Today', day, dailyCap(today), QUEUED_NOW.get(now()))}${meter('This week', week, weekCap, null)}</section>`;
+  return `<section class="card stats" id="send-meters" aria-label="Sends against the cap">${meter('Today', day, config.dailySendCap, QUEUED_NOW.get(now()))}${meter('This week', week, config.dailySendCap * 7, null)}</section>`;
 }
 
 // ── The list ────────────────────────────────────────────────────────────────
