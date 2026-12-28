@@ -33,7 +33,7 @@ src/
                       through another vendor (same-job.js), and what you do to one: approve, skip or a held one (actions.js), its resume (resume-choice.js), rematch.js
   mail/               the email you send: the template (compose.js), Cc, sending, the paced mailer, Sent history
   gmail/              what Runner reads from your Gmail, never writing to it: the connection (client.js), one email
-                      (messages.js), running in the background (background.js), recruiters found in your mail,
+                      (messages.js), running in the background (background.js), the Scan Gmail button (scan.js), recruiters found in your mail,
                       told/ (where you told them you live), submissions/ (RTRs; its files are listed in store.js)
   setup/              the first-run setup page (loads core/config.js only after .env is written)
   web/

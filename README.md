@@ -69,8 +69,8 @@ Runner starts. Keep the Terminal window open while you use it. Press Ctrl-C to s
 ### With Gmail
 
 Runner also reads your mail, without changing it, to fill in Recruiters and Submissions. It notes where you've told each
-recruiter you live, and warns you when a new job is in a different city. Other mail providers can send, but don't get
-these features.
+recruiter you live, and warns you when a new job is in a different city. It checks on its own; to read new mail now, click **Scan Gmail** (the
+envelope at the top of every page). Other mail providers can send, but don't get these features.
 
 ## Sending limits
 

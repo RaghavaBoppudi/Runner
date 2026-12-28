@@ -7,7 +7,7 @@ import { gmailLink } from '../../gmail/client.js';
 import { NAME_OF } from '../../gmail/submissions/license.js';
 import { submissionRows } from '../../gmail/submissions/rows.js';
 import { submissionsStatus } from '../../gmail/submissions/scanner.js';
-import { dataSheet, rescanButton } from '../components/data-sheet.js';
+import { dataSheet } from '../components/data-sheet.js';
 import { fmtN, shortWhen } from '../format.js';
 import { EL, esc, onChange } from '../html.js';
 import { icon } from '../icons.js';
@@ -19,7 +19,7 @@ function summary(rows, fromRecruiters) {
   const count = `${fmtN(rows.length)} RTR${rows.length === 1 ? '' : 's'}, ${fmtN(sent)} with your details or documents sent back`;
   if (config.mail.id !== 'gmail') return 'Submissions are read from Gmail, which isn\'t the mailbox Runner uses.';
   if (s.error) return `${count}. Reading your Gmail stopped: <span class="text-bad">${esc(s.error)}</span>`;
-  if (s.running && s.caughtUpAt) return `${count}. Reading your Gmail now: reload in a minute to see what changed.`;
+  if (s.running && s.caughtUpAt) return `${count}. Reading your Gmail now.`;
   const left = rows.filter((r) => !r.checked_at).length;
   const checking = left ? ` Checked ${fmtN(rows.length - left)} of ${fmtN(rows.length)} for what you sent back.` : '';
   if (!s.caughtUpAt) return `${count} so far. Reading your Gmail for the rest, sent mail included.${checking}`;
@@ -71,8 +71,8 @@ export function submissionsPage() {
     ? `<label class="search-pill">${icon('search')}<span class="visually-hidden">Filter submissions</span><input type="search" placeholder="Filter" data-filter="#submission-list tbody > tr" autocomplete="off"></label>`
     : '';
   return `<header class="page-head">
-  <div class="toolbar"><h1 class="page-title">Submissions</h1>${filter}${rescanButton('/api/submissions/rescan', 'Reads new RTRs now, and looks again at every RTR already found for your replies, documents and the role.')}${rows.length ? '<a class="btn btn--small" href="/export/submissions.csv" title="The same columns as this page, as a spreadsheet (CSV) you can paste into Google Sheets.">Export</a>' : ''}</div>
-  <p class="page-head__summary">${summary(rows, fromRecruiters)}</p>
+  <div class="toolbar"><h1 class="page-title">Submissions</h1>${filter}${rows.length ? '<a class="btn btn--small" href="/export/submissions.csv" title="The same columns as this page, as a spreadsheet (CSV) you can paste into Google Sheets.">Export</a>' : ''}</div>
+  <p class="page-head__summary" data-from-gmail>${summary(rows, fromRecruiters)}</p>
 </header>
 ${rows.length ? dataSheet({ id: 'submission-list', head: HEAD.map((h) => (TIPS[h] ? [h, TIPS[h]] : h)), body: rows.map(row).join('') }) : '<p class="muted">No RTRs yet. They appear as Runner reads your Gmail.</p>'}`;
 }

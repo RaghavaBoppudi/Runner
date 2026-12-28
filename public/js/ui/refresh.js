@@ -1,4 +1,4 @@
-// Refresh (header, Settings, the drafts drawer): checks nvoids and Dice for new postings; results are said in place.
+// Refresh (the page tools, Settings, the drafts drawer): checks nvoids and Dice for new postings; results are said in place.
 // Rescan resumes is separate and manual: it re-matches everything waiting, with progress and Stop in the header.
 import { getJSON, post } from '../core/api.js';
 import { setLabel } from '../core/dom.js';
@@ -24,7 +24,8 @@ function describe(label, r) {
 }
 
 let clearTimer = 0;
-function say(text, bad = false) {
+/** Says something for a moment in the header (and beside Settings' Refresh). */
+export function say(text, bad = false) {
   const outlets = document.querySelectorAll('.js-refresh-status');
   if (!outlets.length) { if (bad && text) alert(text); return; }
   for (const outlet of outlets) {
@@ -37,7 +38,7 @@ function say(text, bad = false) {
 }
 
 // Every Refresh button on the page shows the work, not only the one pressed. Labelled buttons swap to "Refreshing…";
-// the header's icon-only button is marked aria-busy, which the stylesheet turns into a spinning icon.
+// the icon-only button in the page tools is marked aria-busy, which the stylesheet turns into a spinning icon.
 function setBusy(busy) {
   for (const button of document.querySelectorAll('[data-refresh]')) {
     button.disabled = busy;
@@ -58,10 +59,10 @@ export async function refreshAll() {
   if (reply.nvoids?.drafted || reply.dice?.drafted) document.dispatchEvent(new CustomEvent(DRAFTED_EVENT));
 }
 
-// Rescan resumes (header, palette): re-match everything waiting against the resume folder as it is now. A started
+// Rescan resumes (the page tools, palette): re-match everything waiting against the resume folder as it is now. A started
 // re-match shows its progress, with Stop, in the header after the reload.
 export async function rescanResumes() {
-  const buttons = document.querySelectorAll('[data-rescan]');   // the header's icon button, also when run from ⌘K
+  const buttons = document.querySelectorAll('[data-rescan]');   // the icon button, also when run from ⌘K
   for (const b of buttons) { b.disabled = true; b.setAttribute('aria-busy', 'true'); }
   const reply = await post('/api/rescan-resumes');
   for (const b of buttons) { b.disabled = false; b.removeAttribute('aria-busy'); }
@@ -88,6 +89,7 @@ if (document.querySelector('[data-rematch-text]')) {
     if (!progress.running) {
       clearInterval(timer);
       for (const el of document.querySelectorAll('[data-rematch-stop]')) el.remove();
+      for (const el of document.querySelectorAll('[data-rescan]')) { el.disabled = false; el.removeAttribute('aria-busy'); }
     }
   }, 1500);
 }

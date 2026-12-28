@@ -17,31 +17,49 @@ const { backgroundReader } = await load('gmail/background.js');
 const until = async (check) => { for (let i = 0; i < 200 && !check(); i++) await new Promise((r) => setTimeout(r, 5)); assert.ok(check()); };
 const settings = { label: 'Test', event: 'test', errorKey: 'test_error', notConnected: 'Not connected.', firstAfterSeconds: 600, catchUpSeconds: 600, idleMinutes: 600 };
 
-test('a Gmail reader: Rescan needs it on, runs a pass now, and refuses while one is running', async () => {
+test('a Gmail reader: a scan needs it on, runs a pass now, and one asked for mid-pass runs another before it is done', async () => {
   let passes = 0, finish, prepared = 0;
   const reader = backgroundReader({ ...settings, pass: () => { passes++; return new Promise((resolve) => { finish = resolve; }); } });
-  assert.throws(() => reader.rescan(() => prepared++), /Not connected/);
+  assert.throws(() => reader.scan(() => prepared++), /Not connected/);
+  assert.equal(prepared, 0, 'nothing is prepared for a scan that was refused');
   const stop = reader.start();
-  reader.rescan(() => prepared++);
+  const first = reader.scan(() => prepared++);
   await until(() => passes === 1);
-  assert.throws(() => reader.rescan(() => prepared++), /Already reading/);
-  assert.equal(prepared, 1, 'nothing is prepared for a rescan that was refused');
+  let done = false;
+  const second = reader.scan(() => prepared++).then(() => { done = true; });
   finish(false);
-  await until(() => !reader.isRunning());
+  await until(() => passes === 2);
+  assert.equal(done, false, 'not done until the pass after it was asked for is');
+  finish(false);
+  await Promise.all([first, second]);
+  assert.equal(passes, 2);
+  assert.equal(prepared, 2);
   stop();
-  assert.throws(() => reader.rescan(), /Not connected/);
+  assert.throws(() => reader.scan(), /Not connected/);
+});
+
+test('a scan waits until there is nothing left to read, and does not hang when Runner stops', async () => {
+  let left = 3;
+  const reader = backgroundReader({ ...settings, catchUpSeconds: 0.001, pass: async () => --left > 0 });
+  let stop = reader.start();
+  await reader.scan();
+  assert.equal(left, 0);
+  stop();
+  const stuck = backgroundReader({ ...settings, pass: () => new Promise(() => {}) });
+  stop = stuck.start();
+  const scan = stuck.scan();
+  stop();
+  await scan;
 });
 
 test('a Gmail reader keeps its last error for the page, and clears it when a pass works again', async () => {
   let fail = true;
   const reader = backgroundReader({ ...settings, pass: async () => { if (fail) throw new Error('Socket timeout'); return false; } });
   const stop = reader.start();
-  reader.rescan();
-  await until(() => !reader.isRunning());
+  await reader.scan();
   assert.equal(getState('test_error', ''), 'Socket timeout');
   fail = false;
-  reader.rescan();
-  await until(() => !reader.isRunning());
+  await reader.scan();
   assert.equal(getState('test_error', ''), '');
   stop();
 });

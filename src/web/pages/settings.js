@@ -162,9 +162,8 @@ function locationsMentioned() {
     : `${t.last ? `Last read ${esc(when)}: ${esc(t.result)}` : 'Not read yet: the first read covers all your sent mail'} · ${plural(t.recruiters, 'recruiter')} on file${t.manual ? ` (${t.manual} typed by you)` : ''}`;
   return group({
     title: 'Locations mentioned',
-    body: row({ label: 'Read from your sent Gmail', detail, ok: !t.error,
-      control: `<button type="button" class="btn btn--small" ${action('post', '/api/told-sweep', {}, EL)}${t.running ? ' disabled' : ''}>Check Now</button>` })
-      + footnote(`Every day at ${esc(t.hours.join(' and '))} on this Mac's clock (or as soon as the Mac wakes), plus every 30 min for recruiters with an email waiting on you. A draft warns when the job is in a different city.`)
+    body: row({ label: 'Read from your sent Gmail', detail, ok: !t.error })
+      + footnote(`Every day at ${esc(t.hours.join(' and '))} on this Mac's clock (or as soon as the Mac wakes), plus every 30 min for recruiters with an email waiting on you. Scan Gmail, at the top of every page, reads it now. A draft warns when the job is in a different city.`)
       + (t.running ? '<span hidden data-reload-after="4000"></span>' : ''),
   });
 }

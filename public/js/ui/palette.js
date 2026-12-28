@@ -4,6 +4,7 @@ import { closest, el } from '../core/dom.js';
 import { post, testSend } from './common-actions.js';
 import { closeDialog } from './dialogs.js';
 import { openPasteSheet } from './paste-sheet.js';
+import { scanGmail } from './gmail-scan.js';
 import { refreshAll, rescanResumes } from './refresh.js';
 import { toggleTheme } from './theme.js';
 
@@ -31,6 +32,7 @@ function commands() {
     ['Postings read from nvoids', '', go('/scraped')],
     ['Sent_History.md', '', go('/history')],
     ['Check for new postings', '', closeThen(refreshAll)],
+    ['Scan Gmail', '', closeThen(scanGmail)],
     ['Rescan resumes', '', closeThen(() => rescanResumes(null))],
     [flag('sendPaused') ? 'Resume sending' : 'Pause sending', '', () => post('/api/pause-sending', { on: !flag('sendPaused') })],
     [flag('dryRun') ? 'Turn dry run off (really send)' : 'Turn dry run on (send nothing)', '', () => post('/api/dry-run', { on: !flag('dryRun') })],

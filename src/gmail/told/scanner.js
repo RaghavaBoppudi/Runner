@@ -32,7 +32,7 @@ const hitOf = (st, m) => ({ ...st, at: localTime(m), mid: m.envelope?.messageId 
 async function scanAddresses(addresses) {
   if (!addresses.length || !emailConfigured()) return 0;
   let found = 0;
-  await withAllMail(async (client) => {
+  await withAllMail(async (client, takeTurns) => {
     for (const a of addresses) {
       // Only mail since this recruiter was last read, or since the last sweep (which already read everything before
       // it). Neither yet: the newest 25.
@@ -52,6 +52,7 @@ async function scanAddresses(addresses) {
       if (hit) found++;
       await readConversation(client, a);
       setState(`told_scan:${a}`, now());
+      await takeTurns();
     }
   });
   return found;
@@ -105,7 +106,7 @@ function lastSlot(at = new Date()) {
 }
 export function sweepStatus() {
   const hr = (h) => `${h % 12 || 12} ${h < 12 ? 'AM' : 'PM'}`;
-  return { hours: SWEEP_HOURS.map(hr), last: getState('told_sweep_at', ''), result: getState('told_sweep_result', ''), running: sweeping,
+  return { hours: SWEEP_HOURS.map(hr), last: getState('told_sweep_at', ''), result: getState('told_sweep_result', ''), running: Boolean(sweeping),
     error: getState('told_last_error', ''), recruiters: db.prepare(`SELECT COUNT(*) n FROM told_locations`).get().n,
     manual: db.prepare(`SELECT COUNT(*) n FROM told_locations WHERE source = 'manual'`).get().n };
 }
@@ -116,19 +117,16 @@ function noteError(doing, error) {
   setState('told_last_error', message);
 }
 
-let sweeping = false;
-async function runSweep(full) {
-  if (sweeping) return;
-  sweeping = true;
-  try { await sweep({ full }); setState('told_last_error', ''); }
-  catch (e) {
-    noteError('Location sweep', e);
-  } finally { sweeping = false; }
+let sweeping = null;   // the sweep under way, for others to wait on
+function runSweep(full) {
+  sweeping ??= sweep({ full })
+    .then(() => setState('told_last_error', ''), (e) => noteError('Location sweep', e))
+    .finally(() => { sweeping = null; });
+  return sweeping;
 }
-// Settings → Check Now: a sweep of everything since the last one, in the background.
-export function sweepNow() {
-  if (sweeping) throw new Error('A check is already running.');
-  runSweep(!getState('told_sweep_at', '') || getState('told_reader', '') !== READER_VERSION);
+// Its part of Scan Gmail (../scan.js): a sweep of everything since the last one. Resolves when it is done.
+export function scanLocations() {
+  return runSweep(!getState('told_sweep_at', '') || getState('told_reader', '') !== READER_VERSION);
 }
 
 // Recruiters with an email still waiting on you (Ready, Needs attention, Queued), not read in the last 30 min, or

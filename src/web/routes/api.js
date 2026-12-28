@@ -9,10 +9,8 @@ import { approve, resolveHold, skip, stopQueued, unskip } from '../../drafts/act
 import { rematch, rematchAll, rematchSome, rematchStatus, stopRematch } from '../../drafts/rematch.js';
 import { setResume, uploadResume } from '../../drafts/resume-choice.js';
 import { isOpen } from '../../drafts/rules.js';
-import { rescanRecruiters } from '../../gmail/recruiter-audit.js';
-import { rescanSubmissions } from '../../gmail/submissions/scanner.js';
+import { scanGmail, scanStatus } from '../../gmail/scan.js';
 import { setSubmissionClient } from '../../gmail/submissions/store.js';
-import { sweepNow } from '../../gmail/told/scanner.js';
 import { setToldManually } from '../../gmail/told/store.js';
 import { setSendingPaused } from '../../mail/mailer.js';
 import { sendTestToSelf, verifyEmail } from '../../mail/send.js';
@@ -68,6 +66,7 @@ apiRoutes.get('/api/status/:id', (req, res) => {
 apiRoutes.get('/api/resumes', (_req, res) => res.json({ resumes: listResumeFiles().map((r) => ({ folder: r.folder, name: r.name })) }));
 apiRoutes.get('/api/fresh', (req, res) => res.json({ ok: true, items: freshItems(Number(req.query.after) || 0) }));
 apiRoutes.get('/api/rematch-progress', (_req, res) => res.json(rematchStatus()));
+apiRoutes.get('/api/gmail-scan', (_req, res) => res.json(scanStatus()));
 
 // ── Sources ─────────────────────────────────────────────────────────────────
 
@@ -148,9 +147,7 @@ apiRoutes.post('/api/locks/:id/delete', handle((req) => { removeLock(req.params.
 apiRoutes.post('/api/vendor-status', handle((req) => { setVendorStatus(body(req)); }));
 apiRoutes.post('/api/told-location', handle((req) => { setToldManually(req.body?.address, req.body?.place); }));
 apiRoutes.post('/api/recruiter-phone', handle((req) => ({ phone: setTypedPhone(req.body?.address, req.body?.phone) })));
-apiRoutes.post('/api/told-sweep', handle(() => { sweepNow(); }));
-apiRoutes.post('/api/submissions/rescan', handle(() => rescanSubmissions()));
-apiRoutes.post('/api/recruiters/rescan', handle(() => rescanRecruiters()));
+apiRoutes.post('/api/gmail-scan', handle(() => { scanGmail(); }));
 apiRoutes.post('/api/submissions/:id/client', handle((req) => setSubmissionClient(req.params.id, req.body?.client)));
 apiRoutes.post('/api/blacklist', handle((req) => addBlacklist(body(req))));
 apiRoutes.post('/api/blacklist/:id/delete', handle((req) => { removeBlacklist(req.params.id); }));

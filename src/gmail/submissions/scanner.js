@@ -51,7 +51,7 @@ const sentNear = db.prepare(`SELECT id FROM submissions WHERE (sender = :to OR o
                              AND abs(julianday(last_at) - julianday(:at)) <= 14 LIMIT 1`);
 
 /** Reads up to PER_PASS of your sent emails past the saved UID; records a row for each vendor you sent documents to. */
-async function sentPass(client, { mine, cc }) {
+async function sentPass(client, { mine, cc, takeTurns }) {
   const after = Number(getState(STATE.sentUid, '0'));
   const uids = await newUids(client, `from:me ${SENT_QUERY}`, after);
   const todo = uids.slice(0, PER_PASS);
@@ -82,12 +82,13 @@ async function sentPass(client, { mine, cc }) {
       for (const row of found) recordRtr(row);
       setState(STATE.sentUid, String(chunk.at(-1)));
     });
+    await takeTurns();
   }
   return uids.length > todo.length;
 }
 
 /** Reads up to PER_PASS RTR emails past the saved UID, then looks for your reply to a few. Returns true while there's more. */
-export async function submissionsPass(client, { mine = selves(), cc = ccSet() } = {}) {
+export async function submissionsPass(client, { mine = selves(), cc = ccSet(), takeTurns = async () => {} } = {}) {
   const validity = `${client.mailbox?.uidValidity ?? ''}/${RULES_VERSION}`;
   if (getState(STATE.validity, '') !== validity) {
     db.exec(`DELETE FROM submissions; DELETE FROM submission_threads; DELETE FROM submission_files;`);
@@ -118,17 +119,21 @@ export async function submissionsPass(client, { mine = selves(), cc = ccSet() } 
       for (const rtr of found) if (recordRtr(rtr) === 'new') added++;
       setState(STATE.uid, String(chunk.at(-1)));
     });
+    await takeTurns();
   }
   // Then your own sent mail: a vendor you sent anything beyond a resume to (DL, visa, passport number, …) is a
   // submission too, even if no RTR ever came. Read after the RTRs, so one that came with an RTR joins its row.
-  const more = uids.length > todo.length || await sentPass(client, { mine, cc });
+  const more = uids.length > todo.length || await sentPass(client, { mine, cc, takeTurns });
   if (!more) setState(STATE.done, now());
 
   const recent = fmtLocal(new Date(Date.now() - KEEP_LOOKING_DAYS * 86_400_000));
   const stale = fmtLocal(new Date(Date.now() - RECHECK_MINUTES * 60_000));
   const pending = db.prepare(`SELECT * FROM submissions WHERE checked_at IS NULL OR (last_at >= ? AND checked_at <= ?)
                               ORDER BY last_at DESC LIMIT ?`).all(recent, stale, LOOKUPS_PER_PASS);
-  for (const sub of pending) await lookUp(client, sub, mine);
+  for (const sub of pending) {
+    await lookUp(client, sub, mine);   // several seconds each
+    await takeTurns();
+  }
   return { more: more || pending.length === LOOKUPS_PER_PASS, added };
 }
 
@@ -138,15 +143,15 @@ const reader = backgroundReader({
   label: 'Submissions', event: 'submissions', errorKey: STATE.error,
   notConnected: 'Submissions are read from Gmail, and Gmail isn\'t set up. Open Settings to connect it.',
   firstAfterSeconds: 45, catchUpSeconds: CATCH_UP_SECONDS, idleMinutes: IDLE_MINUTES,
-  pass: async (client) => {
-    const { more, added } = await submissionsPass(client);
+  pass: async (client, takeTurns) => {
+    const { more, added } = await submissionsPass(client, { takeTurns });
     if (added) logEvent('info', 'submissions', null, `Submissions: ${added} new RTR${added === 1 ? '' : 's'} found in your Gmail`);
     return more;
   },
 });
 export const startSubmissions = reader.start;
 /**
- * The Rescan Gmail button on Submissions: reads new RTRs, and looks again at every RTR already found for your replies,
+ * Its part of Scan Gmail (../scan.js): reads new RTRs, and looks again at every RTR already found for your replies,
  * documents and the role (what changed in those threads since).
  */
-export const rescanSubmissions = () => reader.rescan(() => db.exec(`UPDATE submissions SET checked_at = NULL`));
+export const scanSubmissions = () => reader.scan(() => db.exec(`UPDATE submissions SET checked_at = NULL`));

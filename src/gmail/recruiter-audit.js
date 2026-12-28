@@ -144,7 +144,7 @@ export function auditStatus() {
  * more history to read. `client` is an ImapFlow client with All Mail open (client.js withAllMail); `mine` and `myName`
  * are your own addresses and name, from Settings unless given.
  */
-export async function auditPass(client, { mine = ownAddresses(), myName = config.senderName } = {}) {
+export async function auditPass(client, { mine = ownAddresses(), myName = config.senderName, takeTurns = async () => {} } = {}) {
   // The mailbox numbering, plus the version of these rules: either changing means reading everything again.
   const validity = `${client.mailbox?.uidValidity ?? ''}/${RULES_VERSION}`;
   if (getState(STATE.validity, '') !== validity) {
@@ -186,6 +186,7 @@ export async function auditPass(client, { mine = ownAddresses(), myName = config
       setState(STATE.uid, String(chunk.at(-1)));
       setState(STATE.read, String(Number(getState(STATE.read, '0')) + chunk.length));
     });
+    await takeTurns();
   }
   const more = uids.length > todo.length;
   if (!more) setState(STATE.done, now());
@@ -193,7 +194,10 @@ export async function auditPass(client, { mine = ownAddresses(), myName = config
   // Conversation and phone for recruiters who have written to you and were never looked up.
   const lookups = db.prepare(`SELECT c.address FROM recruiter_contacts c LEFT JOIN conversations v ON v.address = c.address
                               WHERE c.received > 0 AND v.address IS NULL ORDER BY c.last_at DESC LIMIT ?`).all(LOOKUPS_PER_PASS);
-  for (const { address } of lookups) await readConversation(client, address);
+  for (const { address } of lookups) {
+    await readConversation(client, address);
+    await takeTurns();
+  }
   return more;
 }
 
@@ -203,14 +207,14 @@ const reader = backgroundReader({
   label: 'Recruiter audit', event: 'recruiter_audit', errorKey: STATE.error,
   notConnected: 'Recruiters are read from Gmail, and Gmail isn\'t set up. Open Settings to connect it.',
   firstAfterSeconds: 30, catchUpSeconds: CATCH_UP_SECONDS, idleMinutes: IDLE_MINUTES,
-  pass: async (client) => {
+  pass: async (client, takeTurns) => {
     const before = auditStatus().recruiters;
-    const more = await auditPass(client);
+    const more = await auditPass(client, { takeTurns });
     const found = auditStatus().recruiters - before;
     if (found > 0) logEvent('info', 'recruiter_audit', null, `Recruiter audit: ${found} new recruiter${found === 1 ? '' : 's'} found in your Gmail`);
     return more;
   },
 });
 export const startRecruiterAudit = reader.start;
-/** The Rescan Gmail button on Recruiters: reads new mail and looks up recruiters' phones. */
-export const rescanRecruiters = () => reader.rescan();
+/** Its part of Scan Gmail (scan.js): reads new mail and looks up recruiters' phones. */
+export const scanRecruiters = () => reader.scan();

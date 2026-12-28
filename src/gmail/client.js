@@ -25,14 +25,19 @@ async function allMailPath(client) {
 }
 
 /**
- * Runs fn(client) with All Mail open read-only. Callers queue on ImapFlow's mailbox lock, so two readers never
- * interleave on the one connection. Any error drops the connection, and the next caller reconnects.
+ * Runs fn(client, takeTurns) with All Mail open read-only. Callers queue on ImapFlow's mailbox lock, so two readers
+ * never interleave on the one connection. A long read awaits takeTurns() between its steps: whoever is waiting goes
+ * first, then it carries on. Without that, one long read keeps the others waiting for minutes. Any error drops the
+ * connection, and the next caller reconnects.
  */
 export async function withAllMail(fn) {
   const client = await imapClient();
   try {
-    const lock = await client.getMailboxLock(await allMailPath(client), { readOnly: true });
-    try { return await fn(client); } finally { lock.release(); }
+    const path = await allMailPath(client);
+    const open = () => client.getMailboxLock(path, { readOnly: true });
+    let lock = await open();
+    const takeTurns = async () => { lock.release(); lock = await open(); };   // releasing a lock twice does nothing
+    try { return await fn(client, takeTurns); } finally { lock.release(); }
   } catch (error) {
     if (shared === client) shared = null;
     throw error;

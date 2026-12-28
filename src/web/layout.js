@@ -1,4 +1,4 @@
-// The frame around every dashboard page: header, the attention banner, the section tabs, the activity heatmap (at the
+// The frame around every dashboard page: header, the section tabs, the attention banner, the activity heatmap (at the
 // bottom, so the jobs come first), and the floating "new email from a JD" button.
 //
 // Calm by design: nothing in the frame moves or counts. Anything that needs you (mail not connected, sending paused,
@@ -9,6 +9,7 @@ import { updateStatus } from '../core/updates.js';
 import { rematchStatus } from '../drafts/rematch.js';
 import { DICE_PROBLEM } from '../sources/dice/watcher.js';
 import { activityHeatmap } from './components/activity-heatmap.js';
+import { pageTools } from './components/page-tools.js';
 import { documentHead } from './document.js';
 import { action, EL, esc, plural } from './html.js';
 import { icon } from './icons.js';
@@ -30,7 +31,10 @@ const TITLES = {
 };
 
 const sectionTabs = (active) => `<nav class="section-tabs" aria-label="Sections">${SECTIONS.map((s) =>
-  `<a href="${s.href}"${s.page === active ? ' aria-current="page"' : ''}>${icon(s.icon)}<span>${s.label}</span></a>`).join('')}</nav>`;
+  `<a class="tab-button" href="${s.href}"${s.page === active ? ' aria-current="page"' : ''}>${icon(s.icon)}<span>${s.label}</span></a>`).join('')}</nav>`;
+
+/** The sections on the left and the tools at the right end, on one line. The same on every page. */
+const sectionBar = (page) => `<div class="section-bar container">${sectionTabs(page)}${pageTools(page)}</div>`;
 
 /** Only what needs attention, each linking to where it is fixed. Empty when all is well. */
 function attentionItems(c, watcherPaused) {
@@ -49,7 +53,7 @@ function attentionItems(c, watcherPaused) {
   return items;
 }
 
-/** Re-match progress beside Refresh while it runs ("Re-matching… 42/116"), with Stop. Updated in place by the page. */
+/** Re-match progress in the header while it runs ("Re-matching… 42/116"), with Stop. Updated in place by the page. */
 function rematchProgress() {
   const r = rematchStatus();
   if (!r.running) return '';
@@ -57,19 +61,18 @@ function rematchProgress() {
     + `<button type="button" class="btn btn--small btn--ghost" data-rematch-stop ${action('stopRematch', EL)}>Stop</button>`;
 }
 
-function header(c) {
+/** Two rows that stay put: Runner, with what is going on and search at the right, then the section bar. */
+function header(page, c) {
   return `<header class="app-header"><div class="app-header__inner container">
   <a class="brand" href="/">Runner</a>
-  <button type="button" class="header-search" data-open-palette aria-keyshortcuts="Meta+K" title="Search and commands (⌘K)">${icon('search')}<span>Search…</span></button>
   <div class="app-header__actions">
     ${c.queue.dryRun ? '<a class="pill pill--warn" href="/settings" title="Approved emails go through every step, but nothing is really sent. Turn it off in Settings.">Dry run</a>' : ''}
     ${rematchProgress()}
     <span class="pill js-refresh-status" role="status"></span>
-    ${rematchStatus().running ? '' : `<button type="button" class="btn btn--icon" data-rescan ${action('rescanResumes', EL)} aria-label="Rescan resumes" title="Rescan resumes: re-match every waiting draft and Dice posting against your resume folder">${icon('rescan')}</button>`}
-    <button type="button" class="btn btn--icon" data-refresh ${action('refreshAll', EL)} aria-label="Refresh" title="Check nvoids and Dice for new postings">${icon('refresh')}</button>
-    <a class="btn btn--icon" href="/settings" aria-label="Settings" title="Settings">${icon('settings')}</a>
   </div>
-</div></header>`;
+  <button type="button" class="header-search" data-open-palette aria-keyshortcuts="Meta+K" title="Search and commands (⌘K)">${icon('search')}<span>Search…</span></button>
+</div>
+${sectionBar(page)}</header>`;
 }
 
 /**
@@ -85,17 +88,15 @@ export function layout(page, body, { script = '' } = {}) {
   const update = u.state === 'available' ? `${plural(u.behind, 'new change')}${u.latest ? `, latest: “${u.latest}”` : ''}` : '';
   const top = page === 'home' || isSection(page);
 
-  // The banner comes first and the tabs follow on the sections only, so moving between pages shifts nothing above the
-  // page's own content. The heatmap is history, not work: it sits below the page, out of the way of the jobs.
+  // The tabs are in the header, above the banner, so nothing on a page can move them. The heatmap is history, not work: it sits below the page, out of the way of the jobs.
   return `${documentHead({
     title: TITLES[page] ? `${TITLES[page]} · Runner` : 'Runner',
     page,
     bodyData: { 'send-paused': c.queue.paused ? 1 : 0, 'dry-run': c.queue.dryRun ? 1 : 0, 'watcher-paused': watcherPaused ? 1 : 0, update },
   })}<a class="skip-link" href="#main">Skip to content</a>
-${header(c)}
+${header(page, c)}
 <main id="main" class="app-main"><div class="container">
 ${attention.length ? `<div class="banner" role="status">${attention.join('')}</div>` : ''}
-${isSection(page) ? sectionTabs(page) : ''}
 <div class="page">${body}</div>
 ${top ? `<footer class="app-footer">${activityHeatmap()}</footer>` : ''}
 </div></main>
