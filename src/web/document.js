@@ -1,5 +1,6 @@
 // The HTML document every dashboard page shares: <head>, the Content-Security-Policy, and the one inline script.
 import { createHash } from 'node:crypto';
+import { runnerImage } from '../core/runner-art.js';
 import { esc } from './html.js';
 
 /**
@@ -30,9 +31,10 @@ export const CSP = [
 
 /**
  * <!doctype html> through the opening <body>. `script` is the module every page of this kind loads: the dashboard's
- * shared main.js, or the setup page's own script (setup runs before Runner's dashboard exists).
+ * shared main.js, or the setup page's own script (setup runs before Runner's dashboard exists). `runner` is the one in
+ * the browser tab (runnerKind in core/runner-art.js).
  */
-export const documentHead = ({ title, page = '', bodyData = {}, script = '/static/js/main.js' }) => `<!doctype html>
+export const documentHead = ({ title, page = '', bodyData = {}, script = '/static/js/main.js', runner = 'neutral' }) => `<!doctype html>
 <html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
@@ -42,9 +44,9 @@ export const documentHead = ({ title, page = '', bodyData = {}, script = '/stati
 <script>${THEME_SCRIPT}</script>
 <title>${esc(title)}</title>
 <link rel="stylesheet" href="/static/css/main.css">
-<link rel="icon" type="image/svg+xml" href="/static/images/runner.svg">
-<link rel="alternate icon" type="image/png" sizes="32x32" href="/static/images/favicon-32.png?v=4">
-<link rel="apple-touch-icon" href="/static/images/apple-touch-icon.png?v=4">
+<link rel="icon" type="image/svg+xml" href="${runnerImage(runner, 'runner.svg')}">
+<link rel="alternate icon" type="image/png" sizes="32x32" href="${runnerImage(runner, 'favicon-32.png')}">
+<link rel="apple-touch-icon" href="${runnerImage(runner, 'apple-touch-icon.png')}">
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Runner">

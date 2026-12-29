@@ -79,7 +79,7 @@ function check(b = {}) {
   return {
     tpl,
     values: {
-      SENDER_NAME: text('SENDER_NAME'), SENDER_PHONE: text('SENDER_PHONE'), SENDER_EMAIL: text('SENDER_EMAIL') || address,
+      SENDER_NAME: text('SENDER_NAME'), SENDER_PRONOUNS: text('SENDER_PRONOUNS'), SENDER_PHONE: text('SENDER_PHONE'), SENDER_EMAIL: text('SENDER_EMAIL') || address,
       SENDER_YEARS: text('SENDER_YEARS') || '10+', SENDER_SIGNATURE: text('SENDER_SIGNATURE'),
       MAIL_PROVIDER: provider, MAIL_USER: address, MAIL_APP_PASSWORD: pass, RESUMES_DIR: expandHome(b.RESUMES_DIR),
       DELIVERY_MODE: text('DELIVERY_MODE') === 'drafts' ? 'drafts' : 'send',

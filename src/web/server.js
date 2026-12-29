@@ -1,10 +1,12 @@
 // The local dashboard at http://127.0.0.1:PORT: static files, pages, the JSON API, and CSV exports.
 // Pages are drawn on the server (src/web/pages); public/js adds behaviour as native ES modules, no build step.
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import express from 'express';
 import { config } from '../core/config.js';
 import { logEvent } from '../core/db.js';
 import { ROOT } from '../core/paths.js';
+import { runnerKind } from '../core/runner-art.js';
 import { mountSetupPreview } from '../setup/index.js';
 import { guard } from './guard.js';
 import { esc } from './html.js';
@@ -14,6 +16,8 @@ import { exportRoutes } from './routes/exports.js';
 import { pageRoutes } from './routes/pages.js';
 
 const PUBLIC = join(ROOT, 'public');
+/** The web app manifest, with the app icons of the runner you chose; the file names the neutral one's. */
+const manifest = () => readFileSync(join(PUBLIC, 'manifest.webmanifest'), 'utf8').replaceAll('/runners/neutral/', `/runners/${runnerKind(config)}/`);
 
 function createApp() {
   const app = express();
@@ -24,8 +28,8 @@ function createApp() {
   // Static files are revalidated on every load (ETag), so an update is picked up at once. On localhost that costs
   // nothing, and it keeps ES module imports, which can't carry a content hash, from going stale.
   app.use('/static', express.static(PUBLIC, { index: false, cacheControl: true, maxAge: 0 }));
-  app.get('/favicon.ico', (_req, res) => res.sendFile(join(PUBLIC, 'images', 'favicon-32.png')));
-  app.get('/manifest.webmanifest', (_req, res) => res.type('application/manifest+json').sendFile(join(PUBLIC, 'manifest.webmanifest')));
+  app.get('/favicon.ico', (_req, res) => res.sendFile(join(PUBLIC, 'images', 'runners', runnerKind(config), 'favicon-32.png')));
+  app.get('/manifest.webmanifest', (_req, res) => res.set('Cache-Control', 'no-cache').type('application/manifest+json').send(manifest()));
   mountSetupPreview(app);   // /setup/preview: the first-run setup page as a new user sees it; saves nothing
 
   app.use(pageRoutes);

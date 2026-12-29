@@ -37,3 +37,7 @@ export const joinParts = (parts, sep = ' · ') => parts.filter(Boolean).join(sep
 /** An on/off switch: a native checkbox with the switch role. Its name is what Save sends (src/web/settings-form.js). */
 export const toggle = ({ on, name, label }) =>
   `<label class="switch"><input type="checkbox" role="switch" autocomplete="off" ${on ? 'checked' : ''} data-setting="${esc(name)}" aria-label="${esc(label)}"><span aria-hidden="true"></span></label>`;
+
+/** The <option>s of a menu. choices: { value: label }. */
+export const options = (choices, current) => Object.entries(choices)
+  .map(([value, label]) => `<option value="${esc(value)}"${value === current ? ' selected' : ''}>${esc(label)}</option>`).join('');

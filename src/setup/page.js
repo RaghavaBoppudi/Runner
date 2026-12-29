@@ -1,7 +1,8 @@
 // The first-run setup form. Its behaviour (inline checks, Test Login, Check Folder, Save) is public/js/pages/setup.js.
 import { PROVIDERS } from '../core/mail-providers.js';
+import { PRONOUNS } from '../core/runner-art.js';
 import { documentHead } from '../web/document.js';
-import { esc } from '../web/html.js';
+import { esc, options } from '../web/html.js';
 
 const field = ({ id, label, hint = '', control }) => `
     <div class="form-field">
@@ -37,6 +38,8 @@ export function setupPage(env, template, { base = '/setup', preview = false } = 
     <fieldset class="card setup__section">
       <legend class="setup__heading">You</legend>
       ${field({ id: 'SENDER_NAME', label: 'Full name', hint: 'Signs every email.', control: input(env, 'SENDER_NAME', { attrs: ' autocomplete="name" required' }) })}
+      ${field({ id: 'SENDER_PRONOUNS', label: 'Pronouns', hint: 'Choose the runner in the logo. Never added to your emails, and you can pick a different runner in Settings.',
+        control: `<span class="select"><select id="SENDER_PRONOUNS" name="SENDER_PRONOUNS">${options(PRONOUNS, env.SENDER_PRONOUNS ?? '')}</select></span>` })}
       ${field({ id: 'SENDER_PHONE', label: 'Phone', control: input(env, 'SENDER_PHONE', { type: 'tel', attrs: ' autocomplete="tel"' }) })}
       ${field({ id: 'SENDER_EMAIL', label: 'Email in your signature', hint: 'Leave empty to use the address you send from.', control: input(env, 'SENDER_EMAIL', { type: 'email', attrs: ' autocomplete="email"' }) })}
       ${field({ id: 'SENDER_YEARS', label: 'Years of experience', hint: 'Fills “I bring 10+ years of…”.', control: input(env, 'SENDER_YEARS', { fallback: '10+' }) })}

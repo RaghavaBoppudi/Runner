@@ -2,9 +2,9 @@
 // first send to today. Columns are weeks (Sunday at the top), oldest on the left. Intensity is relative to the busiest
 // day, in four steps, the way GitHub buckets its own graph, so one very heavy day doesn't wash every other day out.
 //
-// The grid sits at the foot of the page column and only grows rightward as history piles up; once it is wider than
-// the column it scrolls, opening on the newest week (public/js/ui/activity-heatmap.js). Picking a day shows its count
-// below the grid without a round trip: each day's numbers are on its button.
+// The grid is centred at the foot of the page and grows as history piles up; once it is wider than its place it scrolls,
+// opening on the newest week (public/js/ui/activity-heatmap.js). Picking a day shows its count below the grid without a
+// round trip: each day's numbers are on its button.
 import { db } from '../../core/db.js';
 import { fmtLocal } from '../../core/time.js';
 import { dayLabel, fmtN, ymd } from '../format.js';

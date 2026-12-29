@@ -44,12 +44,11 @@
   --color-ok: #0e6936;
   --color-ok-soft: rgb(14 105 54 / 0.09);
   --color-scrim: rgb(0 0 0 / 0.3);
-  /* Home only: the sun behind the runner, and the glass of the tiles over it. */
-  --color-sun: #ffdcc4;
-  --color-glass: rgb(253 252 251 / 0.6);
-  --color-glass-hover: rgb(253 252 251 / 0.78);
-  --color-glass-edge: rgb(255 255 255 / 0.75);
-  --glass-blur: blur(22px) saturate(1.5);
+  /* Home only: the glass tiles around the runner. */
+  --color-glass: rgb(253 252 251 / 0.5);
+  --color-glass-hover: rgb(253 252 251 / 0.7);
+  --color-glass-edge: rgb(255 255 255 / 0.8);
+  --glass-blur: blur(22px) saturate(1.6);
   --shadow-surface: 0 1px 2px rgb(0 0 0 / 0.04), 0 4px 16px rgb(0 0 0 / 0.04);
   --shadow-overlay: 0 24px 72px rgb(0 0 0 / 0.24), 0 0 0 1px var(--color-border);
   /* Keyboard focus: a soft accent halo, as macOS draws it, rather than a hard line. */
@@ -156,10 +155,9 @@
   --color-ok: #7bd997;
   --color-ok-soft: rgb(123 217 151 / 0.13);
   --color-scrim: rgb(0 0 0 / 0.55);
-  --color-sun: #3d2217;
-  --color-glass: rgb(36 34 32 / 0.66);
-  --color-glass-hover: rgb(56 53 50 / 0.72);
-  --color-glass-edge: rgb(255 255 255 / 0.12);
+  --color-glass: rgb(40 37 35 / 0.5);
+  --color-glass-hover: rgb(60 56 53 / 0.6);
+  --color-glass-edge: rgb(255 255 255 / 0.14);
   --shadow-surface: 0 0 0 1px rgb(255 255 255 / 0.06);
   --shadow-overlay: 0 24px 72px rgb(0 0 0 / 0.6), 0 0 0 1px var(--color-border-strong);
 }

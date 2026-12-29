@@ -1,7 +1,9 @@
-// Home: a greeting, the runner, and a glass tile for each section, with a count where one is useful. The activity
-// heatmap follows, from layout.js. Everything fits on one screen of an ordinary window.
+// Home: a greeting, and the runner with glass tiles scattered around it: one for each section, with a count where one is
+// useful. The activity heatmap is below. Everything fits on one screen of an ordinary window.
 import { config } from '../../core/config.js';
+import { runnerImage, runnerKind } from '../../core/runner-art.js';
 import { submissionRows } from '../../gmail/submissions/rows.js';
+import { activityHeatmap } from '../components/activity-heatmap.js';
 import { greeting } from '../components/greeting.js';
 import { SECTIONS } from '../components/sidebar.js';
 import { fmtN } from '../format.js';
@@ -28,7 +30,10 @@ export function homePage() {
   };
   return `<div class="home">
 <h1 class="home__greeting">${esc(greeting(config.senderName, new Date().getHours()))}</h1>
-<div class="home__sun"><img class="home__runner" src="/static/images/runner.svg" alt="" width="499" height="557"></div>
+<div class="home__stage">
+<img class="home__runner" src="${runnerImage(runnerKind(config), 'runner.svg')}" alt="" width="499" height="583">
 <ul class="tiles" role="list">${SECTIONS.map((s) => tile(s, facts[s.page])).join('')}</ul>
+</div>
+${activityHeatmap()}
 </div>`;
 }

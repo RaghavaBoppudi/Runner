@@ -52,7 +52,7 @@ public/
   js/queue/           the parts of the Drafts page
   js/core/            fetch helpers, the action registry, DOM helpers
   js/ui/              dialogs, ⌘K, the paste sheet, the drawer, motion, theme…
-  images/             icons and favicons
+  images/runners/     the logo and app icons, one folder per runner (chosen in src/core/runner-art.js)
 test/                 node:test, run with npm test
 ```
 

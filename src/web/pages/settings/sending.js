@@ -6,7 +6,7 @@ import { footnote, group, row } from '../../components/settings-list.js';
 import { esc, plural, toggle } from '../../html.js';
 import { icon } from '../../icons.js';
 import { count, counts } from '../../queries.js';
-import { field } from './controls.js';
+import { field, menu } from './controls.js';
 
 const CHOICES = () => ({
   send: ['Send it', 'Runner sends it for you, one at a time, paced like a person.'],
@@ -17,11 +17,10 @@ const CHOICES = () => ({
 /** One menu for three outcomes that exclude each other, instead of two switches that can disagree. */
 function whenApproved() {
   const now = deliveryChoice();
-  const options = Object.entries(CHOICES()).map(([value, [label]]) => `<option value="${value}"${value === now ? ' selected' : ''}>${esc(label)}</option>`).join('');
-  return row({
-    label: '<label for="set-delivery">What Runner does with each one</label>',
-    detail: `<span id="set-delivery-note" role="status">${esc(CHOICES()[now][1])}</span>`,
-    control: `<span class="select"><select id="set-delivery" data-setting="delivery" aria-describedby="set-delivery-note" autocomplete="off">${options}</select></span>`,
+  const choices = CHOICES();
+  return menu({
+    key: 'delivery', label: 'What Runner does with each one', value: now, detail: esc(choices[now][1]),
+    choices: Object.fromEntries(Object.entries(choices).map(([value, [label]]) => [value, label])),
   });
 }
 

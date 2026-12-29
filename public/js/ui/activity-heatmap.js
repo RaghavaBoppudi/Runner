@@ -2,8 +2,8 @@
 // grid and marks the square; a click anywhere else clears it. Every day's label is already on its button, so this
 // never calls the server.
 //
-// The grid sits at the left edge of the page and grows rightward. Only once it is wider than the page does it scroll,
-// and then it opens on the newest week.
+// The grid is centred on every page. Only once it is wider than the page does it scroll, and then it opens on the
+// newest week.
 
 function unpress(activity) {
   for (const day of activity.querySelectorAll('.activity__day[aria-pressed="true"]')) day.setAttribute('aria-pressed', 'false');

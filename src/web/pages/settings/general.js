@@ -1,8 +1,9 @@
-// Settings → General: what signs your emails, and Light or Dark.
+// Settings → General: what signs your emails, the runner in the logo, and Light or Dark.
 import { config } from '../../../core/config.js';
+import { PRONOUNS, RUNNERS } from '../../../core/runner-art.js';
 import { group, row } from '../../components/settings-list.js';
 import { esc } from '../../html.js';
-import { field } from './controls.js';
+import { field, menu } from './controls.js';
 
 export const generalPane = () => group({
   title: 'Your signature',
@@ -11,6 +12,10 @@ export const generalPane = () => group({
     + field({ key: 'senderEmail', label: 'Email', type: 'email', detail: 'Leave empty to show the address you send from.', attrs: ` placeholder="${esc(config.mailUser)}"` })
     + field({ key: 'senderYears', label: 'Years of experience', detail: 'Fills “I bring 10+ years of…”.' })
     + field({ key: 'senderSignature', label: 'Extra line', type: 'lines', detail: 'Optional, for example your title.' }),
+}) + group({
+  title: 'Your runner',
+  body: menu({ key: 'pronouns', label: 'Pronouns', choices: PRONOUNS, detail: 'Only choose your runner. They are never added to your emails.' })
+    + menu({ key: 'runner', label: 'Runner', choices: RUNNERS, detail: 'The logo on every page, in the browser tab and on the app icon.' }),
 }) + group({
   title: 'Appearance',
   body: row({

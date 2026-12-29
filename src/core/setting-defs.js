@@ -1,6 +1,7 @@
 // Every setting you can change in the dashboard: its default, what counts as a valid value, and the .env name it had
 // before settings moved out of .env. Saved values live in the database (state table, "setting.<name>").
-// No imports, so first-run setup can use it before Runner's config and database load.
+// It imports nothing that reads .env, so first-run setup can use it before Runner's config and database load.
+import { PRONOUNS, RUNNERS } from './runner-art.js';
 
 export const STATE_PREFIX = 'setting.';
 
@@ -21,6 +22,11 @@ const whole = (min, max) => (raw) => {
   return v;
 };
 const yesNo = (raw) => (typeof raw === 'boolean' ? raw : !/^(0|off|false|no)$/i.test(String(raw).trim()));
+const oneOf = (choices) => (raw) => {
+  const v = String(raw ?? '');
+  if (!Object.hasOwn(choices, v)) throw new Error('Choose one from the menu.');
+  return v;
+};
 const email = (raw) => {
   const v = String(raw ?? '').trim();
   if (v && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) throw new Error('That doesn’t look like an email address.');
@@ -34,6 +40,10 @@ export const SETTINGS = {
   senderEmail:            { env: 'SENDER_EMAIL', fallback: '', parse: email },   // empty = the address you send from
   senderYears:            { env: 'SENDER_YEARS', fallback: '10+', parse: text(10, { required: 'Enter your years of experience, like 10+.' }) },
   senderSignature:        { env: 'SENDER_SIGNATURE', fallback: '', parse: lines(300) },
+
+  // Your runner: only the logo, never in an email
+  pronouns:               { env: 'SENDER_PRONOUNS', fallback: '', parse: oneOf(PRONOUNS) },
+  runner:                 { env: 'RUNNER_LOGO', fallback: 'auto', parse: oneOf(RUNNERS) },
 
   // Resumes and matching
   resumesDir:             { env: 'RESUMES_DIR', fallback: '', parse: text(1000, { required: 'Enter the folder your resumes are in.' }) },

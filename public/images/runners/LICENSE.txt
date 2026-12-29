@@ -1,5 +1,6 @@
-runner.svg, and the app icons made from it, are the "Person running" drawing from Fluent Emoji
-(https://github.com/microsoft/fluentui-emoji), with smoothed edges.
+The runners, and the app icons made from them, come from "Woman running", "Man running" and "Person running" in Fluent
+Emoji (https://github.com/microsoft/fluentui-emoji). The girl and the boy were changed for Runner: hair, face, clothes and
+shoes. All three have smoothed edges.
 
 MIT License
 

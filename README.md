@@ -59,7 +59,7 @@ Runner starts. Keep the Terminal window open while you use it. Press Ctrl-C to s
 | **Boards** | Dice jobs with no recruiter email, for you to apply to there (a job posted again and again is one row), and ready-made searches on Dice, Insight Global, Indeed and Monster. |
 | **Recruiters** | Recruiters you've been in touch with: your emails to them, their phone number and where things stand. |
 | **Submissions** | Right-to-represent (RTR) requests from recruiters, and which documents you've sent them. Exports to CSV. |
-| **Settings** | Your details, sending, limits, job sources, resumes, blocked recruiters and CSV exports. |
+| **Settings** | Your details, the runner in the logo (girl, boy or neutral), sending, limits, job sources, resumes, blocked recruiters and CSV exports. |
 
 - **Add a job yourself:** paste its description anywhere on a page, or click the pen button. Runner warns you if you've
   already applied.
@@ -132,5 +132,5 @@ To run a second copy with its own data, use `PORT=7893 DATA_DIR=/tmp/runner npm 
 
 ## License
 
-[MIT](LICENSE). The runner is from Microsoft's [Fluent Emoji](https://github.com/microsoft/fluentui-emoji), also MIT
-([notice](public/images/runner.LICENSE.txt)).
+[MIT](LICENSE). The runners are from Microsoft's [Fluent Emoji](https://github.com/microsoft/fluentui-emoji), also MIT
+([notice](public/images/runners/LICENSE.txt)).
