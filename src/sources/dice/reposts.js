@@ -3,12 +3,13 @@
 // A copy is the same company, the same listed place and the same description, word for word. "Mostly alike" is not
 // enough here: one company's separate openings often differ only by a job number and the pay.
 import { config } from '../../core/config.js';
-import { db, fmtLocal } from '../../core/db.js';
+import { db } from '../../core/db.js';
+import { ago, DAY, parseLocal } from '../../core/time.js';
 
 const words = (s) => String(s ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 const place = (s) => (/\bremote\b/i.test(s ?? '') ? 'remote' : words(s));
 const copyKey = (job) => (words(job.jd_text) ? [words(job.company), place(job.location_listed), words(job.jd_text)].join('|') : `#${job.id}`);
-const postedAt = (job) => Date.parse(job.posted_utc ?? '') || Date.parse(String(job.scraped_at).replace(' ', 'T')) || 0;
+const postedAt = (job) => Date.parse(job.posted_utc ?? '') || parseLocal(job.scraped_at).getTime() || 0;
 
 export const isSkippedByYou = (job) => job.status === 'skipped' && job.status_reason === 'Skipped by you';
 const isHandled = (job) => job.status === 'applied_site' || isSkippedByYou(job);
@@ -38,7 +39,7 @@ export const otherCopies = (job) => [...copiesOf([job]).values()].flat().filter(
  */
 export function foldReposts(jobs) {
   const groups = copiesOf(jobs);
-  const cutoff = fmtLocal(new Date(Date.now() - config.sameJobDays * 86_400_000));
+  const cutoff = ago(config.sameJobDays * DAY);
   const fresh = [], reposts = [], seen = new Set();
   for (const job of [...jobs].sort((a, b) => postedAt(b) - postedAt(a) || b.id - a.id)) {
     const key = copyKey(job);

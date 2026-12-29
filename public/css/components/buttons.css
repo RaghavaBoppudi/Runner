@@ -48,14 +48,18 @@
 .btn--text:active:not(:disabled) { background: none; opacity: 0.5; transition-duration: var(--duration-press); }
 .btn--text:has(input:focus-visible) { outline: var(--focus-ring); outline-offset: 2px; border-radius: var(--radius-pill); }
 
-/* A busy icon button (Refresh while it runs) spins its glyph. */
+/* Refresh spins its glyph while it runs. */
 @keyframes spin { to { rotate: 1turn; } }
-:is(.btn, .tab-button)[aria-busy="true"] { cursor: progress; }
-:is(.btn--icon, .tab-button)[aria-busy="true"] svg.i { animation: spin 0.8s linear infinite; }
-/* Scan Gmail can run for minutes, and an envelope shouldn't tumble: it breathes instead. */
+.btn[aria-busy="true"] { cursor: progress; }
+.page-tool[data-refresh][aria-busy="true"] svg.i { animation: spin 0.8s linear infinite; }
+/* Scan Gmail and Rescan can run for minutes: they breathe instead, and stay readable. */
 @keyframes breathe { 50% { opacity: 0.35; } }
-.tab-button[data-gmail-scan][aria-busy="true"] { opacity: 1; }
-.tab-button[data-gmail-scan][aria-busy="true"] svg.i { animation: breathe 2s ease-in-out infinite; }
+.page-tool[aria-busy="true"] { opacity: 1; color: var(--color-text-secondary); }
+.page-tool[aria-busy="true"] svg.i { animation: breathe 2s ease-in-out infinite; }
+/* The word stays beside its icon; the room kept for "Refreshing…" is at the end. */
+.page-tool .swap-label { justify-items: start; }
+/* A narrow window keeps their icons, and their names as tooltips. */
+@media (width < 47.5rem) { .page-tool { width: var(--control-height-sm); padding: 0; } .page-tool span { display: none; } }
 
 /* A label with room for the other label it can switch to ("Refresh" / "Refreshing…"), so the button never resizes.
    Both sit in one grid cell; the alternative is invisible and only takes up space. */

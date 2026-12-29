@@ -8,7 +8,8 @@
 // your mail with new rules. The rules' own answers stay as the fallback, and as what the accuracy check compares against.
 import { createHash } from 'node:crypto';
 import { config } from '../../core/config.js';
-import { db, now } from '../../core/db.js';
+import { db } from '../../core/db.js';
+import { now } from '../../core/time.js';
 
 db.exec(`CREATE TABLE IF NOT EXISTS submission_ai (
   key    TEXT PRIMARY KEY,                        -- sha256 of model + what was sent
@@ -16,7 +17,7 @@ db.exec(`CREATE TABLE IF NOT EXISTS submission_ai (
   at     TEXT NOT NULL
 )`);
 
-const aiModel = () => 'claude-haiku-5-5';
+const MODEL = 'claude-haiku-5-5';
 const aiWanted = () => Boolean(process.env.ANTHROPIC_API_KEY) && config.submissionsAi;
 
 // ── Taking your numbers out first ──────────────────────────────────────────
@@ -92,13 +93,12 @@ const save = db.prepare(`INSERT OR REPLACE INTO submission_ai (key, result, at) 
  */
 export async function aiRead(input, { force = false } = {}) {
   if (!force && !aiWanted()) return null;
-  const model = aiModel();
   const prompt = aiPrompt(input);
-  const key = createHash('sha256').update(`${model}\n${prompt}`).digest('hex');
+  const key = createHash('sha256').update(`${MODEL}\n${prompt}`).digest('hex');
   const hit = cached.get(key);
   if (hit) return JSON.parse(hit.result);
   try {
-    const got = await caller(model, prompt);
+    const got = await caller(MODEL, prompt);
     save.run(key, JSON.stringify(got ?? null), now());
     return got ?? null;
   } catch { return null; }

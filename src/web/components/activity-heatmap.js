@@ -5,7 +5,8 @@
 // The grid sits at the foot of the page column and only grows rightward as history piles up; once it is wider than
 // the column it scrolls, opening on the newest week (public/js/ui/activity-heatmap.js). Picking a day shows its count
 // below the grid without a round trip: each day's numbers are on its button.
-import { db, fmtLocal } from '../../core/db.js';
+import { db } from '../../core/db.js';
+import { fmtLocal } from '../../core/time.js';
 import { dayLabel, fmtN, ymd } from '../format.js';
 import { EL, action, esc, plural } from '../html.js';
 

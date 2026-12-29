@@ -4,9 +4,9 @@
 // browser, clicking it goes back in history when that is the same page, so the page keeps its scroll and open folds
 // (public/js/ui/navigation.js).
 import { config } from '../../core/config.js';
-import { recruiterName } from '../queries.js';
 import { esc } from '../html.js';
 import { icon } from '../icons.js';
+import { recruiterName } from '../queries.js';
 
 const PAGE_TITLES = [
   [/^\/$/, () => 'Runner'],

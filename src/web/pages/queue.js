@@ -2,13 +2,16 @@
 // in four groups: New (posted in the last few minutes), Needs attention (held or failed), Ready, and Queued in sending
 // order. ‹ › step through it without opening it. Behaviour: public/js/pages/queue.js.
 import { config } from '../../core/config.js';
-import { db, getApp, getJob, rankingOf } from '../../core/db.js';
-import { recentSql } from '../../core/listing-window.js';
-import { isOpen, repostedAs } from '../../drafts/rules.js';
-import { isPriority, queuedInOrder } from '../../mail/mailer.js';
-import { libraryNames, liveRanking } from '../../matching/resume-library.js';
+import { db, getApp, getJob } from '../../core/db.js';
+import { shownDraftsSql } from '../../core/listing-window.js';
+import { repostedAs } from '../../drafts/open-reposts.js';
+import { isOpen } from '../../drafts/status.js';
+import { isPriority, queuedInOrder } from '../../mail/queue.js';
+import { libraryNames, liveRanking, rankingOf } from '../../matching/ranking.js';
 import { isUploadId } from '../../matching/uploads.js';
 import { draftView, queuedView } from '../components/draft.js';
+import { postingTools } from '../components/page-tools.js';
+import { statusLine } from '../components/status-line.js';
 import { age, cleanTitle, listedAt } from '../format.js';
 import { action, EL, esc, swapLabel } from '../html.js';
 import { icon } from '../icons.js';
@@ -41,13 +44,13 @@ function bestOf(row, names) {
  * Recent listings only hides Ready drafts for postings older than its window (pasted, held and failed ones always show).
  */
 function queueRows({ after = 0 } = {}) {
-  const recent = recentSql('j.');
+  const shown = shownDraftsSql();
   const names = libraryNames();
   const rows = db.prepare(`
     SELECT a.id, a.job_id, a.status, a.resume_folder, a.match_score, a.to_email, a.created_at, a.updated_at, a.hold_kind,
            octet_length(a.ranking_json) ranking_length, j.title, j.company, j.recruiter_name, j.posted_utc, j.scraped_at, j.source
     FROM applications a JOIN jobs j ON j.id = a.job_id
-    WHERE a.status IN ('draft','held','failed') AND a.id > ? AND (a.status != 'draft' OR j.source = 'manual' OR ${recent.sql}) ORDER BY a.job_id DESC`).all(after, ...recent.params).map((row) => {
+    WHERE a.status IN ('draft','held','failed') AND a.id > ? AND ${shown.sql} ORDER BY a.job_id DESC`).all(after, ...shown.params).map((row) => {
     const best = bestOf(row, names);
     const resume_gone = !isUploadId(row.resume_folder) && !names.has(row.resume_folder);   // deleted from the folder since
     return { ...row, resume_gone, best_match_score: best?.score ?? row.match_score, best_resume_folder: best?.folder ?? row.resume_folder };
@@ -128,6 +131,8 @@ export function queuePage({ open = 0 } = {}) {
   return `<div class="queue">
   <div class="toolbar">
     <h1 class="page-title">Drafts</h1>
+    ${statusLine()}
+    ${postingTools()}
     <span class="queue__position" id="queue-position">${position}</span>
     <button type="button" class="btn btn--icon" data-move="-1" aria-label="Previous draft" title="Previous draft"${at <= 0 ? ' disabled' : ''}>${icon('left')}</button>
     <button type="button" class="btn btn--icon" data-move="1" aria-label="Next draft" title="Next draft"${at < 0 || at >= order.length - 1 ? ' disabled' : ''}>${icon('right')}</button>

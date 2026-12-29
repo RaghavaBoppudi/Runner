@@ -8,8 +8,11 @@ import { load } from './helpers.js';
 
 const { config } = await load('core/config.js');
 const { SETTINGS } = await load('core/setting-defs.js');
-const { db, deliveryMode, getState, isDryRun } = await load('core/db.js');
-const { loadSettings, checkSetting, resumeFolder, saveSetup, storeSettings, tidyEnv, tidyEnvFile } = await load('core/settings.js');
+const { db, getState } = await load('core/db.js');
+const { deliveryChoice, deliveryMode, isDryRun } = await load('core/delivery.js');
+const { loadSettings, checkSetting, saveSetup, storeSettings } = await load('core/settings.js');
+const { tidyEnv, tidyEnvFile } = await load('core/env-tidy.js');
+const { resumeFolder } = await load('core/paths.js');
 const { saveSettingsForm } = await load('web/settings-form.js');
 const { getCcEmails } = await load('mail/cc.js');
 const { windowOn } = await load('core/listing-window.js');
@@ -61,7 +64,7 @@ test('a setting that isn’t valid is refused and nothing changes', () => {
 
 test('Save on the Settings page saves every change at once', () => {
   forget(); loadSettings({});
-  assert.deepEqual(saveSettingsForm({ dailySendCap: '80', senderName: 'Sam Lee', dryRun: true, sending: false, cc: 'a@example.com' }), { note: 'Settings saved' });
+  assert.deepEqual(saveSettingsForm({ dailySendCap: '80', senderName: 'Sam Lee', delivery: 'dry', sending: false, cc: 'a@example.com' }), { note: 'Settings saved' });
   assert.deepEqual([config.dailySendCap, config.senderName, isDryRun(), getState('send_paused')], [80, 'Sam Lee', true, '1']);
   assert.deepEqual(getCcEmails(), ['a@example.com']);
 });
@@ -69,11 +72,25 @@ test('Save on the Settings page saves every change at once', () => {
 test('Save with one thing to fix saves nothing and says what to fix', () => {
   forget(); loadSettings({});
   const cap = config.dailySendCap;
-  const { errors } = saveSettingsForm({ dailySendCap: String(cap + 1), minMatchScore: '101', cc: 'nope', dryRun: true, bogus: '1' });
+  const { errors } = saveSettingsForm({ dailySendCap: String(cap + 1), minMatchScore: '101', cc: 'nope', delivery: 'dry', bogus: '1' });
   assert.deepEqual(Object.keys(errors), ['minMatchScore', 'cc', 'bogus']);
   assert.equal(config.dailySendCap, cap);
   assert.equal(isDryRun(), false);
   assert.equal(getState('setting.dailySendCap'), null);
+});
+
+test('one menu says what happens to an approved email', () => {
+  forget(); loadSettings({});
+  const now = () => [isDryRun(), deliveryMode()];
+  saveSettingsForm({ delivery: 'drafts' });
+  assert.deepEqual(now(), [false, 'drafts']);
+  saveSettingsForm({ delivery: 'dry' });
+  assert.equal(isDryRun(), true);
+  assert.equal(deliveryChoice(), 'dry');
+  saveSettingsForm({ delivery: 'send' });
+  assert.deepEqual(now(), [false, 'send']);
+  assert.ok(saveSettingsForm({ delivery: 'everything' }).errors.delivery);
+  assert.deepEqual(now(), [false, 'send']);
 });
 
 test('a new install holds the same job to the same recruiter for 2 days', () => assert.equal(SETTINGS.duplicateWindowDays.fallback, 2));

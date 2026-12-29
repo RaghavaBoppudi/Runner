@@ -4,7 +4,8 @@ import { load } from './helpers.js';
 
 const { titleReject, classify } = await load('matching/filters.js');
 const { windowOn, setWindowOn, isOld, recentSql, windowCutoffMs } = await load('core/listing-window.js');
-const { db, fmtLocal } = await load('core/db.js');
+const { db } = await load('core/db.js');
+const { fmtLocal } = await load('core/time.js');
 
 test('title prefilter: drops non-AI titles before their page is read, keeps AI/ML ones', () => {
   assert.equal(titleReject('Senior AI/ML Engineer - Remote'), '');

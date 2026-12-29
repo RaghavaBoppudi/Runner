@@ -3,9 +3,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { load } from './helpers.js';
 
-const { db, fmtLocal, now } = await load('core/db.js');
+const { db } = await load('core/db.js');
+const { fmtLocal, now } = await load('core/time.js');
 await load('gmail/conversations.js');
-const { jdHash } = await load('sources/pipeline.js');
+const { jdHash } = await load('text/posting.js');
 const { diceApplyList, markDice } = await load('sources/dice/apply.js');
 const { boardsPage } = await load('web/pages/boards.js');
 const { draftNotices } = await load('drafts/notices.js');

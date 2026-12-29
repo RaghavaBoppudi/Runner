@@ -8,55 +8,31 @@
 // after a held or failed email, and none before the first send after idle.
 import { existsSync } from 'node:fs';
 import { config } from '../core/config.js';
-import { db, fmtLocal, now, today, logEvent, audit, getState, setState, setJobStatus, getApp, getJob, updateApp, rankingEntry, isDryRun, deliveryMode } from '../core/db.js';
-import { resolveForSend, sentTodayCount, dailyCapSentTodayCount } from '../drafts/rules.js';
-import { assertNoJobDetails, buildDraft } from './compose.js';
+import { audit, getApp, getJob, getState, logEvent, setJobStatus, setState, updateApp } from '../core/db.js';
+import { deliveryMode, isDryRun } from '../core/delivery.js';
+import { now, today } from '../core/time.js';
+import { resolveForSend } from '../drafts/rules.js';
+import { dailyCapSentTodayCount } from '../drafts/sent-counts.js';
+import { rankingEntry } from '../matching/ranking.js';
+import { ccOf } from './cc.js';
+import { buildDraft } from './compose.js';
+import { assertNoJobDetails } from './email-checks.js';
 import { appendHistory } from './history.js';
+import { readyToSend, sendingPaused } from './queue.js';
 import { deliver, snapshotResume } from './send.js';
 
 const rand = (min, max) => Math.round((min + Math.random() * Math.max(0, max - min)) * 1000);
 
-export function isPriority(job) {
-  if (!job?.posted_utc) return false;
-  return Date.now() - Date.parse(job.posted_utc) < config.priorityWindowMinutes * 60_000;
-}
-
-const sendingPaused = () => getState('send_paused', '0') === '1';
-export function setSendingPaused(on) {
-  setState('send_paused', on ? '1' : '0');
-  logEvent('info', on ? 'sending_paused' : 'sending_resumed', null, on ? 'Sending paused by you' : 'Sending resumed');
-}
-
-// Approved emails that didn't go out on the day you approved them (daily cap, bot off) are old postings by
-// the next day, so they expire instead of crowding out fresh ones. "Send tomorrow" / "Send next week"
-// choices (send_after set) are kept: you picked that day on purpose.
-let expiredCheckedAt = 0;
-function expireStale() {
-  if (Date.now() - expiredCheckedAt < 30_000) return;   // called on every page load; once per 30s is plenty
-  expiredCheckedAt = Date.now();
-  const startOfToday = `${today()} 00:00:00`;
-  const stale = db.prepare(`SELECT id, job_id, to_email FROM applications
-                            WHERE status = 'queued' AND send_after IS NULL AND queued_at < ?`).all(startOfToday);
-  for (const a of stale) {
-    updateApp(a.id, { status: 'expired', error: 'Approved on an earlier day but not sent that day (daily cap reached, or Runner was off), so it expired unsent: the posting is old now' });
-    setJobStatus(a.job_id, 'expired', 'approved but not sent the same day');
-  }
-  if (stale.length) logEvent('info', 'expired', null, `${stale.length} queued email(s) from an earlier day expired unsent; today's queue only has fresh approvals`);
-}
-
-export function queuedInOrder() {
-  expireStale();
-  const rows = db.prepare(`SELECT a.*, j.posted_utc, j.source, j.title, j.company, j.recruiter_name, j.scraped_at FROM applications a JOIN jobs j ON j.id = a.job_id
-                           WHERE a.status = 'queued' AND (a.send_after IS NULL OR a.send_after <= ?) ORDER BY a.queued_at, a.id`).all(now());
-  const manual = r => Number(r.source === 'manual');   // JDs you checked yourself jump the whole queue
-  return rows.map(r => ({ ...r, priority: isPriority(r) })).sort((a, b) => manual(b) - manual(a) || Number(b.priority) - Number(a.priority) || (b.priority ? String(b.posted_utc ?? '').localeCompare(String(a.posted_utc ?? '')) : 0));
-}
-
 // When may the next email go? (epoch ms; 0 = now)
-const gate = (priority) => Number(getState(priority ? 'pace_priority_after' : 'pace_normal_after', '0'));
 // Manual JDs: a fixed short gap between them so a batch of approvals doesn't go out as one burst.
 const MANUAL_GAP_MS = 20_000;
-const manualGate = () => Number(getState('pace_manual_after', '0'));
+const gate = (row) => Number(getState(row.source === 'manual' ? 'pace_manual_after' : row.priority ? 'pace_priority_after' : 'pace_normal_after', '0'));
+/** Pick the next gaps now, so the dashboard can count down. Manual sends don't touch the nvoids pacing. */
+function startGaps(source) {
+  if (source === 'manual') return setState('pace_manual_after', Date.now() + MANUAL_GAP_MS);
+  setState('pace_normal_after', Date.now() + rand(config.paceMinSeconds, config.paceMaxSeconds));
+  setState('pace_priority_after', Date.now() + rand(config.priorityPaceMinSeconds, config.priorityPaceMaxSeconds));
+}
 
 function nextForCap(queue, sent, cap) {
   const first = queue[0];
@@ -64,48 +40,39 @@ function nextForCap(queue, sent, cap) {
   return queue.find(row => row.source === 'manual') ?? first;
 }
 
-export const queueStatus = () => ({
-  paused: sendingPaused(), sentToday: sentTodayCount(), dailyCapSentToday: dailyCapSentTodayCount(), cap: config.dailySendCap, dryRun: isDryRun(),
-});
-
+// The daily cap applies to scraped jobs, not JDs you added yourself; a fresh posting may go a little past it.
 let capLoggedFor = '';
+function overCap(next, sent, cap) {
+  const day = today();
+  const buffer = config.freshBufferMin + (Number(day.replace(/-/g, '')) % (config.freshBufferMax - config.freshBufferMin + 1));
+  if (sent < cap || next.source === 'manual' || (next.priority && sent < cap + buffer)) return false;
+  if (capLoggedFor !== day) {
+    capLoggedFor = day;
+    logEvent('warn', 'daily_cap', null, `Daily cap of ${cap} scraped-job sends reached; manual entries are exempt`);
+  }
+  return true;
+}
 
-// Every approval waits at least this long before it can go out, so a wrong recruiter, resume or location can still be
-// caught with Stop (the toast after Approve, or Stop and Edit in Queued). approved_at is set by Approve and by every
-// hold decision that puts an email back in the line.
-const APPROVE_GRACE_MS = 10_000;
-const pastGrace = (row) => !row.approved_at || row.approved_at <= fmtLocal(new Date(Date.now() - APPROVE_GRACE_MS));
-/** The queue the sender may take from now: in line, and approved at least APPROVE_GRACE_MS ago. */
-export const readyToSend = () => queuedInOrder().filter(pastGrace);
+/** Take an email out of the line and into Needs attention. jobReason: what the posting's status says. */
+function hold(app, kind, reason, { jobReason = reason, ...fields } = {}) {
+  updateApp(app.id, { status: 'held', hold_kind: kind, hold_reason: reason, ...fields });
+  setJobStatus(app.job_id, 'held', jobReason);
+}
 
 async function sendNext() {
   if (sendingPaused()) return;
-  const queue = readyToSend();
   const sent = dailyCapSentTodayCount();
   const cap = config.dailySendCap;
-  const next = nextForCap(queue, sent, cap);
-  if (!next) return;
-
-  // The daily cap applies to scraped nvoids jobs, not JDs you added yourself.
-  const day = today();
-  const buffer = config.freshBufferMin + (Number(day.replace(/-/g, '')) % (config.freshBufferMax - config.freshBufferMin + 1));
-  if (sent >= cap && next.source !== 'manual' && !(next.priority && sent < cap + buffer)) {
-    if (capLoggedFor !== day) {
-      capLoggedFor = day;
-      logEvent('warn', 'daily_cap', null, `Daily cap of ${cap} scraped-job sends reached; manual entries are exempt`);
-    }
-    return;
-  }
-  // Manual JDs skip the nvoids pacing gap; they only wait 20 s after the previous manual send.
-  if (Date.now() < (next.source === 'manual' ? manualGate() : gate(next.priority))) return;   // still inside the pacing gap
+  const next = nextForCap(readyToSend(), sent, cap);
+  if (!next || overCap(next, sent, cap)) return;
+  if (Date.now() < gate(next)) return;   // still inside the pacing gap
 
   const app = getApp(next.id);
   const job = getJob(app.job_id);
   const res = resolveForSend(app, job);
 
   if (res.action === 'hold') {
-    updateApp(app.id, { status: 'held', hold_kind: res.kind, hold_reason: res.reason, todays_folder: res.todays_folder ?? null });
-    setJobStatus(app.job_id, 'held', res.reason);
+    hold(app, res.kind, res.reason, { todays_folder: res.todays_folder ?? null });
     audit('hold', { job_id: app.job_id, kind: res.kind, reason: res.reason });
     logEvent('warn', 'held', app.job_id, `Held (${res.kind}): ${res.reason}`);
     return;
@@ -120,40 +87,35 @@ async function sendNext() {
 
   const a = getApp(app.id);
   if (isDryRun()) {
-    updateApp(a.id, { status: 'held', hold_kind: 'dry_run', hold_reason: `Dry run is on, so this was not sent (it would have gone to ${a.to_email} with the ${a.resume_folder} resume). Turn Dry run off in the top bar, then click Queue Again.` });
-    setJobStatus(a.job_id, 'held', 'dry run');
+    hold(a, 'dry_run', `Dry run is on, so this was not sent (it would have gone to ${a.to_email} with the ${a.resume_folder} resume). To send it, choose “Send it” in Settings → Sending, then click Queue Again here.`, { jobReason: 'dry run' });
     logEvent('info', 'dry_run', a.job_id, `DRY RUN: would send to ${a.to_email} with resume folder ${a.resume_folder}`);
     return;
   }
 
   try { assertNoJobDetails(job, a.subject, a.body); }
   catch (e) {
-    updateApp(a.id, { status: 'held', hold_kind: 'job_details', hold_reason: e.message });
-    setJobStatus(a.job_id, 'held', e.message);
+    hold(a, 'job_details', e.message);
     logEvent('warn', 'held', a.job_id, `Held: ${e.message}`);
     return;
   }
+  await send(a, job, next);
+}
 
+/** The send itself, and the record of it. next: its row in the line. */
+async function send(a, job, next) {
   updateApp(a.id, { status: 'sending' });
   try {
     // Attach the saved copy, so what the Sent view opens later is byte-for-byte what the recruiter got.
     const sentResume = existsSync(a.resume_path) ? snapshotResume(a.resume_path) : a.resume_path;
     const asDraft = deliveryMode() === 'drafts';
-    const { messageId, cc } = await deliver({ to: a.to_email, subject: a.subject, body: a.body, resumePath: sentResume, job, cc: a.cc_emails === null ? undefined : a.cc_emails.split(',').filter(Boolean), asDraft });
-    const t = now();
+    const { messageId, cc } = await deliver({ to: a.to_email, subject: a.subject, body: a.body, resumePath: sentResume, job, cc: ccOf(a), asDraft });
     // A draft counts like a send (caps, repeat checks, Sent): you're expected to send it from your mailbox.
-    updateApp(a.id, { status: 'sent', sent_at: t, message_id: messageId, sent_cc: cc.join(','), sent_resume: sentResume, error: null, hold_kind: null, hold_reason: null, delivered_as: asDraft ? 'draft' : 'send' });
+    updateApp(a.id, { status: 'sent', sent_at: now(), message_id: messageId, sent_cc: cc.join(','), sent_resume: sentResume, error: null, hold_kind: null, hold_reason: null, delivered_as: asDraft ? 'draft' : 'send' });
     setJobStatus(a.job_id, 'sent', `resume folder ${a.resume_folder}`);
     logEvent('info', 'sent', a.job_id, `${asDraft ? 'Saved to Drafts' : 'Sent'}: ${a.to_email} with resume folder ${a.resume_folder}${next.priority ? ' (priority)' : ''}`, { messageId });
     try { appendHistory(getApp(a.id), job); }
     catch (e) { logEvent('error', 'history_failed', a.job_id, `Sent, but could not write Sent_History.md: ${e.message}`); }
-
-    // Pick the next gaps now, so the dashboard can count down. Manual sends don't touch the nvoids pacing.
-    if (next.source === 'manual') setState('pace_manual_after', Date.now() + MANUAL_GAP_MS);
-    else {
-      setState('pace_normal_after', Date.now() + rand(config.paceMinSeconds, config.paceMaxSeconds));
-      setState('pace_priority_after', Date.now() + rand(config.priorityPaceMinSeconds, config.priorityPaceMaxSeconds));
-    }
+    startGaps(next.source);
   } catch (e) {
     updateApp(a.id, { status: 'failed', error: e.message });
     setJobStatus(a.job_id, 'failed', e.message);

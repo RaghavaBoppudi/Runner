@@ -1,24 +1,19 @@
-// One poll cycle: new listings → detail → filter → match resume → draft (waits for your approval).
-// processJob returns true when it made a draft.
-import { createHash } from 'node:crypto';
+// Checks nvoids every minute: new listings → job page → filters → a draft that waits for your approval.
 import { setTimeout as sleep } from 'node:timers/promises';
-import { config } from '../core/config.js';
-import { db, getJob, getState, logEvent, now, setJobStatus, setState } from '../core/db.js';
-import { isOld, staleReason, windowCutoffMs, windowHours } from '../core/listing-window.js';
-import { lockFor, lockLabel, openTwins, repostedAs, repostOf, sameJdAtVendor, touched } from '../drafts/rules.js';
-import { buildDraft } from '../mail/compose.js';
-import { blacklistHit, classify, isAdvert, titleReject } from '../matching/filters.js';
-import { rankResumes } from '../matching/rank.js';
-import { extractPhone } from '../text/phone.js';
-import { fetchJobDetail, fetchNewListings } from './nvoids/site.js';
+import { config } from '../../core/config.js';
+import { db, getJob, getState, logEvent, setJobStatus, setState } from '../../core/db.js';
+import { isOld, staleReason, windowCutoffMs, windowHours } from '../../core/listing-window.js';
+import { MINUTE, now } from '../../core/time.js';
+import { makeDraft } from '../../drafts/make-draft.js';
+import { openTwins, repostedAs, repostOf, touched } from '../../drafts/open-reposts.js';
+import { classify, isAdvert, titleReject } from '../../matching/filters.js';
+import { extractPhone } from '../../text/phone.js';
+import { jdHash } from '../../text/posting.js';
+import { watcherPaused } from '../paused.js';
+import { fetchJobDetail, fetchNewListings } from './site.js';
 
 const DETAIL_DELAY_MS = 300;   // short pause between one worker's detail-page requests
 const DETAIL_CONCURRENCY = 6;  // detail pages fetched at once
-
-export function jdHash(text) {
-  const norm = (text ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().slice(0, 2000);
-  return norm ? createHash('sha1').update(norm).digest('hex') : null;
-}
 
 function insertListing(row) {
   const t = now();
@@ -28,6 +23,7 @@ function insertListing(row) {
   return res.changes > 0;
 }
 
+/** Read one posting and decide. True when it made a draft. */
 async function processJob(id) {
   const job = getJob(id);
 
@@ -63,80 +59,12 @@ async function processJob(id) {
   return Boolean(app);
 }
 
-// Match resumes and write the draft. Shared by nvoids postings and JDs you paste in (manual: true).
-// A manual JD is one you chose yourself, so it is never dropped: what would have skipped an nvoids
-// posting (W2-only, not AI/ML, low resume fit) becomes a warning on the draft instead.
-// force: you chose "Apply anyway" on a low-fit posting, so the minimum match is not applied (shown as a warning instead).
-export async function makeDraft(job, verdict, { manual = false, matchResult, force = false } = {}) {
-  const id = job.id;
-  const { ranked, method, jdSkills } = matchResult ?? await rankResumes(job.jd_text || job.title, job.title);
-  if (!ranked.length) { setJobStatus(id, 'no_resume', 'no resumes in your resume folder'); logEvent('error', 'no_resume', id, 'No resumes found — check the resume folder in Settings'); return null; }
-
-  const thin = jdSkills.length < config.minJdSkills;
-  const lock = lockFor(job.recruiter_email);
-  const prior = lock ? null : sameJdAtVendor(job.recruiter_email, job);
-  let chosen = ranked[0];
-  if (lock) {
-    // A permanent lock beats matching: draft with the locked resume from the start.
-    chosen = ranked.find(r => r.folder === lock.resume_folder) ?? chosen;
-  } else if (prior && ranked.some(r => r.folder === prior.folder)) {
-    // The vendor company already has a resume for this job: stay consistent (the draft's company box says so).
-    chosen = ranked.find(r => r.folder === prior.folder);
-  } else if (!thin && (chosen.keyword ?? chosen.score) < config.minMatchScore) {
-    if (!manual && !force) {
-      const keywordScore = chosen.keyword ?? chosen.score;
-      const reason = `best resume (folder ${chosen.folder}) scored ${chosen.score}% (${keywordScore}% keyword coverage; minimum ${config.minMatchScore}%)`;
-      db.prepare(`UPDATE jobs SET match_score = ?, match_method = ?, ranking_json = ?, updated_at = ? WHERE id = ?`)
-        .run(chosen.score, method, JSON.stringify(ranked), now(), id);
-      setJobStatus(id, 'low_match', reason);
-      logEvent('info', 'low_match', id, `${job.title}: ${reason}; no draft`);
-      return null;
-    }
-    verdict.flags.push(force
-      ? `Added with Apply Anyway: your best resume (${chosen.folder}) matches ${chosen.keyword ?? chosen.score}% of this job, below your ${config.minMatchScore}% minimum`
-      : `Low match: your best resume (${chosen.folder}) matches only ${chosen.keyword ?? chosen.score}% of this job (Runner skips nvoids posts below ${config.minMatchScore}%)`);
-  }
-
-  const draft = buildDraft(job, chosen, { thin });
-  const t = now();
-  db.prepare(`INSERT OR IGNORE INTO applications (job_id, resume_folder, resume_path, match_score, match_method, ranking_json, to_email, subject, body, auto_body,
-                                                  location, flags_json, thin, locked, status, created_at, updated_at)
-              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?)`)
-    .run(id, chosen.folder, chosen.path, chosen.score, method, JSON.stringify(ranked), job.recruiter_email, draft.subject, draft.body, draft.body,
-         draft.location, JSON.stringify(verdict.flags), thin ? 1 : 0, lock ? 1 : 0, t, t);
-  const why = lock ? `LOCKED to folder ${chosen.folder} (${lockLabel(lock)})` : `best resume: folder ${chosen.folder} (${chosen.score}%)`;
-  setJobStatus(id, 'pending_approval', why);
-  logEvent('info', 'drafted', id, `${manual ? `MANUAL #${id} ` : ''}${job.title} — ${verdict.reason}. Draft → ${job.recruiter_email}, ${why}${thin ? ', THIN JD' : ''}${verdict.flags.length ? `, ${verdict.flags.length} warning(s)` : ''}`,
-    { ranking: ranked.map(r => ({ folder: r.folder, score: r.score })), flags: verdict.flags, manual });
-  return db.prepare(`SELECT * FROM applications WHERE job_id = ?`).get(id);
-}
-
-// Apply Anyway (Postings → Low resume fit): draft a low-fit posting with your best resume, whatever its match.
-// It still waits in Ready for your approval and still goes through every vendor rule at send time.
-export async function applyAnyway(id) {
-  const job = getJob(id);
-  if (!job || job.status !== 'low_match') throw new Error('This posting is not in the low-fit list');
-  if (!job.recruiter_email) throw new Error('This posting has no recruiter email');
-  const bl = blacklistHit(job);
-  if (bl) throw new Error(`${job.recruiter_email} is on your Blocked list (“${bl}”)`);
-  const existing = db.prepare(`SELECT id FROM applications WHERE job_id = ?`).get(job.id);
-  if (existing) throw new Error('This posting is already in your Queue or Sent.');
-  const verdict = classify(job);
-  if (!verdict.keep) verdict.flags.unshift(`Today's filters would skip this posting: ${verdict.reason}`);
-  const matchResult = await rankResumes(job.jd_text || job.title, job.title);
-  if (!matchResult.ranked.length) throw new Error('No resumes found in your resume folder');   // nothing changed on the posting
-  const app = await makeDraft(job, verdict, { force: true, matchResult });
-  if (!app) throw new Error('No email could be made from it (see the Log).');
-  logEvent('info', 'apply_anyway', job.id, `You chose Apply anyway: ${job.title} (${app.match_score}%)`);
-  return { app_id: app.id, score: app.match_score };
-}
-
 let running = false;
 let backfilling = false;
-/** A check is reading nvoids right now; backfill: it is a Pull last 48h. */
+/** A check is reading nvoids right now; backfill: it is a Catch Up. */
 export const pollActivity = () => ({ running, backfilling });
 
-/** Settings → Pull: a backfill in the background (it can take several minutes). Refused while a check is running. */
+/** Settings → Catch Up: a backfill in the background (it can take several minutes). Refused while a check is running. */
 export function startBackfill() {
   if (running) throw new Error('nvoids is being checked right now. Try again in a minute.');
   if (windowCutoffMs() === null) throw new Error('Turn on Recent listings only first: it sets how far back to pull.');
@@ -154,10 +82,10 @@ export function breakerState() {
 }
 
 // backfill: read every posting inside the Recent listings window that Runner hasn't seen, not just the ones newer than
-// the last check (Settings → Pull last 48h): fills gaps left while the Mac was off or before the window existed.
+// the last check (Settings → Catch Up): fills gaps left while the Mac was off or before the window existed.
 export async function pollOnce({ force = false, backfill = false } = {}) {
   if (running) return { skipped: true };
-  if (getState('watcher_paused', '0') === '1') return { paused: true };
+  if (watcherPaused()) return { paused: true };
   const br = breakerState();
   if (!force && br.until > Date.now()) return { breaker: true };
   running = true;
@@ -221,11 +149,24 @@ export async function pollOnce({ force = false, backfill = false } = {}) {
     setState('poll_failures', String(failures));
     logEvent('error', 'poll_failed', null, `Could not check nvoids (${failures} in a row): ${e.message}`);
     if (failures >= BREAKER_FAILURES) {
-      setState('breaker_until', String(Date.now() + BREAKER_MINUTES * 60_000));
+      setState('breaker_until', String(Date.now() + BREAKER_MINUTES * MINUTE));
       logEvent('warn', 'breaker_open', null, `${failures} failed checks in a row — pausing nvoids checks for ${BREAKER_MINUTES} min, then trying again automatically`);
     }
     return { error: e.message };
   } finally {
     running = false;
   }
+}
+
+/** Checks every pollSeconds, with a little jitter, until stopped. */
+export function startNvoidsWatcher() {
+  let timer;
+  const loop = async () => {
+    // New postings are matched against your resumes as they are drafted. Drafts already waiting are never
+    // re-matched on their own: that only happens when you click Rescan resumes.
+    await pollOnce();
+    timer = setTimeout(loop, config.pollSeconds * 1000 + Math.floor(Math.random() * 3_000));
+  };
+  loop();
+  return () => clearTimeout(timer);
 }

@@ -30,6 +30,12 @@ document.addEventListener('click', (event) => {
   }
 });
 
+/** The rows shown, and where the open one is among them (-1 when it isn't). */
+function place() {
+  const rows = visibleRows();
+  return { rows, i: rows.indexOf(current) };
+}
+
 // ── Showing one email ───────────────────────────────────────────────────────
 const prefetched = new Map();   // draft id → its card HTML (a promise), fetched before you get there (each used once)
 
@@ -38,23 +44,20 @@ export async function fetchCard(id) {
 }
 // Both neighbours, so ‹ and › (or ↑ ↓) show the next email at once in either direction.
 function prefetchNext() {
-  const rows = visibleRows();
-  const i = rows.indexOf(current);
+  const { rows, i } = place();
   for (const row of [rows[i + 1], rows[i - 1]]) {
     const id = row?.dataset.id;
     if (id && !prefetched.has(id)) prefetched.set(id, fetchCard(id));
   }
 }
 function neighbour() {
-  const rows = visibleRows();
-  const i = rows.indexOf(current);
+  const { rows, i } = place();
   return rows[i + 1] ?? rows[i - 1] ?? null;
 }
 
 // "3 of 70": where you are. Updated when you move, never while you read.
 export function updatePosition() {
-  const rows = visibleRows();
-  const i = rows.indexOf(current);
+  const { rows, i } = place();
   positionText.textContent = !rows.length ? '' : i >= 0 ? `${i + 1} of ${rows.length}` : `${rows.length} waiting`;
   for (const button of document.querySelectorAll('[data-move]')) {
     const back = Number(button.dataset.move) < 0;
@@ -99,6 +102,11 @@ export async function openRow(row, { focus = false, refetch = false } = {}) {
   prefetchNext();
 }
 
+/** Draws this row's email again after it changed, if it is the one on screen. */
+export function redraw(row) {
+  if (row && row === current) openRow(row, { refetch: true });
+}
+
 function showEmpty(heading) {
   current = null;
   history.replaceState(history.state, '', '/queue');
@@ -107,9 +115,8 @@ function showEmpty(heading) {
 }
 
 export function move(delta) {
-  const rows = visibleRows();
+  const { rows, i } = place();
   if (!rows.length) return;
-  const i = rows.indexOf(current);
   openRow(rows[i < 0 ? 0 : Math.max(0, Math.min(rows.length - 1, i + delta))], { focus: true });
 }
 

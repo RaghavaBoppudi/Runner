@@ -15,6 +15,14 @@ export function setLabel(button, text) {
   else button.textContent = text;
 }
 
+/** Marks buttons as working: disabled, and aria-busy, which the stylesheet turns into a moving icon. */
+export function setBusy(buttons, busy) {
+  for (const button of buttons) {
+    button.disabled = busy;
+    if (busy) button.setAttribute('aria-busy', 'true'); else button.removeAttribute('aria-busy');
+  }
+}
+
 /** True while focus is in a place that takes typing, where single-key shortcuts must not fire. */
 export const typingIn = (el) => el instanceof Element
   && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))

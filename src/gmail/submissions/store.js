@@ -11,9 +11,10 @@
 // One row per sender and role: the same role from the same sender again (a new thread) adds to its count; the same role
 // from a different sender is its own row, flagged on the page, since two vendors submitting you to one job can get you
 // rejected.
-import { db, now } from '../../core/db.js';
+import { db } from '../../core/db.js';
+import { now } from '../../core/time.js';
 import { cityState } from '../../text/place.js';
-import { roleKey, rtrRole } from './rtr.js';
+import { ROLE_NOT_NAMED, roleKey, rtrRole } from './rtr.js';
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS submissions (
@@ -80,8 +81,9 @@ export function recordRtr(rtr) {
   const role = rtrRole(rtr.subject, rtr.text);
   // A passed-along RTR is keyed by who it came from too, so two vendors' RTRs relayed by one recruiter stay apart.
   // An RTR that doesn't name its role is its own row (its role is looked for later, in the email it replied to).
-  const unnamed = role === 'Role not named';
+  const unnamed = role === ROLE_NOT_NAMED;
   const key = `${rtr.noRtr ? 'no rtr: ' : ''}${unnamed ? `role not named${rtr.threadId ? ` #${rtr.threadId}` : ''}` : roleKey(role)}${rtr.origin ? ` via ${rtr.origin}` : ''}`;
+  const place = cityState({ title: rtr.subject, jd_text: rtr.text }) || '';
   const existing = bySenderRole.get(rtr.sender, key);
   let id, result;
   if (existing) {
@@ -93,12 +95,12 @@ export function recordRtr(rtr) {
                 sender_name = CASE WHEN :newer AND :name != '' THEN :name ELSE sender_name END, checked_at = CASE WHEN :newer THEN NULL ELSE checked_at END,
                 updated_at = :now WHERE id = :id`)
       .run({ at: rtr.at, newer: newer ? 1 : 0, threadId: rtr.threadId ?? null, messageId: rtr.messageId ?? null, subject: rtr.subject ?? '',
-        phone: rtr.phone || null, place: cityState({ title: rtr.subject, jd_text: rtr.text }) || '', name: rtr.name ?? '', now: now(), id: existing.id });
+        phone: rtr.phone || null, place, name: rtr.name ?? '', now: now(), id: existing.id });
     id = existing.id; result = 'repeat';
   } else {
     id = db.prepare(`INSERT INTO submissions (sender, sender_name, origin, origin_name, role, role_key, job_location, subject, phone, first_at, last_at, thread_id, thread_at, message_id, no_rtr, updated_at)
                      VALUES (:sender, :name, :origin, :originName, :role, :key, :place, :subject, :phone, :at, :at, :threadId, :at, :messageId, :noRtr, :now)`)
-      .run({ sender: rtr.sender, name: rtr.name ?? '', origin: rtr.origin ?? null, originName: rtr.originName ?? null, role, key, place: cityState({ title: rtr.subject, jd_text: rtr.text }) || '',
+      .run({ sender: rtr.sender, name: rtr.name ?? '', origin: rtr.origin ?? null, originName: rtr.originName ?? null, role, key, place,
         subject: rtr.subject ?? '', phone: rtr.phone || null, at: rtr.at, threadId: rtr.threadId ?? null, messageId: rtr.messageId ?? null, noRtr: rtr.noRtr ? 1 : null, now: now() }).lastInsertRowid;
     result = 'new';
   }

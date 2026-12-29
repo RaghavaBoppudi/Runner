@@ -15,9 +15,12 @@
 import { config } from '../core/config.js';
 import { db } from '../core/db.js';
 import { FREE_MAIL, parseVendor, sameVendor } from '../recruiters/address.js';
-import { resumesOf, sendsById, weeklySends } from './past-sends.js';
-import { colleagueSends, companyConflict, findRepost, lockFor, lockLabel, manualMatch, resolveForSend, sameJdAtVendor } from './rules.js';
+import { lockFor, lockLabel } from '../recruiters/locks.js';
+import { resumesOf, sendsById, sentDate, weeklySends } from './past-sends.js';
+import { findRepost, manualMatch, sameJdAtVendor } from './repeats.js';
+import { resolveForSend } from './rules.js';
 import { appliedOnDice, emailedElsewhere, waitingElsewhere } from './same-job.js';
+import { colleagueSends, companyConflict } from './sent-counts.js';
 
 /** Every kind of hold (resolveForSend, and mailer.js for the last two), in a few words. */
 export const HOLD_TITLES = {
@@ -149,9 +152,11 @@ function pastedNotice({ app, pasted, repost, claim }) {
   if (!sameVendor(to, before)) return null;               // otherRecruiterNotice
   const whom = to.address === before.address ? 'this recruiter' : 'someone at this company';
   const sends = sendsById([pasted.id]);
+  // manualMatch returns the newest match, so after several sends this is the latest date.
+  const next = pasted.status === 'sent' ? `Sent on ${sentDate(pasted.sent_at)}.` : 'Skip it unless they asked for it again.';
   return {
     key: 'manual', level: 'check', title: pasted.status === 'sent' ? `You already sent this job to ${whom}` : `This job is already queued to ${whom}`,
-    resumes: resumesOf(sends), next: 'Skip it unless they asked for it again.', status: pasted.how, rows: claim(sends).map(pastedTag),
+    resumes: resumesOf(sends), next, status: pasted.how, rows: claim(sends).map(pastedTag),
   };
 }
 
@@ -227,7 +232,7 @@ function lockNotice({ app, lock, held, folder }) {
   return {
     key: 'lock', level: stopped ? 'stop' : otherPicked ? 'check' : 'note', title: stopped ? HOLD_TITLES[held] : `Resume locked to ${lock.resume_folder}`,
     next: stopped ? 'Not sent. Details say how to fix it.' : otherPicked ? `Pick ${lock.resume_folder} in the Resume menu.` : '', status: lockLabel(lock),
-    notes: [stopped && app.hold_reason, lock.reason, 'Change it in Settings → Resume locks.'].filter(Boolean), held: stopped,
+    notes: [stopped && app.hold_reason, lock.reason, 'Change it in Settings → Resumes.'].filter(Boolean), held: stopped,
   };
 }
 

@@ -6,26 +6,22 @@
 // Save imports them once it has written .env, and src/index.js starts Runner after that.
 //
 // Security: this page handles a password. It listens on 127.0.0.1 only, answers only to a localhost Host header,
-// and every POST needs the X-Runner header and a same-origin Origin, as the dashboard does (src/web/guard.js).
+// and every POST needs the X-Runner header and a same-origin Origin, as the dashboard does (src/web/local-only.js).
 // Nothing it receives is logged.
-import { chmodSync, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { fileURLToPath } from 'node:url';
 import express from 'express';
 import nodemailer from 'nodemailer';
-import { readEnv, setEnvLines } from '../core/env-file.js';
+import { appPassword, LOGIN_NAMES, loginFrom, readEnv, setEnvLines } from '../core/env-file.js';
 import { mailServers, PROVIDERS } from '../core/mail-providers.js';
+import { ENV_PATH, EXAMPLE_TEMPLATE, expandHome, resumeFolder, ROOT, TEMPLATE } from '../core/paths.js';
 import { SETTINGS, settingsFromEnv, settingsFromState } from '../core/setting-defs.js';
 import { CSP } from '../web/document.js';
+import { localHosts, refusal } from '../web/local-only.js';
 import { setupPage } from './page.js';
 
-const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const ENV_PATH = join(ROOT, '.env');
 const EXAMPLE_ENV = join(ROOT, 'env.example');
-const TEMPLATE = join(ROOT, 'templates', 'email.txt');
-const EXAMPLE_TEMPLATE = join(ROOT, 'templates', 'email.example.txt');
 const SAMPLE_ADDRESS = /^you@(gmail|example)\.com$/;   // env.example's, now and before
 
 // Settings already chosen: those in the database, then those in an older .env. The database is only read.
@@ -41,21 +37,16 @@ function chosenSettings(env) {
 }
 
 export function needsSetup() {
-  const env = { ...readEnv(ENV_PATH), ...pick(process.env, ['MAIL_USER', 'MAIL_APP_PASSWORD', 'GMAIL_USER', 'GMAIL_APP_PASSWORD']) };
-  const user = env.MAIL_USER || env.GMAIL_USER;   // GMAIL_*: older installs
-  if (!user || SAMPLE_ADDRESS.test(user) || !(env.MAIL_APP_PASSWORD || env.GMAIL_APP_PASSWORD)) return true;
+  const env = { ...readEnv(ENV_PATH), ...pick(process.env, LOGIN_NAMES) };
+  const { user, password } = loginFrom(env);
+  if (!user || SAMPLE_ADDRESS.test(user) || !password) return true;
   return !chosenSettings({ ...env, ...process.env }).senderName;
 }
 function pick(obj, keys) { const o = {}; for (const k of keys) if (obj[k]) o[k] = obj[k]; return o; }
 
-const expandHome = (p) => String(p ?? '').trim().replace(/^~(?=$|\/)/, homedir());
-const appPassword = (p) => String(p ?? '').replace(/\s+/g, '');   // Google shows it as four groups of four
-
 function resumeFiles(dir) {
-  const d = expandHome(dir);
-  if (!d) throw new Error('Enter the folder your resumes are in');
-  if (!existsSync(d) || !statSync(d).isDirectory()) throw new Error(`No folder at ${d}`);
-  return readdirSync(d).filter(f => /\.(docx|pdf)$/i.test(f) && !f.startsWith('~$')).sort();
+  if (!expandHome(dir)) throw new Error('Enter the folder your resumes are in');
+  return resumeFolder(dir).files.sort();
 }
 
 async function testLogin(req, res) {
@@ -111,9 +102,9 @@ export function mountSetupPreview(app) {
 // Serve the setup page until it is saved; resolves once .env is written and the server has closed.
 export function runSetup() {
   const port = Number(process.env.PORT || readEnv(ENV_PATH).PORT || 7892);
-  const local = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
+  const local = localHosts(port);
   const env = readEnv(ENV_PATH);
-  const existing = { MAIL_USER: env.MAIL_USER || env.GMAIL_USER || '', DELIVERY_MODE: env.DELIVERY_MODE };
+  const existing = { MAIL_USER: loginFrom(env).user, DELIVERY_MODE: env.DELIVERY_MODE };
   if (SAMPLE_ADDRESS.test(existing.MAIL_USER)) existing.MAIL_USER = '';
   for (const [key, value] of Object.entries(chosenSettings(env))) existing[SETTINGS[key].env] = value;
   const template = readFileSync(existsSync(TEMPLATE) ? TEMPLATE : EXAMPLE_TEMPLATE, 'utf8');
@@ -122,11 +113,9 @@ export function runSetup() {
     const app = express();
     app.disable('x-powered-by');
     app.use((req, res, next) => {
-      if (!local.has(String(req.headers.host ?? '').toLowerCase())) return res.status(403).type('text/plain').send('Setup only works on this Mac');
-      if (req.method === 'POST') {
-        const origin = String(req.headers.origin ?? '').toLowerCase().replace(/^https?:\/\//, '');
-        if (req.headers['x-runner'] !== '1' || (origin && !local.has(origin))) return res.status(403).json({ ok: false, error: 'Refused' });
-      }
+      const refused = refusal(req, local);
+      if (refused === 'host') return res.status(403).type('text/plain').send('Setup only works on this Mac');
+      if (refused) return res.status(403).json({ ok: false, error: 'Refused' });
       res.setHeader('Content-Security-Policy', CSP);
       res.setHeader('Cache-Control', 'no-store');
       next();

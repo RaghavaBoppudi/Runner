@@ -1,7 +1,9 @@
 // Phone numbers you typed for a recruiter: on Submissions, on the recruiter's page, or while adding a job description.
 // Kept by address, apart from the ones Runner reads (recruiter_phones in gmail/conversations.js, jobs.recruiter_phone), so a Gmail
 // read never overwrites yours. Yours is shown everywhere until you clear it; then the number Runner read shows again.
-import { db, logEvent, now } from '../core/db.js';
+import { db, logEvent } from '../core/db.js';
+import { now } from '../core/time.js';
+import { cleanAddress } from './address.js';
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS recruiter_phones_typed (
@@ -9,8 +11,6 @@ CREATE TABLE IF NOT EXISTS recruiter_phones_typed (
   phone       TEXT NOT NULL,                      -- as cleanPhone writes it
   updated_at  TEXT NOT NULL
 );`);
-
-const key = (address) => String(address ?? '').trim().toLowerCase();
 
 /**
  * A typed number, written the way Runner writes the ones it reads: "(212) 555-0123 ext. 45". One outside the US and
@@ -33,11 +33,11 @@ export function cleanPhone(value) {
 
 const typed = db.prepare(`SELECT phone FROM recruiter_phones_typed WHERE address = ?`);
 /** The number you typed for this recruiter, or ''. */
-export const typedPhoneFor = (address) => typed.get(key(address))?.phone ?? '';
+export const typedPhoneFor = (address) => typed.get(cleanAddress(address))?.phone ?? '';
 
 /** Saves the number you typed for a recruiter; '' clears it. Returns the number as saved. */
 export function setTypedPhone(address, value) {
-  const a = key(address);
+  const a = cleanAddress(address);
   if (!/^[^\s@]+@[^\s@]+$/.test(a)) throw new Error('A phone number is saved under the recruiter\'s email: add their email first.');
   const phone = cleanPhone(value);
   if (phone === typedPhoneFor(a)) return phone;

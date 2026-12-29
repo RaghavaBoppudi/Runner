@@ -2,24 +2,19 @@
 // Order: the JD's own location line → the posting title → the JD text → nvoids' location column (that one is
 // often wrong — "Trenton, Utah" — so it is used only when the JD or title also names that city and state).
 // Several locations → the first. A remote-first location → "Remote". Nothing found → '' (subject drops the part).
-import { cleanJd } from '../matching/matcher.js';
+import { KNOWN_CITIES } from './known-cities.js';
 import { escapeRegExp } from './patterns.js';
+import { cleanJd } from './posting.js';
 import { AI_WORD, NAMES_ROLE } from './role.js';
+import { stateCode, US_CODES, US_STATES } from './us-states.js';
 
-export const US_STATES = { alabama:'AL', alaska:'AK', arizona:'AZ', arkansas:'AR', california:'CA', colorado:'CO', connecticut:'CT', delaware:'DE',
-  'district of columbia':'DC', florida:'FL', georgia:'GA', hawaii:'HI', idaho:'ID', illinois:'IL', indiana:'IN', iowa:'IA', kansas:'KS',
-  kentucky:'KY', louisiana:'LA', maine:'ME', maryland:'MD', massachusetts:'MA', michigan:'MI', minnesota:'MN', mississippi:'MS', missouri:'MO',
-  montana:'MT', nebraska:'NE', nevada:'NV', 'new hampshire':'NH', 'new jersey':'NJ', 'new mexico':'NM', 'new york':'NY', 'north carolina':'NC',
-  'north dakota':'ND', ohio:'OH', oklahoma:'OK', oregon:'OR', pennsylvania:'PA', 'rhode island':'RI', 'south carolina':'SC', 'south dakota':'SD',
-  tennessee:'TN', texas:'TX', utah:'UT', vermont:'VT', virginia:'VA', washington:'WA', 'west virginia':'WV', wisconsin:'WI', wyoming:'WY' };
-const US_CODES = new Set(Object.values(US_STATES));
 const US_STATE_NAMES = Object.keys(US_STATES).sort((a, b) => b.length - a.length).join('|');
 const CONNECT = /^(?:of|de|la|du|del|des|on|upon)$/;   // lowercase joiners only ("King of Prussia"); "Los", "San", "St." are city words
 const NOT_CITY = /^(?:hybrid|onsite|on-?site|remote|location|locations?|local|locals|need|needs|urgent|position|role|only|job|work|based|out|in|at|for|the|and|or|day|days|candidates?|client|direct|contract|full|time|fte|w2|c2c|engineer|developer|lead|senior|sr\.?|state|office|from|near|with|preferred|must|be|is|a|an|to|interview|hiring|opening|opportunity|requirement|resume|any|visa|us|usa|united|states)$/i;
 const titleCase = (w) => /[A-Z]/.test(w) ? w : w.charAt(0).toUpperCase() + w.slice(1);
 // The city: the run of words right before the state, after the last separator, without filler words.
 function cityBefore(text, loose) {
-  const seg = text.split(/\|\||[|/:;,()\[\]•–—]|\s-+\s|\s-|-\s|\bat\b|\bin\b|\bfor\b|\bfrom\b|\bnear\b|\bto\b/i).pop() ?? '';
+  const seg = text.split(/\|\||[|/:;,()[\]•–—]|\s-+\s|\s-|-\s|\bat\b|\bin\b|\bfor\b|\bfrom\b|\bnear\b|\bto\b/i).pop() ?? '';
   const words = seg.trim().split(/\s+/).filter(Boolean);
   const out = [];
   for (let i = words.length - 1; i >= 0 && out.length < 4; i--) {
@@ -65,7 +60,7 @@ export function cityState(job) {
   // nvoids' column ("Phoenix, Arizona, USA"): only if the posting itself names that city and state.
   const listed = /^\s*([^,]+),\s*([^,]+)/.exec(job.location_listed ?? '');
   if (listed) {
-    const code = US_STATES[listed[2].trim().toLowerCase()] ?? (US_CODES.has(listed[2].trim()) ? listed[2].trim() : '');
+    const code = stateCode(listed[2].trim());
     const city = listed[1].trim();
     const hay = `${job.title ?? ''}\n${jd}`;
     const named = (w) => new RegExp(String.raw`(?<![A-Za-z])${escapeRegExp(w)}(?![A-Za-z])`, 'i').test(hay);
@@ -77,17 +72,9 @@ export function cityState(job) {
 
 // ── Comparing places ─────────────────────────────────────────────────────────
 
-// Cities postings name without a state ("NYC", "Las Vegas", "Plano/Atlanta").
-const KNOWN_CITIES = { nyc: 'New York, NY', 'new york city': 'New York, NY', manhattan: 'New York, NY', brooklyn: 'New York, NY', 'jersey city': 'Jersey City, NJ',
-  'las vegas': 'Las Vegas, NV', dallas: 'Dallas, TX', plano: 'Plano, TX', irving: 'Irving, TX', frisco: 'Frisco, TX', 'fort worth': 'Fort Worth, TX',
-  austin: 'Austin, TX', houston: 'Houston, TX', 'san antonio': 'San Antonio, TX', atlanta: 'Atlanta, GA', alpharetta: 'Alpharetta, GA', chicago: 'Chicago, IL',
-  charlotte: 'Charlotte, NC', raleigh: 'Raleigh, NC', boston: 'Boston, MA', seattle: 'Seattle, WA', phoenix: 'Phoenix, AZ', tempe: 'Tempe, AZ',
-  scottsdale: 'Scottsdale, AZ', denver: 'Denver, CO', 'san francisco': 'San Francisco, CA', 'san jose': 'San Jose, CA', 'santa clara': 'Santa Clara, CA',
-  sunnyvale: 'Sunnyvale, CA', 'mountain view': 'Mountain View, CA', 'los angeles': 'Los Angeles, CA', 'san diego': 'San Diego, CA', tampa: 'Tampa, FL',
-  orlando: 'Orlando, FL', miami: 'Miami, FL', philadelphia: 'Philadelphia, PA', pittsburgh: 'Pittsburgh, PA', minneapolis: 'Minneapolis, MN',
-  indianapolis: 'Indianapolis, IN', cincinnati: 'Cincinnati, OH', cleveland: 'Cleveland, OH', nashville: 'Nashville, TN', detroit: 'Detroit, MI',
-  baltimore: 'Baltimore, MD', milwaukee: 'Milwaukee, WI', 'salt lake city': 'Salt Lake City, UT' };
 const KNOWN_CITY_RE = new RegExp(String.raw`\b(?:${Object.keys(KNOWN_CITIES).sort((a, b) => b.length - a.length).join('|')})\b`, 'gi');
+/** The first well-known city a text names without needing its state: "H1B, Dallas" → "Dallas, TX"; or ''. */
+export const knownCity = (text) => KNOWN_CITIES[String(text ?? '').match(KNOWN_CITY_RE)?.[0].toLowerCase()] ?? '';
 // The first of several listed cities, when it is a well-known one written without its own state before the "City, ST"
 // that was read: "Nashville, OR Tampa, FL" → "Nashville, TN", "Charlotte, Atlanta, Irving TX" → "Charlotte, NC".
 // It must stand alone in the list, so "Dallas Parkway, Plano, TX" stays Plano.
@@ -140,7 +127,7 @@ const cityKey = (p) => String(p).split(',')[0].toLowerCase().replace(/[^a-z ]/g,
 // A state on its own ("Texas", "TX", "California, relocation works"): the same place as any city in that state.
 function stateOnly(p) {
   const [head, tail = ''] = String(p).split(',').map((s) => s.trim());
-  const code = US_STATES[head.toLowerCase()] ?? (US_CODES.has(head) ? head : '');
+  const code = stateCode(head);
   return code && !US_CODES.has(tail) && !US_STATES[tail.toLowerCase()] ? code : '';
 }
 // One typo apart (a wrong, missing, extra or swapped letter): "San Fransisco" is San Francisco.

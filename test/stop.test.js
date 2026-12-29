@@ -4,7 +4,8 @@ import { load, resumeFolder } from './helpers.js';
 
 resumeFolder('ml.docx');
 
-const { db, now } = await load('core/db.js');
+const { db } = await load('core/db.js');
+const { now } = await load('core/time.js');
 const { approve, stopQueued } = await load('drafts/actions.js');
 
 let n = 0;

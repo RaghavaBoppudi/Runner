@@ -1,5 +1,5 @@
 // One recruiter's page (/recruiter/<address>): their phone, the city you told them, their status, a resume lock, and Block.
-// Markup: src/web/pages/recruiters.js.
+// Markup: src/web/pages/recruiter.js.
 import { register } from '../core/actions.js';
 import { post } from '../core/api.js';
 import { post as postAndReload } from '../ui/common-actions.js';

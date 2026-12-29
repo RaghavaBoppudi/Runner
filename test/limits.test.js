@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { load } from './helpers.js';
 
-const { db, now, fmtLocal } = await load('core/db.js');
+const { db } = await load('core/db.js');
+const { now, fmtLocal } = await load('core/time.js');
 const { resolveForSend } = await load('drafts/rules.js');
 
 // One recruiter address per test; a free-mail domain so the vendor-company checks stay out of the way.

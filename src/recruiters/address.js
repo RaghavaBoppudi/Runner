@@ -1,6 +1,12 @@
 // Who a recruiter is: reading an address, and telling whether two addresses are the same vendor.
 import { domainToASCII } from 'node:url';
 
+/** An address as Runner compares and stores it. */
+export const cleanAddress = (raw) => String(raw ?? '').trim().toLowerCase();
+
+/** The part after the @, or ''. */
+export const domainPart = (address) => String(address).split('@')[1] ?? '';
+
 export function parseVendor(raw) {
   const m = /([^\s<>"'():;,]+)@([^\s<>"'():;,]+)/.exec(String(raw ?? '').replace(/^mailto:/i, ''));
   if (!m) return null;
@@ -17,4 +23,4 @@ export const FREE_MAIL = new Set(['gmail.com', 'googlemail.com', 'yahoo.com', 'y
 export const sameVendor = (a, b) => Boolean(a && b && (a.address === b.address || (a.domain === b.domain && !FREE_MAIL.has(a.domain))));
 
 // Their company's domain (a colleague of the RTR's sender counts as the same vendor); '' for gmail.com and the like.
-export const companyDomain = (address) => { const d = String(address).split('@')[1] ?? ''; return FREE_MAIL.has(d) ? '' : d; };
+export const companyDomain = (address) => { const d = domainPart(address); return FREE_MAIL.has(d) ? '' : d; };

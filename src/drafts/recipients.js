@@ -4,7 +4,7 @@
 // name Runner knows for it, so the wrong recruiter is easy to spot.
 import { db } from '../core/db.js';
 import { ownAddresses } from '../mail/cc.js';
-import { FREE_MAIL, parseVendor } from '../recruiters/address.js';
+import { domainPart, FREE_MAIL, parseVendor } from '../recruiters/address.js';
 import { EMAILS, NOT_RECRUITER } from '../text/patterns.js';
 
 // Rejoin an address split across lines: "maya\n.rao@x.com" (next line starts with . or @), or
@@ -47,7 +47,7 @@ export function recipientChoices(app, job = {}) {
   const known = KNOWN();
   return order.map((address) => {
     const k = known.get(address, address, address) ?? {};
-    const domain = address.split('@')[1];
+    const domain = domainPart(address);
     const company = (address === posting && job.company) || k.company || (FREE_MAIL.has(domain) ? '' : domain);
     const name = (address === posting && job.recruiter_name) || k.name || '';
     const where = [address === posting && 'on the posting', inJd.includes(address) && address !== posting && 'in the job description',

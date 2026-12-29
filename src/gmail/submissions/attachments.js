@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import mammoth from 'mammoth';
 import { db } from '../../core/db.js';
 import { OCR_TYPES, ocrText } from '../../core/ocr.js';
+import { pdfText } from '../../core/pdf.js';
 import { xlsxTables } from '../../core/xlsx.js';
 import { downloadPart } from '../client.js';
 import { findStatement } from '../told/statement.js';
@@ -36,17 +37,11 @@ export function attachmentsOf(node, out = []) {
 // Files that read like a skill matrix or candidate form come first, a resume last: its location line is weaker.
 export const formFirst = (a) => (/skill|matrix|\bsm\b|candidate|detail|form|submission/i.test(a.name) ? 0 : /resume|\bcv\b/i.test(a.name) ? 2 : 1);
 
-async function pdfText(bytes) {
-  try {
-    const unpdf = await import('unpdf');
-    const { text } = await unpdf.extractText(await unpdf.getDocumentProxy(new Uint8Array(bytes)), { mergePages: true });
-    return Array.isArray(text) ? text.join('\n') : text;
-  } catch { return ''; }
-}
+const DOCUMENTS = { i94: I94_DOCUMENT, diploma: DIPLOMA_DOCUMENT, visa: VISA_DOCUMENT, passport: PASSPORT_DOCUMENT };
 
 /**
  * What one attachment tells: { told: { place, quote } } from a form, { dl: { state, city } } from a licence scan,
- * { i94: true } from an I-94 record (a scan or a printed PDF).
+ * { i94 | diploma | visa | passport: true } from one of those (a scan or a printed PDF).
  */
 export async function readAttachment(name, bytes, { ocr = ocrText } = {}) {
   const ext = (/\.([a-z0-9]+)$/i.exec(name)?.[1] ?? '').toLowerCase();
@@ -60,7 +55,7 @@ export async function readAttachment(name, bytes, { ocr = ocrText } = {}) {
   } else if (ext === 'xlsx') {
     form = xlsxTables(bytes);
   } else if (ext === 'pdf') {
-    const text = await pdfText(bytes);
+    const text = await pdfText(bytes).catch(() => '');
     if (text.replace(/\s+/g, '').length > 40) form = { plain: text };
     else scan = true;                  // a scan: a picture inside a PDF
   } else if (OCR_TYPES.test(name)) {
@@ -75,21 +70,24 @@ export async function readAttachment(name, bytes, { ocr = ocrText } = {}) {
     const dl = licenseState(text);   // a scan, or a licence saved as a text PDF
     if (dl) out.dl = dl;
   }
-  if ((scan || ext === 'pdf') && !out.dl && I94_DOCUMENT.test(text)) out.i94 = true;
-  if ((scan || ext === 'pdf') && !out.dl && !out.i94 && DIPLOMA_DOCUMENT.test(text)) out.diploma = true;
-  if ((scan || ext === 'pdf') && !out.dl && !out.i94 && !out.diploma && VISA_DOCUMENT.test(text)) out.visa = true;
-  if ((scan || ext === 'pdf') && !out.dl && !out.i94 && !out.diploma && !out.visa && PASSPORT_DOCUMENT.test(text)) out.passport = true;
+  // Then the other documents, the first that fits: an I-94 record also mentions a visa and a passport.
+  if ((scan || ext === 'pdf') && !out.dl) {
+    const kind = Object.keys(DOCUMENTS).find((k) => DOCUMENTS[k].test(text));
+    if (kind) out[kind] = true;
+  }
   return out;
 }
-const IDENTIFIED = (got) => Boolean(got.dl || got.visa || got.passport || got.i94 || got.diploma);
+
+/** What readAttachment recognised a file as, or ''. */
+export const documentKind = (got) => ['dl', ...Object.keys(DOCUMENTS)].find((k) => got[k]) ?? '';
+
 // carriesDocs, or a picture in the text that reads as a document. Reads those pictures (cached), so call it last.
 export async function sendsDocs(client, m, files) {
   if (carriesDocs(files)) return true;
-  for (const f of files.filter((x) => isEmbeddedPicture(x) && !isSignatureImage(x))) if (IDENTIFIED(await readCached(client, m, f))) return true;
+  for (const f of files.filter((x) => isEmbeddedPicture(x) && !isSignatureImage(x))) if (documentKind(await readCached(client, m, f))) return true;
   return false;
 }
 
-// How pictures are read: core/ocr.js, or a stand-in in tests.
 // What a picture says doesn't change when Runner's rules do, so it's kept by the file's bytes across a fresh read:
 // reading a scan with Vision takes seconds, and a fresh read goes over every one again.
 db.exec(`CREATE TABLE IF NOT EXISTS ocr_text (hash TEXT PRIMARY KEY, text TEXT NOT NULL)`);
@@ -103,8 +101,9 @@ const cachedOcr = (read) => async (bytes, name) => {
   if (typeof text === 'string' && text) ocrSave.run(hash, text);
   return text;
 };
+// How pictures are read: core/ocr.js, or a stand-in in tests.
 let ocrReader = cachedOcr(ocrText);
-export const useOcr = (fn) => { ocrReader = fn ? fn : cachedOcr(ocrText); };
+export const useOcr = (fn) => { ocrReader = fn ?? cachedOcr(ocrText); };
 
 // One attachment's reading, kept so the re-checks over the next two weeks don't download and OCR it again.
 const cachedRead = db.prepare(`SELECT result FROM submission_files WHERE key = ?`);

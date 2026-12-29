@@ -1,6 +1,7 @@
 // Reading one fetched email: who it is from and to, whether software sent it, and which words are the writer's own
 // (the quoted email under a reply cut off). Shared by everything in this folder; nothing here talks to Gmail.
-import { fmtLocal } from '../core/db.js';
+import { fmtLocal } from '../core/time.js';
+import { cleanAddress } from '../recruiters/address.js';
 import { htmlToText } from './client.js';
 
 // Your own words only: cut the quoted email under a reply, and your signature block.
@@ -40,11 +41,16 @@ export function headerMap(raw) {
   }
   return out;
 }
+/** The headers isBulk reads, for a fetch. */
+export const BULK_HEADERS = ['list-id', 'list-unsubscribe', 'precedence', 'auto-submitted'];
 export const isBulk = (headers) => Boolean(headers['list-id'] || headers['list-unsubscribe'] || /^(?:bulk|list|junk)$/i.test(headers.precedence ?? '')
   || /^auto-/i.test(headers['auto-submitted'] ?? ''));
 
+/** A subject without its "Re:" and "Fwd:"s. */
+export const withoutReplyMarks = (subject) => String(subject ?? '').replace(/^(?:\s*(?:re|fwd?|fw)\s*:\s*)+/i, '');
+
 /** An envelope's from, to or cc list as [{ address, name }], addresses lower-cased. */
-export const people = (list) => (list ?? []).map((p) => ({ address: String(p.address ?? '').trim().toLowerCase(), name: String(p.name ?? '').trim() }))
+export const people = (list) => (list ?? []).map((p) => ({ address: cleanAddress(p.address), name: String(p.name ?? '').trim() }))
   .filter((p) => p.address.includes('@'));
 
 // When it arrived, as Runner writes times; whether you wrote it; and its text, the writer's own words or all of it.

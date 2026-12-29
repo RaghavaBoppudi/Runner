@@ -12,7 +12,7 @@ function applySavedTheme() {
   let mode = 'dark';
   try { if (localStorage.getItem('rv-theme') === 'light') mode = 'light'; } catch { /* storage blocked: dark */ }
   root.dataset.theme = mode;
-  if (mode === 'light') document.querySelector('meta[name="theme-color"]').content = '#f4f2f0';
+  if (mode === 'light') document.querySelector('meta[name="theme-color"]').content = '#e6e2de';
 }
 const THEME_SCRIPT = `(${applySavedTheme})();`;
 const sha256 = (text) => `'sha256-${createHash('sha256').update(text).digest('base64')}'`;
@@ -38,14 +38,13 @@ export const documentHead = ({ title, page = '', bodyData = {}, script = '/stati
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="color-scheme" content="dark light">
-<meta name="theme-color" content="#161413">
+<meta name="theme-color" content="#080707">
 <script>${THEME_SCRIPT}</script>
 <title>${esc(title)}</title>
 <link rel="stylesheet" href="/static/css/main.css">
-<link rel="icon" type="image/svg+xml" href="/static/images/favicon.svg">
-<link rel="icon" type="image/png" sizes="32x32" href="/static/images/favicon-32.png" media="(prefers-color-scheme: light)">
-<link rel="icon" type="image/png" sizes="32x32" href="/static/images/favicon-32-dark.png" media="(prefers-color-scheme: dark)">
-<link rel="apple-touch-icon" href="/static/images/apple-touch-icon.png">
+<link rel="icon" type="image/svg+xml" href="/static/images/runner.svg">
+<link rel="alternate icon" type="image/png" sizes="32x32" href="/static/images/favicon-32.png?v=4">
+<link rel="apple-touch-icon" href="/static/images/apple-touch-icon.png?v=4">
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Runner">

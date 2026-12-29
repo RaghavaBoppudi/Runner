@@ -2,17 +2,18 @@
 // handle() answer { ok: true, ...result } or { ok: false, error }.
 import express, { Router } from 'express';
 import { config } from '../../core/config.js';
-import { getApp, getJob, logEvent, setDryRun } from '../../core/db.js';
+import { getApp, getJob, logEvent } from '../../core/db.js';
+import { setDryRun } from '../../core/delivery.js';
 import { openInFirefox } from '../../core/mac.js';
-import { applyUpdate, checkForUpdate } from '../../core/updates.js';
 import { approve, resolveHold, skip, stopQueued, unskip } from '../../drafts/actions.js';
+import { applyAnyway } from '../../drafts/make-draft.js';
 import { rematch, rematchAll, rematchSome, rematchStatus, stopRematch } from '../../drafts/rematch.js';
 import { setResume, uploadResume } from '../../drafts/resume-choice.js';
-import { isOpen } from '../../drafts/rules.js';
+import { isOpen } from '../../drafts/status.js';
 import { scanGmail, scanStatus } from '../../gmail/scan.js';
 import { setSubmissionClient } from '../../gmail/submissions/store.js';
 import { setToldManually } from '../../gmail/told/store.js';
-import { setSendingPaused } from '../../mail/mailer.js';
+import { setSendingPaused } from '../../mail/queue.js';
 import { sendTestToSelf, verifyEmail } from '../../mail/send.js';
 import { listResumeFiles } from '../../matching/resume-library.js';
 import { UPLOAD_MAX_BYTES } from '../../matching/uploads.js';
@@ -23,13 +24,14 @@ import { setVendorStatus } from '../../recruiters/status.js';
 import { markDice, openDiceJob, resyncDiceMatches, revealDiceResume } from '../../sources/dice/apply.js';
 import { pollDice } from '../../sources/dice/watcher.js';
 import { addManualJob, previewManualJob } from '../../sources/manual.js';
-import { applyAnyway, pollOnce, startBackfill } from '../../sources/pipeline.js';
+import { pollOnce, startBackfill } from '../../sources/nvoids/watcher.js';
+import { setWatcherPaused } from '../../sources/paused.js';
 import { draftView, queuedView } from '../components/draft.js';
 import { emailView } from '../components/email.js';
 import { notFound } from '../layout.js';
-import { boardLink } from '../pages/boards.js';
+import { boardLink } from '../pages/boards/searches.js';
 import { freshItems } from '../pages/queue.js';
-import { saveSettingsForm, setWatcherPaused } from '../settings-form.js';
+import { saveSettingsForm } from '../settings-form.js';
 
 /** Wrap a handler: its return value (an object or nothing) is the answer; a thrown error becomes { ok: false }. */
 const handle = (fn) => async (req, res) => {
@@ -161,8 +163,6 @@ apiRoutes.post('/api/dry-run', handle((req) => { setDryRun(on(req)); }));
 apiRoutes.post('/api/pause-sending', handle((req) => { setSendingPaused(on(req)); }));
 apiRoutes.post('/api/pause-watcher', handle((req) => { setWatcherPaused(on(req)); }));
 apiRoutes.post('/api/backfill', handle(() => startBackfill()));
-apiRoutes.post('/api/update-check', handle(() => checkForUpdate()));
-apiRoutes.post('/api/update', handle(() => applyUpdate()));
 apiRoutes.post('/api/verify-email', handle(async () => {
   const r = await verifyEmail();
   if (!r.ok) throw new Error(r.error);

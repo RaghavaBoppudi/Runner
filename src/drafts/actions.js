@@ -1,13 +1,15 @@
 // What you can do to a draft from the dashboard: approve, stop, skip, and the decisions on a held one. Approving only
 // QUEUES the email — the paced mailer (mail/mailer.js) sends it, after re-checking the vendor rules.
-import { audit, getApp, logEvent, now, setJobStatus, updateApp } from '../core/db.js';
+import { audit, getApp, logEvent, setJobStatus, updateApp } from '../core/db.js';
+import { fmtLocal, now, startOfWeek } from '../core/time.js';
 import { normalizeCcEmails } from '../mail/cc.js';
-import { assertNoJobDetails, assertNoSourceMention } from '../mail/compose.js';
-import { blacklistHit, blockedAddress } from '../matching/filters.js';
-import { parseVendor } from '../recruiters/address.js';
+import { assertNoJobDetails, assertNoSourceMention } from '../mail/email-checks.js';
+import { cleanAddress, parseVendor } from '../recruiters/address.js';
+import { blacklistHit, blockedAddress } from '../recruiters/blocklist.js';
+import { lockFor, lockLabel } from '../recruiters/locks.js';
 import { draftById, jobOf } from './open-draft.js';
 import { resumeFileFor, switchResume } from './resume-choice.js';
-import { isOpen, lockFor, lockLabel, nextMonday, tomorrow, whereIs } from './rules.js';
+import { isOpen, isSent, NO_HOLD, whereIs } from './status.js';
 
 // edits: { recipient, cc_emails, subject, resume_folder, body } — the dashboard sends `body` only when you edited it,
 // so switching resumes on an unedited draft gets text rewritten for the new resume.
@@ -32,13 +34,13 @@ export function approve(id, edits = {}) {
   const lock = lockFor(to);
   const wanted = String(edits.resume_folder || app.resume_folder);
   if (lock && wanted !== lock.resume_folder) {
-    throw new Error(`${lockLabel(lock)} is locked to the ${lock.resume_folder} resume. Pick it in the Resume menu, or change the lock in Settings → Resume locks.`);
+    throw new Error(`${lockLabel(lock)} is locked to the ${lock.resume_folder} resume. Pick it in the Resume menu, or change the lock in Settings → Resumes.`);
   }
   resumeFileFor(app, wanted);   // throws if that resume was deleted from the folder since this draft was matched
   if (wanted !== app.resume_folder) app = switchResume(app, wanted);
 
   // A stopped email keeps its old queue time (stopQueued), so approving it again puts it back in its place in line.
-  const fields = { to_email: to, status: 'queued', queued_at: app.status === 'draft' && app.queued_at ? app.queued_at : now(), approved_at: now(), hold_kind: null, hold_reason: null, todays_folder: null, error: null };
+  const fields = { to_email: to, status: 'queued', queued_at: app.status === 'draft' && app.queued_at ? app.queued_at : now(), approved_at: now(), ...NO_HOLD, error: null };
   if (edits.subject !== undefined) fields.subject = String(edits.subject);
   fields.cc_emails = cc.join(',');
   if (edits.body !== undefined) fields.body = String(edits.body);
@@ -46,7 +48,7 @@ export function approve(id, edits = {}) {
   assertNoJobDetails(jobOf(app), fields.subject ?? app.subject, fields.body ?? app.body);
   updateApp(app.id, fields);
   setJobStatus(app.job_id, 'queued', `resume folder ${getApp(app.id).resume_folder}`);
-  logEvent('info', 'approved', app.job_id, `Approved and queued: ${to}${to !== String(app.to_email).trim().toLowerCase() ? ` (picked instead of ${app.to_email})` : ''}${cc.length ? `, cc ${cc.join(', ')}` : ', no Cc'}, with resume folder ${getApp(app.id).resume_folder}`);
+  logEvent('info', 'approved', app.job_id, `Approved and queued: ${to}${to !== cleanAddress(app.to_email) ? ` (picked instead of ${app.to_email})` : ''}${cc.length ? `, cc ${cc.join(', ')}` : ', no Cc'}, with resume folder ${getApp(app.id).resume_folder}`);
   return getApp(app.id);
 }
 
@@ -55,7 +57,7 @@ export function approve(id, edits = {}) {
 // email in one synchronous step, so a Stop either lands before that or is refused here.
 export function stopQueued(id) {
   const app = draftById(id);
-  if (app.status !== 'queued') throw new Error(app.status === 'sending' || app.status === 'sent' ? 'Too late: this email has already gone out.' : `This email is ${whereIs(app.status)}, so there's nothing to stop.`);
+  if (app.status !== 'queued') throw new Error(isSent(app.status) ? 'Too late: this email has already gone out.' : `This email is ${whereIs(app.status)}, so there's nothing to stop.`);
   updateApp(app.id, { status: 'draft', send_after: null });
   setJobStatus(app.job_id, 'pending_approval', 'stopped by you');
   logEvent('info', 'stopped', app.job_id, 'You stopped this email before it went out; it is back in Ready');
@@ -84,19 +86,27 @@ export function unskip(id) {
   logEvent('info', 'unskipped', app.job_id, 'You undid a skip: back in Ready');
 }
 
+// When a held email you put off may go: a few minutes into that day.
+function nextMonday() { const d = startOfWeek(); d.setDate(d.getDate() + 7); d.setMinutes(5); return fmtLocal(d); }
+function tomorrow() { const d = new Date(); d.setHours(24, 5, 0, 0); return fmtLocal(d); }
+
+function assertNotLocked(app, folder) {
+  const lock = lockFor(app.to_email);
+  if (lock && lock.resume_folder !== folder) throw new Error(`This recruiter is locked to the ${lock.resume_folder} resume (Settings → Resumes).`);
+}
+
 // Decisions on a HELD email.
 // folder: the resume you picked in the held email's Resume menu (applied first, so the decision uses it).
 export function resolveHold(id, decision, folder) {
   let app = draftById(id);
   if (app.status !== 'held') throw new Error(`This email is ${whereIs(app.status)}, not in Needs attention.`);
   if (folder && folder !== app.resume_folder && !['use_lock', 'send_same_resume'].includes(decision)) {
-    const lock = lockFor(app.to_email);
-    if (lock && lock.resume_folder !== folder) throw new Error(`This recruiter is locked to the ${lock.resume_folder} resume (Settings → Resume locks).`);
+    assertNotLocked(app, folder);
     app = switchResume(app, folder);
     logEvent('info', 'resume_switched', app.job_id, `Held email: resume changed to ${folder}`);
   }
   const requeue = (extra = {}, why) => {
-    updateApp(app.id, { status: 'queued', queued_at: now(), approved_at: now(), hold_kind: null, hold_reason: null, todays_folder: null, ...extra });   // approved_at: starts the 10 s grace (mailer.js)
+    updateApp(app.id, { status: 'queued', queued_at: now(), approved_at: now(), ...NO_HOLD, ...extra });   // approved_at: starts the 10 s grace (mailer.js)
     setJobStatus(app.job_id, 'queued', why);
     audit('hold_resolved', { job_id: app.job_id, kind: app.hold_kind, decision });
     logEvent('info', 'hold_resolved', app.job_id, `Held email (${app.hold_kind}): ${why}`);
@@ -114,8 +124,7 @@ export function resolveHold(id, decision, folder) {
     case 'next_week':    return requeue({ send_after: nextMonday() }, `send next week (${nextMonday()})`);
     case 'send_same_resume': {   // repost hold: resend exactly the resume this recruiter already has
       if (!app.todays_folder) throw new Error('No earlier resume is recorded for this recruiter.');
-      const lock = lockFor(app.to_email);
-      if (lock && lock.resume_folder !== app.todays_folder) throw new Error(`This recruiter is locked to the ${lock.resume_folder} resume (Settings → Resume locks).`);
+      assertNotLocked(app, app.todays_folder);
       const prev = app.todays_folder;
       switchResume(app, prev);
       return requeue({ override_repost: 1 }, `send anyway with the same resume they already got (folder ${prev})`);
@@ -124,7 +133,7 @@ export function resolveHold(id, decision, folder) {
     case 'send_anyway_today': return requeue({ override_same_day: 1 }, 'send anyway: over the daily limit for this recruiter');
     case 'retry':        return requeue({}, 'retry');
     case 'to_draft': {   // back to an editable draft (e.g. to remove a job ID/location you typed in)
-      updateApp(app.id, { status: 'draft', queued_at: null, hold_kind: null, hold_reason: null, todays_folder: null });
+      updateApp(app.id, { status: 'draft', queued_at: null, ...NO_HOLD });
       setJobStatus(app.job_id, 'pending_approval', 'back to draft for editing');
       logEvent('info', 'hold_resolved', app.job_id, `Held email (${app.hold_kind}): back to draft for editing`);
       return;

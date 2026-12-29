@@ -11,11 +11,11 @@
   padding: var(--space-3) var(--pad-surface);
   border-radius: var(--radius-lg);
   user-select: none;
+  transition: background-color var(--duration-fast);
 }
 .fold[open] > summary { border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
-.fold > summary { transition: background-color var(--duration-fast); }
 @media (hover: hover) { .fold > summary:hover { background: var(--color-surface-hover); } }
-.fold > summary:active { background: color-mix(in srgb, var(--color-surface) 92%, var(--color-text)); }
+.fold > summary:active { background: var(--color-surface-press); }
 .fold__title { flex: none; font-size: var(--text-lg); font-weight: 600; }
 .fold__summary { flex: 1; min-width: 0; overflow: hidden; color: var(--color-text-secondary); font-size: var(--text-md); text-align: right; text-overflow: ellipsis; white-space: nowrap; }
 .fold__chevron { margin-left: auto; color: var(--color-text-tertiary); transition: rotate var(--duration-medium) var(--ease-emphasized); }
@@ -34,7 +34,6 @@
 .settings-group { padding: var(--space-2) var(--pad-surface) var(--space-3); }
 .settings-group__title { display: flex; align-items: center; gap: var(--space-3); margin-block: var(--space-4) var(--space-1); font-size: var(--text-lg); }
 .settings-group__aside { margin-left: auto; color: var(--color-text-tertiary); font-size: var(--text-sm); font-weight: 400; }
-.settings-group__subhead { margin-block: var(--space-4) var(--space-1); font-size: var(--text-md); }
 .settings-group__note { padding-block: var(--space-2); color: var(--color-text-secondary); font-size: var(--text-sm); }
 
 /* One row: label and detail on the left, a control on the right. Also the row of Log, Postings and Search lists. */
@@ -46,12 +45,15 @@
   padding-block: var(--space-3);
   border-top: 1px solid var(--color-border);
 }
-:is(.settings-group__title, .settings-group__subhead) + .setting, .rows > .setting:first-child { border-top: 0; }
+.settings-group__title + .setting, .rows > .setting:first-child { border-top: 0; }
 .setting > svg.i { color: var(--color-text-tertiary); }
 .setting__text { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
 .setting__detail { color: var(--color-text-secondary); font-size: var(--text-sm); }
 .setting__value { color: var(--color-text-secondary); text-align: right; }
-.setting > input:not([type]), .setting > input[type="text"] { flex: 1; }
+.setting > input[type="text"] { flex: 1; }
+/* A row that is a link: all of it is the link, with its mark at the right end. */
+.setting--link { color: var(--color-text); }
+@media (hover: hover) { .setting--link:hover { color: var(--color-accent-text); text-decoration: none; } .setting--link:hover svg.i { color: inherit; } }
 .setting--wrap { flex-wrap: wrap; gap: var(--space-2); }
 /* A setting you type: the field sits on the right like a switch does, a number with its unit after it. */
 .setting > .setting__input[data-setting] { flex: 0 1 20rem; min-width: 0; }

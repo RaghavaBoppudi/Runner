@@ -1,67 +1,19 @@
-// Sent: today and this week against the cap, then every email that left the Queue (sent, skipped, failed, expired or
-// waiting) in one card, searchable by anything in it. Picking one opens it in place. Behaviour: public/js/pages/sent.js.
-import { config } from '../../core/config.js';
-import { db, dbVersion, getApp, getJob, now } from '../../core/db.js';
+// Sent: every email that left the Queue (sent, skipped, failed, expired or waiting) listed on the left, searchable by
+// anything in it, and the open one on the right. With none open, the right shows today and this week against the cap.
+// Behaviour: public/js/pages/sent.js.
+import { db, dbVersion, getApp, getJob } from '../../core/db.js';
 import { toldPlaces } from '../../gmail/told/store.js';
 import { escapeRegExp } from '../../text/patterns.js';
 import { emailView } from '../components/email.js';
-import { fold } from '../components/job.js';
-import { capitalize, cleanTitle, fmtN, shortWhen, ymd } from '../format.js';
+import { placeTag } from '../components/place-tag.js';
+import { sendMeters } from '../components/send-meters.js';
+import { capitalize, cleanTitle, fmtN, shortWhen } from '../format.js';
 import { action, EL, esc } from '../html.js';
 import { icon } from '../icons.js';
 import { count, likeTerm, searchTerms } from '../queries.js';
 
 const ROW_LIMIT = 2000;     // emails listed
 const SEARCH_LIMIT = 300;   // search results: each carries a snippet of the message or JD, and a search runs as you type
-
-// ── Today and this week against the cap ─────────────────────────────────────
-// Every email that went out, as a big number with a thin bar under it. Accent = sends that count toward the cap
-// (nvoids and Dice; yellow past it), gray = manual (no cap), pale accent = approved and queued for today.
-
-const SENT_BETWEEN = db.prepare(`
-  SELECT COALESCE(SUM(j.source IS NOT 'manual'), 0) auto, COALESCE(SUM(j.source IS 'manual'), 0) manual
-  FROM applications a JOIN jobs j ON j.id = a.job_id
-  WHERE a.status = 'sent' AND a.sent_at >= ? AND a.sent_at < ?`);
-const QUEUED_NOW = db.prepare(`
-  SELECT COALESCE(SUM(j.source IS NOT 'manual'), 0) auto, COALESCE(SUM(j.source IS 'manual'), 0) manual
-  FROM applications a JOIN jobs j ON j.id = a.job_id
-  WHERE a.status = 'queued' AND (a.send_after IS NULL OR a.send_after <= ?)`);
-
-function meter(label, sent, cap, queued) {
-  const q = queued ? queued.auto + queued.manual : 0;
-  const top = Math.max(cap, sent.auto + sent.manual + q, 1);
-  const width = (x) => `${((100 * x) / top).toFixed(2)}%`;
-  const over = sent.auto - cap;
-  const fits = queued ? Math.min(queued.auto, Math.max(0, cap - sent.auto)) : 0;
-  const notes = [
-    over > 0 ? `<span class="text-warn">${fmtN(sent.auto)} of ${fmtN(cap)} cap, ${fmtN(over)} over</span>` : `${fmtN(sent.auto)} of ${fmtN(cap)} cap`,
-    sent.manual ? `${fmtN(sent.manual)} manual (no cap)` : '',
-    q ? (queued.auto > fits ? `${fmtN(q)} queued, ${fmtN(queued.auto - fits)} over the cap` : `${fmtN(q)} queued`) : '',
-  ].filter(Boolean);
-  const description = `${label}: ${sent.auto + sent.manual} sent (${sent.auto} of the ${cap} cap, ${sent.manual} manual, not capped), ${q} queued`;
-  const capped = Math.min(sent.auto, cap);
-  return `<div class="stat">
-  <div class="stat__label">${label}</div>
-  <div class="stat__value"><b>${fmtN(sent.auto + sent.manual)}</b><span>sent</span></div>
-  <div class="meter" role="img" aria-label="${esc(description)}" title="${esc(description)}">
-    <span class="meter__capped" style="width:${width(capped)}"></span>${over > 0 ? `<span class="meter__over" style="width:${width(over)}"></span>` : ''}<span class="meter__manual" style="width:${width(sent.manual)}"></span>${q ? `<span class="meter__queued" style="width:${width(q)}"></span>` : ''}
-  </div>
-  <div class="stat__note">${notes.join(' · ')}</div>
-</div>`;
-}
-
-function sendMeters() {
-  const today = new Date();
-  today.setHours(12, 0, 0, 0);                                       // noon dodges DST edges
-  const monday = new Date(today);
-  monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
-  const plusDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
-  const day = SENT_BETWEEN.get(ymd(today), ymd(plusDays(today, 1)));
-  const week = SENT_BETWEEN.get(ymd(monday), ymd(plusDays(monday, 7)));
-  return `<section class="card stats" id="send-meters" aria-label="Sends against the cap">${meter('Today', day, config.dailySendCap, QUEUED_NOW.get(now()))}${meter('This week', week, config.dailySendCap * 7, null)}</section>`;
-}
-
-// ── The list ────────────────────────────────────────────────────────────────
 
 // Searchable by anything in an email: recruiter, address, CC, company, title, subject, message, location, JD. Each word
 // must be in one of these columns. Testing them one by one (LIKE ignores ASCII case) stops at the first column that has
@@ -99,27 +51,20 @@ function statusText(r) {
 }
 
 function sentRow(r, { terms, open, told }) {
-  const isOpen = r.id === open;
+  const current = r.id === open ? ' aria-current="true"' : '';
   const found = terms.length ? snippet(r, terms) : '';
-  const places = told.get(String(r.to_email ?? '').toLowerCase()) ?? [];
-  const place = places.length ? `<span class="place-tag" title="Location mentioned: ${esc(places.join(' · '))}">${esc(places[0])}</span>` : '';
   const meta = found || `${esc(r.recruiter_name || r.to_email)}${r.company ? ` · ${esc(r.company)}` : ''} · ${esc(r.resume_folder)}`;
-  const body = `<span class="list-row__meta${found ? ' clamp-2' : ''}">${meta}</span>${place}`;
+  const body = `<span class="list-row__meta${found ? ' clamp-2' : ''}">${meta}</span>${placeTag(told.get(String(r.to_email ?? '').toLowerCase()))}`;
   const when = `<span class="list-row__when">${esc(shortWhen(r.sent_at ?? r.updated_at))}</span>`;
   const title = esc(cleanTitle(r.title ?? ''));
-  let detail = '';
-  if (isOpen) {
-    const app = getApp(r.id);
-    if (app) detail = `<div class="list-row__detail" data-for="${r.id}">${emailView(app, getJob(app.job_id))}</div>`;
-  }
   // An email still waiting carries Stop and Edit on its row. A button can't sit inside a link, so this row is a box
   // whose title is the link (⌘-click still opens it in a new tab).
   if (r.status === 'queued') {
-    return `<div class="list-row${isOpen ? ' is-active' : ''}" data-id="${r.id}"><a class="list-row__title" href="/app/${r.id}">${title}</a>${when}
-${body}<span class="list-row__status">${statusText(r)}<button type="button" class="btn btn--small" ${action('stopQueued', r.id, EL)} title="Take it out of the line and open it in Ready to edit">Stop and Edit</button></span></div>${detail}`;
+    return `<div class="list-row" data-id="${r.id}"${current}><a class="list-row__title" href="/app/${r.id}">${title}</a>${when}
+${body}<span class="list-row__status">${statusText(r)}<button type="button" class="btn btn--small" ${action('stopQueued', r.id, EL)} title="Take it out of the line and open it in Ready to edit">Stop and Edit</button></span></div>`;
   }
-  return `<a class="list-row${isOpen ? ' is-active' : ''}" href="/app/${r.id}" data-id="${r.id}"><span class="list-row__title">${title}</span>${when}
-${body}<span class="list-row__status">${statusText(r)}</span></a>${detail}`;
+  return `<a class="list-row" href="/app/${r.id}" data-id="${r.id}"${current}><span class="list-row__title">${title}</span>${when}
+${body}<span class="list-row__status">${statusText(r)}</span></a>`;
 }
 
 /**
@@ -135,7 +80,7 @@ export function sentList({ q = '', open = 0, stamp = '' } = {}) {
   if (stamp && stamp === version) {
     return { stamp: version, unchanged: true, count: listCount(terms, null), stats: sendMeters() };
   }
-  // A duplicate draft retired because nvoids reposted the job (repostedAs in drafts/rules.js) was never your decision
+  // A duplicate draft retired because nvoids reposted the job (repostedAs in drafts/open-reposts.js) was never your decision
   // and never sent, so it isn't listed. The newer copy is the one in the Queue.
   const where = `a.status IN ('sent','failed','skipped','sending','expired','queued')
     AND NOT (a.status = 'skipped' AND (a.error LIKE 'Reposted on nvoids as #%' OR a.error LIKE 'repost of #%'))
@@ -151,7 +96,6 @@ export function sentList({ q = '', open = 0, stamp = '' } = {}) {
     || `<div class="empty-state empty-state--small">${terms.length ? `No email matches “${esc(query)}”.` : 'Nothing has been sent yet.'}</div>`;
   return {
     query,
-    searching: terms.length > 0,
     list,
     count: listCount(terms, rows, limit),
     stats: sendMeters(),
@@ -172,14 +116,18 @@ function listCount(terms, rows, limit) {
 
 export function sentPage({ q = '', open = 0 } = {}) {
   const s = sentList({ q, open });
-  return `<h1 class="page-title">Sent</h1>
-<div class="stack">
-${s.stats}
-<div class="search-row">
-  <label class="search-field">${icon('search')}<span class="visually-hidden">Search sent emails</span><input type="search" id="sent-search" value="${esc(s.query)}" placeholder="Search sent emails" title="Recruiter, address, company, subject, message or JD" autocomplete="off"></label>
-  <a class="btn" href="/export/applications.csv">Export CSV</a>
+  const app = open ? getApp(open) : null;
+  return `<div class="toolbar"><h1 class="page-title">Sent</h1><a class="btn btn--small" href="/export/applications.csv">Export CSV</a></div>
+<div class="reader" id="sent-reader"${app ? ` data-open="${app.id}"` : ''}>
+<div class="reader__list">
+  <label class="search-field">${icon('search')}<span class="visually-hidden">Search sent emails</span><input type="search" id="sent-search" value="${esc(s.query)}" placeholder="Search" title="Recruiter, address, company, subject, message or JD" autocomplete="off"></label>
+  <p class="reader__count" id="sent-count" role="status">${s.count}</p>
+  <div class="list-rows reader__rows" id="sent-list" data-stamp="${esc(s.stamp)}">${s.list}</div>
 </div>
-${fold({ title: s.searching ? 'Results' : 'All sent emails', summary: s.count, open: true, className: 'sent-card',
-    body: `<div class="list-rows" id="sent-list" data-stamp="${esc(s.stamp)}">${s.list}</div>` })}
+<div class="reader__overview">${s.stats}<p class="muted">Pick an email to read it here.</p></div>
+<div class="reader__open">
+  <button type="button" class="btn btn--icon reader__close" id="sent-close" aria-label="Close this email" title="Close (Esc)">${icon('close')}</button>
+  <div id="sent-email">${app ? emailView(app, getJob(app.job_id)) : ''}</div>
+</div>
 </div>`;
 }

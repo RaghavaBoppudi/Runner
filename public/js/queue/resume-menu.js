@@ -1,9 +1,9 @@
 // The Resume menu on a draft card: switching resumes, and uploading one for this email only.
-import { post } from '../core/api.js';
+import { post, postFile } from '../core/api.js';
 import { alert } from '../ui/dialogs.js';
 import { showToast } from '../ui/toast.js';
 import { rowFor } from './list.js';
-import { current, openRow } from './stage.js';
+import { redraw } from './stage.js';
 
 // Upload a resume for this email only: the server saves it, scores it against this job and picks it (unless a resume
 // lock says otherwise); the card is then reloaded so the menu, score, warnings and message all match it.
@@ -16,24 +16,13 @@ export async function uploadResume(id, input) {
   const menu = input.closest('.field')?.querySelector('select[name=resume_folder]');
   menu?.parentElement.classList.add('is-busy');
   if (menu) menu.disabled = true;
-  let reply;
-  try {
-    const response = await fetch(`/api/resume-upload/${id}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/octet-stream', 'X-Runner': '1', 'X-Filename': encodeURIComponent(file.name) },
-      body: file,
-    });
-    reply = await response.json();
-  } catch (error) {
-    reply = { ok: false, error: `Could not reach Runner: ${error.message}` };
-  }
+  const reply = await postFile(`/api/resume-upload/${id}`, file);
   menu?.parentElement.classList.remove('is-busy');
   if (menu) menu.disabled = false;
   if (!reply.ok) { alert(reply.error || 'Could not upload the resume.'); return; }
-  if (reply.locked) alert(`Scored ${reply.score}%, but this recruiter is locked to the ${reply.locked} resume, so it was not picked (Settings → Resume locks).`);
+  if (reply.locked) alert(`Scored ${reply.score}%, but this recruiter is locked to the ${reply.locked} resume, so it was not picked (Settings → Resumes).`);
   else showToast({ text: `Uploaded resume: ${reply.score}% match`, timeout: 4000 });
-  const row = rowFor(id);
-  if (row && row === current) openRow(current, { refetch: true });
+  redraw(rowFor(id));
 }
 
 // Switching the resume updates the whole card at once (match, warnings, buttons, message) from the variants the

@@ -1,16 +1,73 @@
-/* Home: a tile per section. */
-.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr)); gap: var(--gap-section); margin: 0; padding: 0; list-style: none; }
-.tile { display: flex; flex-direction: column; gap: var(--space-4); height: 100%; padding: var(--pad-surface); color: var(--color-text); transition: background-color var(--duration-fast); }
-.tile:hover { text-decoration: none; }
-@media (hover: hover) { .tile:hover { background-color: var(--color-surface-hover); } }
-.tile:active { background-color: color-mix(in srgb, var(--color-surface) 92%, var(--color-text)); transition-duration: var(--duration-press); }
-.tile__icon { display: grid; place-items: center; width: 2.125rem; height: 2.125rem; border-radius: var(--radius-md); background: var(--color-fill); color: var(--color-text-secondary); }
-.tile__label { font-size: var(--text-lg); font-weight: 600; }
-.tile__metric { color: var(--color-text-secondary); font-size: 2rem; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -0.03em; line-height: 1.1; }
+/* Home: the greeting, the runner in front of a sun, and a glass tile per section over the runner's legs. The sun is as
+ * tall as the window has room for, so the tiles and the heatmap below them stay on the first screen. */
+.container:has(.home) { justify-content: safe center; min-height: calc(100svh - 2 * var(--frame) - var(--space-8)); }
+.app-main:has(.home) { padding-block: calc(var(--frame) + var(--space-5)) calc(var(--frame) + var(--space-5)); }
 
-/* On a phone the tiles sit two by two, like a home screen, rather than one long column. */
+.home {
+  --sun: clamp(15.5rem, (100svh - 37rem) / 0.7, 42rem);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.home__greeting { font-size: clamp(2.25rem, 5vw, 5.5rem); letter-spacing: -0.04em; line-height: 1.05; text-align: center; overflow-wrap: anywhere; }
+.home__sun {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--sun);
+  height: var(--sun);
+  margin-block: var(--space-6) max(var(--sun) * -0.3, -10rem);   /* the tiles cover the lower part */
+  border-radius: 50%;
+  background: var(--color-sun);
+}
+.home__runner { width: 83%; height: auto; }
+
+.tiles { position: relative; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--space-4); width: 100%; max-width: 84rem; }
+.tile {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 11.5rem;
+  padding: var(--pad-surface);
+  border: 1px solid var(--color-glass-edge);
+  border-radius: var(--radius-lg);
+  background: var(--color-glass);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--shadow-surface);
+  color: var(--color-text);
+  transition: background-color var(--duration-fast);
+}
+.tile:hover { text-decoration: none; }
+@media (hover: hover) { .tile:hover { background: var(--color-glass-hover); } }
+.tile:active { background: var(--color-surface-press); transition-duration: var(--duration-press); }
+.tile__label { display: flex; align-items: center; gap: var(--space-2); margin-bottom: auto; font-weight: 600; }
+.tile__metric { margin-top: var(--space-4); font-size: 2.5rem; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -0.03em; line-height: 1.1; }
+.tile__note { margin-top: var(--gap-tight); color: var(--color-text-secondary); font-size: var(--text-sm); }
+
+/* Home centres everything, the heatmap under the tiles included. */
+.page:has(.home) + .app-footer { display: grid; justify-items: center; margin-top: 0; padding-top: 0; border-top: 0; }
+.page:has(.home) + .app-footer .activity { max-width: 100%; }
+.page:has(.home) + .app-footer .activity__footer { justify-content: center; }
+
+/* Glass is see-through; whoever asks for less of that, or for more contrast, gets a solid tile. */
+@media (prefers-reduced-transparency: reduce) or (prefers-contrast: more) {
+  .tile { background: var(--color-surface); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+
+/* A narrow window: three tiles over two. A phone: two by two, like a home screen. */
+@media (width < 62rem) {
+  .home { --sun: min(24rem, 70vw); }
+  .tiles { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .tiles > li { grid-column: span 2; }
+  .tiles > li:nth-child(n + 4) { grid-column: span 3; }
+  .tile { min-height: 9rem; }
+}
 @media (width < 47.5rem) {
-  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap-group); }
-  .tile { gap: var(--space-3); }
-  .tile__metric { font-size: 1.625rem; }
+  .tiles { gap: var(--gap-group); }
+  .tiles > li:nth-child(n) { grid-column: span 3; }
+  .tiles > li:last-child { grid-column: 1 / -1; }
+  .tile { min-height: 7.5rem; }
+  .tile__metric { margin-top: var(--space-3); font-size: 1.75rem; }
+  .app-main:has(.home) { padding-bottom: calc(5rem + env(safe-area-inset-bottom)); }   /* clear of the floating button */
 }

@@ -1,16 +1,18 @@
 // The connection to your mailbox: sending (SMTP), saving to Drafts (IMAP), and the copy of each resume sent.
 // Nothing here decides WHEN to send — that's the paced queue in mailer.js.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import { ImapFlow } from 'imapflow';
 import nodemailer from 'nodemailer';
 import MailComposer from 'nodemailer/lib/mail-composer';
-import { ImapFlow } from 'imapflow';
 import { config, emailConfigured } from '../core/config.js';
 import { logEvent } from '../core/db.js';
-import { blockedAddress } from '../matching/filters.js';
+import { blockedAddress } from '../recruiters/blocklist.js';
 import { ccFor } from './cc.js';
-import { assertNoJobDetails, assertNoSourceMention, buildDraft, plainText, toHtml } from './compose.js';
+import { buildDraft } from './compose.js';
+import { assertNoJobDetails, assertNoSourceMention } from './email-checks.js';
+import { plainText, toHtml } from './email-format.js';
 
 let transporter = null;
 function getTransport() {

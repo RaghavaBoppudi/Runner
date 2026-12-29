@@ -1,6 +1,7 @@
-// Who signed a posting, and where it says the job is.
+// Reading a posting's text: who signed it, where it says the job is, and a fingerprint of its words.
+import { createHash } from 'node:crypto';
 import { SIGN_OFF } from './patterns.js';
-import { US_STATES } from './place.js';
+import { US_STATES } from './us-states.js';
 
 // Posts without a "From:" block are signed at the bottom: "Thanks & Regards\nMaya Rao\nTechnical Recruiter".
 const NOT_A_NAME = /\b(?:company|logo|profile|photo|picture|image|icon|banner|linkedin|signature|verified|premium|view|follow)\b/i;
@@ -14,6 +15,24 @@ export function signatureName(jd) {
     if (/^[A-Z][a-z'-]+(?:\s+[A-Z][a-z'-]+){0,2}$/.test(next)) return next;
   }
   return '';
+}
+
+/** The lines above the recruiter's sign-off ("Thanks & Regards"): the signature below isn't about the job. */
+export function beforeSignOff(text) {
+  const lines = text.split('\n');
+  const sign = lines.findIndex((l, i) => i > 3 && SIGN_OFF.test(l));
+  return sign > 0 ? lines.slice(0, sign) : lines;
+}
+
+/**
+ * The JD as its recruiter wrote it, without what isn't about the job: the signature ("Senior Technical Recruiter -
+ * HealthTech"), lines that are only a link, and the "Keywords: …" line nvoids adds to almost every posting.
+ */
+export function cleanJd(jd) {
+  return beforeSignOff(String(jd ?? '').replace(/\r/g, ''))
+    .filter(l => !/^\s*keywords\s*:/i.test(l))
+    .filter(l => !/^\s*(?:https?:\/\/|www\.)\S+\s*$/i.test(l))
+    .join('\n');
 }
 
 // nvoids' own location column is often wrong ("Rockville, Utah" for Rockville MD), so we also
@@ -32,4 +51,10 @@ export function extractLocation(jd) {
   }
   if (/\b(100%\s*)?remote\b/i.test(jd.slice(0, 800))) return 'Remote';
   return '';
+}
+
+/** The same for two copies of a job description that differ only in case, spacing or punctuation; null when it is empty. */
+export function jdHash(text) {
+  const norm = (text ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().slice(0, 2000);
+  return norm ? createHash('sha1').update(norm).digest('hex') : null;
 }

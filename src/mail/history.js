@@ -3,17 +3,18 @@
 import { appendFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { config } from '../core/config.js';
-import { now } from '../core/db.js';
-import { ccFor } from './cc.js';
+import { now } from '../core/time.js';
+import { ccOf } from './cc.js';
 
 export const HISTORY_PATH = join(config.dataDir, 'Sent_History.md');
 
 export function appendHistory(app, job) {
   const header = existsSync(HISTORY_PATH) ? '' : '# Sent History\n\nEvery email Runner actually sent, oldest first.\n\n---\n\n';
+  const cc = ccOf(app);
   const jd = (job.jd_text ?? '').replace(/```/g, "'''");
   const entry = `${header}## ${app.sent_at ?? now()} — ${job.title}
 
-- **To:** ${app.to_email}${job.recruiter_name ? ` (${job.recruiter_name}${job.company ? `, ${job.company}` : ''})` : ''}${(() => { const cc = app.cc_emails === null || app.cc_emails === undefined ? ccFor(app.to_email) : app.cc_emails.split(',').filter(Boolean); return cc.length ? `\n- **CC:** ${cc.join(', ')}` : ''; })()}
+- **To:** ${app.to_email}${job.recruiter_name ? ` (${job.recruiter_name}${job.company ? `, ${job.company}` : ''})` : ''}${cc.length ? `\n- **CC:** ${cc.join(', ')}` : ''}
 - **Resume folder:** ${app.resume_folder} (${app.match_score ?? '?'}% match) — \`${app.resume_path}\`
 - **Location:** ${app.location || job.location_listed || 'unknown'}
 - **Approved:** ${app.approved_at ?? ''} · **Sent:** ${app.sent_at ?? ''}

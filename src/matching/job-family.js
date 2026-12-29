@@ -2,7 +2,7 @@
 // and their tuning are in resume-lanes.json.
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { ROOT } from '../core/config.js';
+import { ROOT } from '../core/paths.js';
 
 // resume-lanes.json: family/cluster/resistance tuning for the match score, and the near-tie gap. Re-read whenever it
 // changes, so edits apply without a restart. It's your own (gitignored); without one, the neutral

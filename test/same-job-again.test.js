@@ -5,11 +5,12 @@ import { load, resumeFolder } from './helpers.js';
 
 resumeFolder('ml.docx');
 const { config } = await load('core/config.js');
-const { db, fmtLocal, now } = await load('core/db.js');
+const { db } = await load('core/db.js');
+const { fmtLocal, now } = await load('core/time.js');
 await load('gmail/recruiter-audit.js');   // makes recruiter_contacts, and the conversations tables
 const { resolveForSend } = await load('drafts/rules.js');
 const { previewManualJob } = await load('sources/manual.js');
-const { jdHash } = await load('sources/pipeline.js');
+const { jdHash } = await load('text/posting.js');
 
 const JD = `Role: GenAI Engineer. Location: Austin, TX. Build conversational assistants with Python, LangChain, retrieval pipelines,
 vector databases, prompt evaluation, model monitoring, Kubernetes deployments, streaming ingestion, guardrails, observability dashboards,

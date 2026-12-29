@@ -6,9 +6,8 @@
 // Patterns ported from the Python nvoids-resume-mailer, which tuned them on ~6,000 real nvoids postings.
 // Every entry is a case-insensitive regex; add or delete lines to widen or narrow what you get.
 
-import { db } from '../core/db.js';
-import { escapeRegExp } from '../text/patterns.js';
-import { cleanJd } from './matcher.js';
+import { blacklistHit } from '../recruiters/blocklist.js';
+import { cleanJd } from '../text/posting.js';
 
 // nvoids' own ads on the listing: skipped without fetching the job page.
 const ADVERT = /resumes? for just|hrtech offerings|job board software/i;
@@ -69,7 +68,7 @@ const EXCLUDE = [
 // 2026-12-02: every match was a consultant being marketed, none a job (one had slipped through and been emailed).
 const CANDIDATE_ATTACHED = /\bplease\s+find\s+(?:the\s+|my\s+|our\s+)?(?:attached|enclosed)\s+(?:candidate'?s?\s+|consultant'?s?\s+|updated\s+)?(?:profiles?|resumes?|cvs?)\b|\bplease\s+find\s+(?:the\s+)?(?:candidate'?s?\s+|consultant'?s?\s+)?(?:profiles?|resumes?|cvs?)\s+(?:is\s+)?(?:attached|enclosed)\b/i;
 // A candidate sheet: a "Name:" line followed later by Relocation / Visa / PP number / DOB lines.
-const CANDIDATE_SHEET = /^\W*name\s*[:\-][\s\S]{0,1500}?^\W*(?:relocation|visa(?:\s*status)?|pp\s*(?:number|no)|dob)\s*[:\-]/im;
+const CANDIDATE_SHEET = /^\W*name\s*[:-][\s\S]{0,1500}?^\W*(?:relocation|visa(?:\s*status)?|pp\s*(?:number|no)|dob)\s*[:-]/im;
 
 // ── 2. Keep only AI/ML roles ─────────────────────────────────────────────────
 // Bare "AI" / "A.I." alone is too common to mean an AI/ML role by itself -- it's often just part of a
@@ -163,41 +162,6 @@ const SHARED_ROLE = /\b(?:ai|ml|machine learning)\s*(?:\/|&|and)\s*data[\s-]?sci
 const dataScienceOnly = (title) => Boolean(first(DATA_SCIENCE, title)) && !SHARED_ROLE.test(title)
   && !ENGINEERING_ROLE.test(title.replace(DATA_SCIENCE_ROLE, ' | '));
 
-// Your Blocked list (Recruiters). A term matches the recruiter's email domain or address, the company
-// name, or appears as a phrase in the JD (e.g. "acme systems" in a gmail posting's signature).
-const blacklistTerms = () => db.prepare(`SELECT term FROM vendor_blacklist`).all().map(r => r.term);
-
-// An address term (abc@cdf.com) blocks that address; a domain or name term (cdf.com, @cdf.com, cdf) blocks every
-// address at a domain containing it.
-function termBlocksAddress(term, address) {
-  const t = term.toLowerCase().trim().replace(/^@/, '');
-  if (!t) return false;
-  return t.includes('@') ? address === t : (address.split('@')[1] ?? '').includes(t);
-}
-
-export function blacklistHit(job) {
-  const terms = blacklistTerms();
-  if (!terms.length) return '';
-  const email = String(job.recruiter_email ?? job.to_email ?? '').toLowerCase().trim();
-  const company = String(job.company ?? '').toLowerCase();
-  const text = `${job.title ?? ''}\n${job.jd_text ?? ''}`.toLowerCase();
-  for (const term of terms) {
-    const t = term.toLowerCase().trim();
-    if (!t) continue;
-    if (termBlocksAddress(term, email)) return term;
-    const re = new RegExp(`(?<![a-z0-9])${escapeRegExp(t).replace(/\s+/g, '\\s*')}(?![a-z0-9])`, 'i');
-    if (re.test(company) || re.test(text)) return term;
-  }
-  return '';
-}
-
-// The address-only check used at the last step (deliver) and for CC lists: an address term blocks that address;
-// a domain or name term blocks every address at a matching domain.
-export function blockedAddress(address) {
-  const e = String(address ?? '').toLowerCase().trim();
-  return blacklistTerms().find((term) => termBlocksAddress(term, e)) ?? '';
-}
-
 const HOTLIST = /\bhot[\s-]?list\b/i;
 const consultantsAd = (said) => `a staffing firm advertising its consultants, not a job ("${said.trim()}")`;
 
@@ -248,12 +212,10 @@ export function classify(job) {
 
   // The title must name AI/ML work ("Gen AI Engineer", "ML Engineer II", "AI/ML Lead"): AI terms in the JD alone
   // ("exposure to AI tools") pull in unrelated jobs. Their count is only for the reason shown.
-  const jdHits = AI_JD_TERMS.filter(re => re.test(jd)).length;
   const aiTitle = title.replace(INCIDENTAL_AI, ' ');
   const titleHit = first(AI_TITLE, aiTitle);
-  let reason;
-  if (titleHit) reason = `AI/ML title ("${aiTitle.match(titleHit)[0].trim()}")`;
-  else return drop(`not an AI/ML role (only ${jdHits} AI terms in the description)`);
+  if (!titleHit) return drop(`not an AI/ML role (only ${AI_JD_TERMS.filter(re => re.test(jd)).length} AI terms in the description)`);
+  const reason = `AI/ML title ("${aiTitle.match(titleHit)[0].trim()}")`;
 
   const flags = FLAGS.filter(f => {
     const text = f.where === 'title' ? title : f.where === 'body' ? jd : both;

@@ -8,7 +8,8 @@
 //   - Dice is searched for the last 3 days instead of today when the window is longer than 24h
 // Drafts you pasted yourself, held drafts and failed sends always show: those are waiting on you, whatever their age.
 import { config } from './config.js';
-import { fmtLocal, getState, setState, logEvent } from './db.js';
+import { getState, setState, logEvent } from './db.js';
+import { fmtLocal } from './time.js';
 
 export const windowHours = () => config.listingWindowHours;
 /** On unless you turned it off in Settings. */
@@ -42,6 +43,15 @@ export function recentSql(alias = '') {
     sql: `((${alias}posted_utc IS NOT NULL AND ${alias}posted_utc >= ?) OR (${alias}posted_utc IS NULL AND ${alias}scraped_at >= ?))`,
     params: [new Date(cutoff).toISOString(), fmtLocal(new Date(cutoff))],
   };
+}
+
+/**
+ * SQL that keeps the drafts the Drafts page shows, for a query on applications a joined with jobs j: postings inside the
+ * window, and whatever their age, the ones waiting on you (pasted, held or failed). Returns { sql, params }.
+ */
+export function shownDraftsSql() {
+  const recent = recentSql('j.');
+  return { sql: `(a.status != 'draft' OR j.source = 'manual' OR ${recent.sql})`, params: recent.params };
 }
 
 export const staleReason = () => `posted more than ${windowHours()}h ago`;

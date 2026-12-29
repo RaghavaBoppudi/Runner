@@ -1,6 +1,7 @@
-// Your Blocked list: adding to it and removing from it. (matching/filters.js checks postings against it.)
-import { audit, db, logEvent, now, setJobStatus, updateApp } from '../core/db.js';
-import { blacklistHit } from '../matching/filters.js';
+// Your Blocked list: adding to it and removing from it. (blocklist.js checks postings and addresses against it.)
+import { audit, db, logEvent, setJobStatus, updateApp } from '../core/db.js';
+import { now } from '../core/time.js';
+import { blacklistHit } from './blocklist.js';
 
 // Blacklist: a domain, an address or a company name. Matching postings are skipped when scraped, and any
 // draft/queued email to them is held at send time. Existing drafts from them are skipped now.

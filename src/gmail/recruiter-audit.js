@@ -4,25 +4,23 @@
 // word ("role", "rate", "C2C", "job description"…), and each one's sender and recipients give a candidate: the one you
 // wrote to, or the one who wrote to you. Automated mail (job-board alerts, no-reply senders, mailing lists) and mass
 // emails are dropped there. Then the email's text is read, and it only counts when the posting parser finds a role in
-// it (findRole, the same reading a pasted job description gets) along with the details a job email carries: rate,
+// it (job-email.js: findRole, the same reading a pasted job description gets) along with the details a job email carries: rate,
 // C2C, location, duration… So an email that merely mentions an interview, or a resume, is not a recruiter.
 //
-// The first pass reads your whole history, a few hundred emails at a time, and keeps its place by IMAP UID, so a pass
-// cut short by sleep or a restart carries on where it stopped. After that each pass reads only mail newer than the
-// last one (UIDs only grow), so no email is ever counted twice. If Gmail renumbers the mailbox (UIDVALIDITY changes),
-// the audit starts over from the beginning.
+// The first pass reads your whole history, later ones only what is new (passes.js).
 //
 // Found recruiters then get the same per-recruiter read as a draft's recruiter (conversations.js): whether
 // they have written to you, and their phone from their signature. A few each pass, so the backlog fills gradually.
 import { config } from '../core/config.js';
-import { db, fmtLocal, getState, logEvent, now, setState, transaction } from '../core/db.js';
+import { db, getState, logEvent, setState } from '../core/db.js';
+import { now } from '../core/time.js';
 import { ownAddresses } from '../mail/cc.js';
-import { findCityState } from '../text/place.js';
-import { findRole } from '../text/role.js';
 import { backgroundReader } from './background.js';
-import { newUids, textOf } from './client.js';
+import { textOf } from './client.js';
 import { readConversation } from './conversations.js';
-import { headerMap, isAutomated, isBulk, people } from './messages.js';
+import { contactsIn, isJobEmail, isYourName } from './job-email.js';
+import { BULK_HEADERS, localTime, people } from './messages.js';
+import { readNewMail, startOverIfNeeded } from './passes.js';
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS recruiter_contacts (
@@ -47,57 +45,9 @@ const QUERY = `{${JOB_WORDS.join(' ')}} -category:social -category:forums -in:ch
 // Bump when the rules below change, so the next pass re-reads all your mail with them.
 const RULES_VERSION = 4;
 
-const MAX_RECIPIENTS = 5;          // more than this on one email you sent is a mass email, not a conversation
-const BATCH = 100;                 // emails per fetch
-const PER_PASS = 500;              // emails per pass, so the location reader gets the connection in between
 const LOOKUPS_PER_PASS = 15;       // found recruiters checked for a conversation and phone per pass
 const CATCH_UP_SECONDS = 60;       // between passes while the first read is still going
 const IDLE_MINUTES = 15;           // between passes once it has caught up
-
-/**
- * The recruiters one email shows, as [{ address, name, direction: 'sent' | 'received' }]. Sent by you: whoever it went
- * to, unless it went to more than five people. Sent to you: whoever sent it, unless it is automated or a mailing list.
- * `mine` is your own addresses; `myName` catches another address of yours that signs with your name (a forward to
- * yourself from a second account).
- */
-export function contactsIn(message, mine, myName = '') {
-  const isMe = (p) => mine.has(p.address) || (myName && p.name.toLowerCase() === myName.toLowerCase());
-  const from = people(message.envelope?.from)[0];
-  if (!from) return [];
-  if (isMe(from)) {
-    const to = people([...(message.envelope?.to ?? []), ...(message.envelope?.cc ?? [])]).filter((p) => !isMe(p));
-    const unique = [...new Map(to.map((p) => [p.address, p])).values()];
-    if (!unique.length || unique.length > MAX_RECIPIENTS) return [];
-    return unique.filter((p) => !isAutomated(p.address)).map((p) => ({ ...p, direction: 'sent' }));
-  }
-  if (isAutomated(from.address) || isBulk(headerMap(message.headers))) return [];
-  return [{ ...from, direction: 'received' }];
-}
-
-// Step two: what a job email carries besides the role. One word each, however often it appears.
-const JOB_DETAILS = [
-  /\bc2c\b|corp[\s-]*to[\s-]*corp/i, /\bw-?2\b/i, /\b1099\b/, /\bcontract\b/i, /\bfull[\s-]?time\b/i, /\bduration\b/i,
-  /\b(?:pay\s*|bill\s*)?rate\b/i, /\brtr\b|right\s+to\s+represent/i, /job\s+description|\bjd\b/i,
-  /\bvisa\b|\bh-?1b\b|green\s*card|\bgc\b|\bopt\b|\bead\b/i, /\bon-?site\b|\bhybrid\b|\bremote\b/i, /\bclient\b/i,
-  /\brequirements?\b/i, /\bresume\b/i, /\binterview\b/i, /\bposition\b|\bopening\b|\bopportunity\b/i, /\byears?\s+of\s+experience\b|\bexp(?:erience)?\s*:/i,
-];
-const MAX_TEXT = 20_000; // characters read from one email: a posting is near the top, a long thread adds nothing
-
-/**
- * Whether an email is about a job. The posting parser (findRole) has to find a role, and the text has to carry the
- * details of a job email (each pattern above counts once, a named place counts as one more):
- *   - a role in the subject, and at least one detail: an application ("Senior AI Engineer - Resume"), or a reply in
- *     that thread ("Re: AI Engineer - Austin, TX", "Re: Rate confirmation" quoting the posting);
- *   - a role only in the text, and at least three: a posting whose subject says something else ("Urgent need!!").
- * Quoted replies count, since a reply about a role quotes the posting or the application.
- */
-export function isJobEmail(subject, text) {
-  const body = String(text ?? '').slice(0, MAX_TEXT);
-  const title = String(subject ?? '').replace(/^(?:\s*(?:re|fwd?|fw)\s*:\s*)+/i, '');
-  const details = JOB_DETAILS.filter((re) => re.test(body)).length + (findCityState(body) ? 1 : 0);
-  if (findRole({ title, jd_text: '' })) return details >= 1;
-  return details >= 3 && Boolean(findRole({ title: '', jd_text: body }));
-}
 
 const upsert = db.prepare(`
   INSERT INTO recruiter_contacts (address, name, sent, received, first_at, last_at, last_subject, last_message_id, updated_at)
@@ -114,7 +64,7 @@ const upsert = db.prepare(`
 
 /** Adds one email's recruiters (from contactsIn) to the table. */
 function recordContacts(message, contacts) {
-  const at = fmtLocal(new Date(message.internalDate ?? Date.now()));
+  const at = localTime(message);
   for (const c of contacts) {
     upsert.run({
       address: c.address, name: c.name, sent: c.direction === 'sent' ? 1 : 0, received: c.direction === 'received' ? 1 : 0,
@@ -140,55 +90,45 @@ export function auditStatus() {
 // ── A pass ──────────────────────────────────────────────────────────────────
 
 /**
- * Reads up to PER_PASS emails past the saved UID, then looks up a few found recruiters. Returns true while there is
+ * Reads a few hundred emails past the saved UID (passes.js), then looks up a few found recruiters. Returns true while there is
  * more history to read. `client` is an ImapFlow client with All Mail open (client.js withAllMail); `mine` and `myName`
  * are your own addresses and name, from Settings unless given.
  */
 export async function auditPass(client, { mine = ownAddresses(), myName = config.senderName, takeTurns = async () => {} } = {}) {
-  // The mailbox numbering, plus the version of these rules: either changing means reading everything again.
-  const validity = `${client.mailbox?.uidValidity ?? ''}/${RULES_VERSION}`;
-  if (getState(STATE.validity, '') !== validity) {
-    // A new mailbox numbering, new rules, or the very first run: start from the beginning, with nothing counted.
+  startOverIfNeeded(client, STATE.validity, RULES_VERSION, () => {
     db.exec(`DELETE FROM recruiter_contacts`);
     setState(STATE.uid, '0');
     setState(STATE.read, '0');
     setState(STATE.done, '');
     setState(STATE.aliases, '[]');
-    setState(STATE.validity, validity);
-  }
+  });
   // Your other addresses, learned from mail they sent under your name. Kept, so mail you later send to one of them
   // is never read as mail to a recruiter.
   const aliases = new Set(JSON.parse(getState(STATE.aliases, '[]')));
   const selves = new Set([...mine, ...aliases]);
   const forget = db.prepare(`DELETE FROM recruiter_contacts WHERE address = ?`);
-  const after = Number(getState(STATE.uid, '0'));
-  const uids = await newUids(client, QUERY, after);
-  const todo = uids.slice(0, PER_PASS);
-  for (let i = 0; i < todo.length; i += BATCH) {
-    const chunk = todo.slice(i, i + BATCH);
-    const messages = await client.fetchAll(chunk, { uid: true, envelope: true, internalDate: true, bodyStructure: true,
-      headers: ['list-id', 'list-unsubscribe', 'precedence', 'auto-submitted'] }, { uid: true });
-    const found = [];
-    for (const m of messages) {
-      const from = people(m.envelope?.from)[0];
-      if (from && myName && !selves.has(from.address) && from.name.toLowerCase() === myName.toLowerCase()) {
-        selves.add(from.address);
-        aliases.add(from.address);
+  const more = await readNewMail(client, {
+    query: QUERY, uidKey: STATE.uid, fields: { headers: BULK_HEADERS }, takeTurns,
+    read: async (messages, uids) => {
+      const found = [];
+      for (const m of messages) {
+        const from = people(m.envelope?.from)[0];
+        if (from && !selves.has(from.address) && isYourName(from, myName)) {
+          selves.add(from.address);
+          aliases.add(from.address);
+        }
+        const contacts = contactsIn(m, selves, myName);
+        if (!contacts.length) continue;   // step one said no: the text is never downloaded
+        if (isJobEmail(m.envelope?.subject, await textOf(client, m))) found.push([m, contacts]);
       }
-      const contacts = contactsIn(m, selves, myName);
-      if (!contacts.length) continue;   // step one said no: the text is never downloaded
-      if (isJobEmail(m.envelope?.subject, await textOf(client, m))) found.push([m, contacts]);
-    }
-    transaction(() => {
-      for (const address of aliases) forget.run(address);
-      for (const [m, contacts] of found) recordContacts(m, contacts.filter((c) => !selves.has(c.address)));
-      setState(STATE.aliases, JSON.stringify([...aliases]));
-      setState(STATE.uid, String(chunk.at(-1)));
-      setState(STATE.read, String(Number(getState(STATE.read, '0')) + chunk.length));
-    });
-    await takeTurns();
-  }
-  const more = uids.length > todo.length;
+      return () => {
+        for (const address of aliases) forget.run(address);
+        for (const [m, contacts] of found) recordContacts(m, contacts.filter((c) => !selves.has(c.address)));
+        setState(STATE.aliases, JSON.stringify([...aliases]));
+        setState(STATE.read, String(Number(getState(STATE.read, '0')) + uids.length));
+      };
+    },
+  });
   if (!more) setState(STATE.done, now());
 
   // Conversation and phone for recruiters who have written to you and were never looked up.

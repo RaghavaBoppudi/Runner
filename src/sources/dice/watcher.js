@@ -5,12 +5,17 @@
 // "Apply on Dice" (apply.js): you open it, attach the resume Runner picked, and mark it applied.
 import { setTimeout as sleep } from 'node:timers/promises';
 import { config } from '../../core/config.js';
-import { db, getJob, getState, logEvent, now, setJobStatus, setState } from '../../core/db.js';
+import { db, getJob, getState, logEvent, setJobStatus, setState } from '../../core/db.js';
 import { isOld, staleReason, windowHours, windowOn } from '../../core/listing-window.js';
-import { openTwins, repostOf } from '../../drafts/rules.js';
+import { HOUR, MINUTE, now } from '../../core/time.js';
+import { makeDraft } from '../../drafts/make-draft.js';
+import { openTwins, repostOf } from '../../drafts/open-reposts.js';
 import { classify, titleReject } from '../../matching/filters.js';
 import { extractPhone } from '../../text/phone.js';
-import { jdHash, makeDraft } from '../pipeline.js';
+import { jdHash } from '../../text/posting.js';
+import { fetchPage } from '../fetch-page.js';
+import { watcherPaused } from '../paused.js';
+import { siteHealth } from '../site-health.js';
 import { fileForApply } from './apply.js';
 import { parseDiceJob, parseDiceSearch } from './parse.js';
 import { DICE_SEARCHES, diceSearchUrl } from './search.js';
@@ -24,25 +29,12 @@ const FIRST_ID = 100_000_000;  // Dice jobs get Runner numbers from here (nvoids
 
 // ── Network ──────────────────────────────────────────────────────────────────
 
-async function fetchDice(url, attempt = 1) {
-  const res = await fetch(url, { headers: { 'User-Agent': config.userAgent, 'Accept': 'text/html' }, signal: AbortSignal.timeout(25_000) });
-  if (res.status === 429 || res.status >= 500) {
-    if (attempt >= 2) throw new Error(`Dice answered HTTP ${res.status}`);
-    await sleep(10_000);
-    return fetchDice(url, attempt + 1);
-  }
-  if (!res.ok) throw new Error(`Dice answered HTTP ${res.status}${res.status === 403 ? ' (it may be blocking automated reads from this Mac for now)' : ''}`);
-  return res.text();
-}
+const fetchDice = (url) => fetchPage(url, {
+  timeoutMs: 25_000, attempts: 2, wait: () => 10_000,
+  describe: (status) => `Dice answered HTTP ${status}${status === 403 ? ' (it may be blocking automated reads from this Mac for now)' : ''}`,
+});
 
-// Source health, shown in the status line and Settings, cleared once reading works again.
-export const DICE_PROBLEM = 'dice_problem';
-function diceProblem(msg) {
-  if (getState(DICE_PROBLEM, '') === msg) return;
-  setState(DICE_PROBLEM, msg);
-  if (msg) logEvent('error', 'dice_problem', null, msg);
-  else logEvent('info', 'dice_ok', null, 'Dice reads normally again');
-}
+export const diceHealth = siteHealth('dice_problem', ['dice_problem', 'dice_ok'], 'Dice reads normally again');
 
 // ── One Dice check ─────────────────────────────────────────────────────────────
 
@@ -87,54 +79,67 @@ async function processDiceJob(id) {
   return status === 'dice_apply' ? 'apply' : status;
 }
 
+/** Every search, page by page: the jobs found, once each, and how many searches came back in a shape Runner can't read. */
+async function searchAll(posted) {
+  const cards = new Map();
+  let unreadable = 0;
+  const maxPages = posted === 'THREE' ? MAX_PAGES_3_DAYS : MAX_PAGES;
+  for (const [, q] of DICE_SEARCHES) {
+    for (let page = 1; page <= maxPages; page++) {
+      const parsed = parseDiceSearch(await fetchDice(diceSearchUrl(q, page, posted)));
+      await sleep(REQUEST_GAP_MS);
+      if (!parsed.readable) { unreadable++; break; }
+      for (const c of parsed.jobs) if (!cards.has(c.guid)) cards.set(c.guid, c);
+      if (parsed.jobs.length < PAGE_SIZE || page * PAGE_SIZE >= parsed.total) break;
+    }
+  }
+  return { cards: [...cards.values()], unreadable };
+}
+
+/** Opens each new job and files it; how many went each way. One that fails is marked and the rest go on. */
+async function processAll(ids) {
+  const tally = { drafted: 0, apply: 0, unreadable: 0 };
+  for (const id of ids) {
+    try { const r = await processDiceJob(id); if (r in tally) tally[r]++; }
+    catch (e) { setJobStatus(id, 'error', e.message); logEvent('error', 'dice_job_failed', id, e.message); }
+    await sleep(REQUEST_GAP_MS);
+  }
+  return tally;
+}
+
 let running = false;
 export async function pollDice({ force = false } = {}) {
   if (running) return { skipped: true };
   if (!config.diceWatch) return { off: true };
-  if (getState('watcher_paused', '0') === '1') return { paused: true };
+  if (watcherPaused()) return { paused: true };
   const until = Number(getState('dice_breaker_until', '0'));
   if (!force && until > Date.now()) return { breaker: true };
   running = true;
   const started = Date.now();
   try {
-    const cards = new Map();
-    let unreadable = 0;
-    const posted = postedFilter(), maxPages = posted === 'THREE' ? MAX_PAGES_3_DAYS : MAX_PAGES;
-    for (const [label, q] of DICE_SEARCHES) {
-      for (let page = 1; page <= maxPages; page++) {
-        const parsed = parseDiceSearch(await fetchDice(diceSearchUrl(q, page, posted)));
-        await sleep(REQUEST_GAP_MS);
-        if (!parsed.readable) { unreadable++; break; }
-        for (const c of parsed.jobs) if (!cards.has(c.guid)) cards.set(c.guid, { ...c, search: label });
-        if (parsed.jobs.length < PAGE_SIZE || page * PAGE_SIZE >= parsed.total) break;
-      }
-    }
-    if (unreadable === DICE_SEARCHES.length) diceProblem('Dice changed its search page: Runner can’t find any jobs on it. Check for a Runner update in Settings.');
+    const posted = postedFilter();
+    const { cards, unreadable } = await searchAll(posted);
+    if (unreadable === DICE_SEARCHES.length) diceHealth.report('Dice changed its search page: Runner can’t find any jobs on it. Runner’s reader needs a fix: src/sources/dice/parse.js.');
 
-    const ids = [...cards.values()].map(insertDice).filter(Boolean);
-    const tally = { drafted: 0, apply: 0, unreadable: 0 };
-    for (const id of ids) {
-      try { const r = await processDiceJob(id); if (r in tally) tally[r]++; }
-      catch (e) { setJobStatus(id, 'error', e.message); logEvent('error', 'dice_job_failed', id, e.message); }
-      await sleep(REQUEST_GAP_MS);
-    }
-    if (ids.length >= 3 && tally.unreadable === ids.length) diceProblem('Dice changed its job pages: Runner can’t read the job details. Check for a Runner update in Settings.');
-    else if (unreadable < DICE_SEARCHES.length && tally.unreadable < ids.length) diceProblem('');
-    if (!ids.length && unreadable < DICE_SEARCHES.length) diceProblem('');
+    const ids = cards.map(insertDice).filter(Boolean);
+    const tally = await processAll(ids);
+    if (ids.length >= 3 && tally.unreadable === ids.length) diceHealth.report('Dice changed its job pages: Runner can’t read the job details. Runner’s reader needs a fix: src/sources/dice/parse.js.');
+    else if (unreadable < DICE_SEARCHES.length && tally.unreadable < ids.length) diceHealth.report('');
+    if (!ids.length && unreadable < DICE_SEARCHES.length) diceHealth.report('');
 
     setState('dice_last_poll_at', now()); setState('dice_last_poll_ok', '1'); setState('dice_failures', '0'); setState('dice_breaker_until', '0');
     // Same reasoning as nvoids: a check that found nothing new isn't worth a log line.
     if (ids.length) {
-      logEvent('info', 'dice_poll', null, `Checked Dice: ${cards.size} job(s) posted ${posted === 'THREE' ? 'in the last 3 days' : 'today'}, ${ids.length} new · ${tally.drafted} email draft(s) for the Queue, ${tally.apply} to apply on Dice (${((Date.now() - started) / 1000).toFixed(0)}s)`,
-        { seen: cards.size, new: ids.length, ...tally });
+      logEvent('info', 'dice_poll', null, `Checked Dice: ${cards.length} job(s) posted ${posted === 'THREE' ? 'in the last 3 days' : 'today'}, ${ids.length} new · ${tally.drafted} email draft(s), ${tally.apply} to apply on Dice (${((Date.now() - started) / 1000).toFixed(0)}s)`,
+        { seen: cards.length, new: ids.length, ...tally });
     }
-    return { seen: cards.size, new: ids.length, ...tally };
+    return { seen: cards.length, new: ids.length, ...tally };
   } catch (e) {
     const failures = Number(getState('dice_failures', '0')) + 1;
     setState('dice_last_poll_at', now()); setState('dice_last_poll_ok', '0'); setState('dice_failures', String(failures));
     logEvent('error', 'dice_poll_failed', null, `Could not check Dice (${failures} in a row): ${e.message}`);
     // Back off hard: an hour after 2 failures in a row, so a block is never hammered.
-    if (failures >= 2) setState('dice_breaker_until', String(Date.now() + 60 * 60_000));
+    if (failures >= 2) setState('dice_breaker_until', String(Date.now() + HOUR));
     return { error: e.message };
   } finally {
     running = false;
@@ -149,8 +154,8 @@ export function startDiceWatcher() {
       // Postings already listed keep their resume match until you click Rescan resumes.
       await pollDice();
     } catch (e) { logEvent('error', 'dice_poll_failed', null, e.message); }
-    timer = setTimeout(loop, config.dicePollMinutes * 60_000 + Math.floor((Math.random() * 4 - 2) * 60_000));
+    timer = setTimeout(loop, config.dicePollMinutes * MINUTE + Math.floor((Math.random() * 4 - 2) * MINUTE));
   };
-  timer = setTimeout(loop, 60_000);
+  timer = setTimeout(loop, MINUTE);
   return () => clearTimeout(timer);
 }

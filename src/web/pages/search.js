@@ -2,9 +2,10 @@
 // only, so "212-555-0123" matches "(212) 555 0123"), job descriptions, subjects and messages, resume locks and the log.
 // An exact phrase is tried first, then every word anywhere.
 import { db } from '../../core/db.js';
-import { lockLabel } from '../../drafts/rules.js';
 import { toldPlaces } from '../../gmail/told/store.js';
+import { lockLabel } from '../../recruiters/locks.js';
 import { eventRow, rowsCard, titleBar } from '../components/lists.js';
+import { placeTag } from '../components/place-tag.js';
 import { esc, joinParts } from '../html.js';
 import { likeTerm, searchTerms } from '../queries.js';
 import { emailLink } from './postings.js';
@@ -65,8 +66,7 @@ export function searchPage(rawQuery) {
     const who = joinParts([j.recruiter_name, j.to_email || j.recruiter_email, j.company].map((p) => p && esc(p)));
     const status = `${esc(SEARCH_STATUS[j.app_status] ?? String(j.status ?? '').replace(/_/g, ' '))}${j.sent_at ? ` · sent ${esc(j.sent_at)}` : ''}`
       + `${j.resume_folder ? ` · ${esc(j.resume_folder)} (${j.match_score ?? '?'}%)` : ''} · scraped ${esc(j.scraped_at)}`;
-    const places = told.get(String(j.to_email || j.recruiter_email || '').toLowerCase()) ?? [];
-    const place = places.length ? `<span class="place-tag" title="Location mentioned: ${esc(places.join(' · '))}">${esc(places[0])}</span>` : '';
+    const place = placeTag(told.get(String(j.to_email || j.recruiter_email || '').toLowerCase()));
     const link = j.app_id ? emailLink(j.app_id, j.app_status) : j.source === 'manual' ? '' : `<a href="${esc(j.url)}" target="_blank" rel="noopener noreferrer">Posting</a>`;
     return `<div class="setting"><span class="setting__text">
   <span class="row-title">${j.source === 'manual' ? '<span class="tag">Manual</span> ' : ''}${esc(j.title)}${place}</span>
@@ -74,7 +74,7 @@ export function searchPage(rawQuery) {
   <span class="setting__detail">${status}</span>${phoneDigits ? '' : jdSnippet(j, terms)}</span>
   <span class="nowrap">${link}</span></div>`;
   };
-  const lockRow = (l) => `<div class="setting"><span class="setting__text"><span>${esc(lockLabel(l))}</span><span class="setting__detail">${esc(l.resume_folder)}${l.reason ? ` · ${esc(l.reason)}` : ''}</span></span><a href="/settings">Manage</a></div>`;
+  const lockRow = (l) => `<div class="setting"><span class="setting__text"><span>${esc(lockLabel(l))}</span><span class="setting__detail">${esc(l.resume_folder)}${l.reason ? ` · ${esc(l.reason)}` : ''}</span></span><a href="/settings#resumes">Manage</a></div>`;
 
   return titleBar('Search', `<span class="muted">Results for <b>${esc(q)}</b>${mode ? ` (${mode})` : ''}</span>`)
     + `<div class="stack">`

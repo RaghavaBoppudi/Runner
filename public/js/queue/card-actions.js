@@ -1,10 +1,11 @@
 // The buttons on a draft card: Approve, Skip, Re-match, the choices on a held email, and "Location mentioned".
 import { post } from '../core/api.js';
 import { setLabel } from '../core/dom.js';
-import { alert, confirm, pickRecipients } from '../ui/dialogs.js';
+import { alert } from '../ui/dialogs.js';
+import { pickRecipients } from '../ui/recipient-picker.js';
 import { offerUndo, watchApproved } from './after-send.js';
 import { rowFor } from './list.js';
-import { current, markDone, openRow } from './stage.js';
+import { current, markDone, redraw } from './stage.js';
 
 // Approve is two screens. The card has no To or Cc: Next opens the second screen, where you pick the recruiter and the
 // Cc (nothing is picked for you, whatever the email came from), and only its Approve sends the request. The choices
@@ -38,14 +39,13 @@ export async function approveCard(id, button) {
 }
 
 /** Skip or Re-match. doneText: the row leaves the list (and Skip offers Undo); empty: the card is redrawn. */
-export async function cardAction(url, id, button, doneText, confirmText) {
-  if (confirmText && !(await confirm(confirmText))) return;
-  if (button) button.disabled = true;
+export async function cardAction(url, id, button, doneText) {
+  button.disabled = true;
   const row = rowFor(id);
   const reply = await post(url);
-  if (!reply.ok) { alert(reply.error || 'That didn’t work.'); if (button) button.disabled = false; return; }
+  if (!reply.ok) { alert(reply.error || 'That didn’t work.'); button.disabled = false; return; }
   if (doneText) markDone(row, doneText);
-  else if (row === current) openRow(current, { refetch: true });
+  else redraw(row);
   if (doneText === 'Skipped') offerUndo(row, id, 'skip');
 }
 
@@ -55,7 +55,7 @@ export async function holdAction(id, decision, button) {
   button.disabled = true;
   const reply = await post(`/api/hold/${id}`, { decision, resume_folder: resume?.value ?? '' });
   if (!reply.ok) { alert(reply.error); button.disabled = false; return; }
-  if (decision === 'to_draft') { if (row === current) openRow(current, { refetch: true }); }
+  if (decision === 'to_draft') redraw(row);
   else { markDone(row, 'Back in the queue'); watchApproved(id); }
 }
 
@@ -83,5 +83,5 @@ export async function saveTold(input) {
   const reply = await post('/api/told-location', { address: input.dataset.told, place: input.value });
   input.disabled = false;
   if (!reply.ok) { alert(reply.error || 'Could not save.'); return; }
-  if (current) openRow(current, { refetch: true });
+  redraw(current);
 }

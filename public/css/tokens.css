@@ -2,10 +2,10 @@
  *
  * What each colour means, on every page:
  *   gray    everything by default: surfaces, text, plain facts, states you chose
- *   orange  you: what you press, what you have selected, and your own sends (the meters, the heatmap)
+ *   orange  you: what you press, what you have selected or switched on, and your own sends (the meters, the heatmap)
  *   red     it stopped or failed, or the button deletes or blocks something
  *   yellow  check this first; nothing has gone wrong
- *   green   done, found or on
+ *   green   done or found
  * Red, yellow and green colour an icon, a word or a small tag, never a whole panel (except .callout, an
  * error from the mail server). Colour is never the only sign: an icon or a word says the same. The grays lean slightly
  * warm, toward the orange. Red leans toward rose, a clear step in hue away from the orange. */
@@ -15,13 +15,14 @@
    * sits near 14:1, secondary near 8:1 and tertiary at least 4.9:1, every one above WCAG AA without glare. */
   color-scheme: light;
   --color-page: #f4f2f0;
+  --color-frame: #e6e2de;   /* the sidebar and the frame round the page */
   --color-surface: #fdfcfb;
-  --color-sunken: #f4f2f0;
   --color-fill: rgb(0 0 0 / 0.05);
   --color-fill-strong: rgb(0 0 0 / 0.08);
   --color-fill-press: rgb(0 0 0 / 0.13);   /* a gray control while it is pressed */
-  /* A surface under the pointer: the surface tinted a step toward the text colour, in either theme. */
+  /* A surface under the pointer, then pressed: tinted a step, then two, toward the text colour, in either theme. */
   --color-surface-hover: color-mix(in srgb, var(--color-surface) 96%, var(--color-text));
+  --color-surface-press: color-mix(in srgb, var(--color-surface) 92%, var(--color-text));
   --color-text: #292624;
   --color-text-secondary: #4e4946;
   --color-text-tertiary: #6a6561;
@@ -40,17 +41,19 @@
   --color-bad-soft: rgb(167 15 63 / 0.08);
   /* Warnings lean yellow, well away from the orange accent, so a warning never reads as an action. */
   --color-warn: #755900;
-  --color-warn-soft: rgb(255 204 0 / 0.2);
   --color-ok: #0e6936;
   --color-ok-soft: rgb(14 105 54 / 0.09);
-  --color-switch-on: #248a3d;
   --color-scrim: rgb(0 0 0 / 0.3);
+  /* Home only: the sun behind the runner, and the glass of the tiles over it. */
+  --color-sun: #ffdcc4;
+  --color-glass: rgb(253 252 251 / 0.6);
+  --color-glass-hover: rgb(253 252 251 / 0.78);
+  --color-glass-edge: rgb(255 255 255 / 0.75);
+  --glass-blur: blur(22px) saturate(1.5);
   --shadow-surface: 0 1px 2px rgb(0 0 0 / 0.04), 0 4px 16px rgb(0 0 0 / 0.04);
   --shadow-overlay: 0 24px 72px rgb(0 0 0 / 0.24), 0 0 0 1px var(--color-border);
   /* Keyboard focus: a soft accent halo, as macOS draws it, rather than a hard line. */
   --focus-ring: 3px solid color-mix(in srgb, var(--color-accent) 55%, transparent);
-  /* The header's material: the page colour, see-through enough for content to show, blurred, under it. */
-  --color-chrome: color-mix(in srgb, var(--color-page) 78%, transparent);
 
   /* Type: the system UI font (SF Pro on a Mac). Sizes in rem so they follow the reader's browser setting. */
   --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
@@ -90,9 +93,8 @@
   --gap-section: var(--space-6);   /* 24 */
   --gap-group: var(--space-3);     /* 12 */
   --gap-tight: var(--space-1);     /* 4 */
-  /* Inside every card, notice and row: 20 at the sides, so text lines up from one card to the next. Overlays get 24. */
+  /* Inside every card, notice and row: 20 at the sides, so text lines up from one card to the next. */
   --pad-surface: var(--space-5);
-  --pad-overlay: var(--space-6);
   /* A row in a card (a field, a setting, a fold's title bar, a recruiter); a compact row (a link, a row in a notice). */
   --row-height: 3.25rem;           /* 52 */
   --row-height-compact: 2.75rem;   /* 44 */
@@ -103,20 +105,17 @@
   --radius-lg: 1.125rem;
   --radius-pill: 999px;
 
-  /* Size: two control heights. Regular (36) on the page; small (30) in the header, on cards and in notices. */
+  /* Size: two control heights. Regular (36) on the page; small (30) on cards and in notices. */
   --control-height: 2.25rem;
   --control-height-sm: 1.875rem;
   --tag-height: 1.375rem;
   --icon-size: 1.125rem;
-  --header-height: 3.25rem;    /* the header's first row; the section bar is its second */
-  --section-bar-inset: var(--space-2);
-  --chrome-height: calc(var(--header-height) + var(--control-height) + var(--section-bar-inset));   /* both rows */
-  --content-width: 140rem;     /* 2240px: every page's column, header included, uses the window up to a very wide display, so edges never move between pages */
-  --gutter: 1.375rem;
+  --sidebar-width: 5rem;
+  --frame: 0.5rem;             /* the sidebar's shade round the other three edges of the page */
+  --gutter: 1.375rem;          /* every page fills the window but for this at each side, so edges never move between pages */
 
   /* Motion. --ease-emphasized is a gentle spring-like curve; script animations read it (public/js/ui/motion.js). */
   --ease-emphasized: cubic-bezier(0.32, 0.72, 0, 1);
-  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
   /* Hover and press only change colour; nothing moves or resizes. A press lands at once, in --duration-press. The one
    * decoration is the ripple on the filled buttons (components/ripple.css). */
   --duration-press: 80ms;
@@ -125,7 +124,7 @@
   --duration-slow: 450ms;
 
   /* Layers */
-  --z-header: 20;
+  --z-sidebar: 20;
   --z-fab: 21;
   --z-scrim: 39;
   --z-drawer: 40;
@@ -137,8 +136,8 @@
 :root[data-theme="dark"] {
   color-scheme: dark;
   --color-page: #161413;
+  --color-frame: #080707;
   --color-surface: #242220;
-  --color-sunken: #1b1918;
   --color-fill: rgb(255 255 255 / 0.08);
   --color-fill-strong: rgb(255 255 255 / 0.14);
   --color-fill-press: rgb(255 255 255 / 0.2);
@@ -154,11 +153,13 @@
   --color-bad: #f68199;
   --color-bad-soft: rgb(246 129 153 / 0.13);
   --color-warn: #e8c864;
-  --color-warn-soft: rgb(232 200 100 / 0.13);
   --color-ok: #7bd997;
   --color-ok-soft: rgb(123 217 151 / 0.13);
-  --color-switch-on: #30d158;
   --color-scrim: rgb(0 0 0 / 0.55);
+  --color-sun: #3d2217;
+  --color-glass: rgb(36 34 32 / 0.66);
+  --color-glass-hover: rgb(56 53 50 / 0.72);
+  --color-glass-edge: rgb(255 255 255 / 0.12);
   --shadow-surface: 0 0 0 1px rgb(255 255 255 / 0.06);
   --shadow-overlay: 0 24px 72px rgb(0 0 0 / 0.6), 0 0 0 1px var(--color-border-strong);
 }
@@ -172,7 +173,6 @@
     --color-border-strong: rgb(0 0 0 / 0.45);
     --shadow-surface: 0 0 0 1px var(--color-border-strong);
     --focus-ring: 2px solid var(--color-accent);
-    --color-chrome: var(--color-page);
   }
   :root[data-theme="dark"] {
     --color-text-secondary: #e5e5ea;
@@ -186,8 +186,8 @@
 @media (width < 47.5rem) {
   :root {
     --gutter: 1rem;
-    --header-height: 3rem;
-    --chrome-height: calc(var(--header-height) + 2 * var(--control-height) + var(--space-1) + var(--section-bar-inset));   /* the tools wrap under the tabs */
+    --sidebar-width: 4.5rem;
+    --frame: 0.25rem;
     /* A phone: every surface's inner padding steps down together, and so does the gap between sections. */
     --pad-surface: var(--space-4);
     --gap-section: var(--space-5);

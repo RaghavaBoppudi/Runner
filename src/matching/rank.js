@@ -3,11 +3,14 @@
 //   adjusted for stack coverage and family fit (job-family.js, resume-lanes.json)
 //   near-ties (within resume-lanes.json `tie_gap`) → the embedding model (embeddings.js) as a second opinion on
 //   meaning. The top-scoring resume always wins.
+import { cleanJd } from '../text/posting.js';
 import { backgroundFor } from './background.js';
 import { chunk, embed, semanticScore } from './embeddings.js';
+import { altGroups, jdWeights, unlistedTerms } from './jd-skills.js';
 import { clustersIn, damage, jobFamilies, lanes } from './job-family.js';
-import { altGroups, cleanJd, countLiteralTerm, display, EMAIL_OMIT, jdWeights, matchOne, unlistedTerms } from './matcher.js';
+import { EMAIL_OMIT, matchOne } from './matcher.js';
 import { loadLibrary } from './resume-library.js';
+import { countLiteralTerm, display } from './terms.js';
 
 // Skills from the resume itself, used to top up the skills line when the JD names few ("…, Python, and SQL").
 // Only universal ones, so the line never drifts to tools the JD has nothing to do with.

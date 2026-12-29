@@ -1,9 +1,10 @@
 // Page routes: each draws a whole page through layout(). Pages below a section carry a Back link.
-import { Router } from 'express';
 import { existsSync } from 'node:fs';
 import { basename } from 'node:path';
+import { Router } from 'express';
 import mammoth from 'mammoth';
 import { getApp, getJob } from '../../core/db.js';
+import { inQueue } from '../../drafts/status.js';
 import { HISTORY_PATH } from '../../mail/history.js';
 import { backLink } from '../components/back-link.js';
 import { attachmentOf, emailView, resumePreview } from '../components/email.js';
@@ -15,20 +16,20 @@ import { homePage } from '../pages/home.js';
 import { logEntries, logsPage } from '../pages/logs.js';
 import { postingsPage } from '../pages/postings.js';
 import { queuePage } from '../pages/queue.js';
-import { recruiterPage, recruitersPage } from '../pages/recruiters.js';
+import { recruiterPage } from '../pages/recruiter.js';
+import { recruitersPage } from '../pages/recruiters.js';
 import { searchPage } from '../pages/search.js';
-import { submissionsPage } from '../pages/submissions.js';
 import { sentList, sentPage } from '../pages/sent.js';
 import { settingsPage } from '../pages/settings.js';
+import { submissionsPage } from '../pages/submissions.js';
 
-const IN_QUEUE = new Set(['draft', 'held', 'failed', 'queued']);
 const text = (v, max = 200) => String(v ?? '').slice(0, max);
 const int = (v) => Number(v) || 0;
 
 export const pageRoutes = Router();
 const back = (req, parent) => backLink(req.get('referer'), req.originalUrl, parent);
 
-pageRoutes.get('/', (_req, res) => res.send(layout('home', homePage())));
+pageRoutes.get('/', (_req, res) => res.send(layout('home', homePage(), { script: 'home' })));
 pageRoutes.get('/queue', (req, res) => res.send(layout('queue', queuePage({ open: int(req.query.open) }), { script: 'queue' })));
 pageRoutes.get('/sent', (req, res) => res.send(layout('sent', sentPage({ q: text(req.query.q), open: int(req.query.open) }), { script: 'sent' })));
 pageRoutes.get('/sent/rows', (req, res) => {
@@ -48,13 +49,13 @@ pageRoutes.get('/logs', (req, res) => res.send(layout('logs', back(req, ['/setti
 pageRoutes.get('/logs/rows', (req, res) => res.json({ body: logEntries({ limit: int(req.query.limit), level: text(req.query.level) }) }));
 pageRoutes.get('/history', (req, res) => res.send(layout('history', back(req, ['/settings', 'Settings']) + historyPage({ limit: int(req.query.limit) }))));
 pageRoutes.get('/history/raw', (_req, res) => (existsSync(HISTORY_PATH) ? res.type('text/markdown').download(HISTORY_PATH, 'Sent_History.md') : res.status(404).end()));
-pageRoutes.get('/search', (req, res) => res.send(layout('search', back(req, ['/queue', 'Queue']) + searchPage(req.query.q))));
+pageRoutes.get('/search', (req, res) => res.send(layout('search', back(req, ['/queue', 'Drafts']) + searchPage(req.query.q))));
 
 // One email on its own page. Emails still in the Queue open there instead.
 pageRoutes.get('/app/:id', (req, res) => {
   const app = getApp(req.params.id);
   if (!app) return res.status(404).send(layout('', notFound(`There is no email #${esc(req.params.id)}.`)));
-  if (IN_QUEUE.has(app.status)) return res.redirect(`/queue?open=${app.id}`);
+  if (inQueue(app.status)) return res.redirect(`/queue?open=${app.id}`);
   const q = text(req.query.q);
   const parent = [`/sent${q ? `?q=${encodeURIComponent(q)}` : ''}`, q ? 'Results' : 'Sent'];
   res.send(layout('sent', back(req, parent) + emailView(app, getJob(app.job_id))));

@@ -1,6 +1,5 @@
 /* A posting and an email: the header (kicker, title, meta, warnings), the message, the job description. */
 
-.job-header { padding: 0; }
 .job-header__kicker { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-bottom: var(--space-2); color: var(--color-text-secondary); font-size: var(--text-sm); }
 .job-header__title { font-size: var(--text-2xl); letter-spacing: var(--tracking-tight); overflow-wrap: anywhere; }
 .job-header__title a { color: inherit; }

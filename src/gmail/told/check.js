@@ -1,6 +1,6 @@
 // Does this draft's job contradict where you told the recruiter you live? (store.js has what you told them.)
 import { db } from '../../core/db.js';
-import { FREE_MAIL } from '../../recruiters/address.js';
+import { cleanAddress, domainPart, FREE_MAIL } from '../../recruiters/address.js';
 import { escapeRegExp } from '../../text/patterns.js';
 import { jobPlaces, samePlace } from '../../text/place.js';
 import { gmailLink } from '../client.js';
@@ -13,7 +13,7 @@ export const toldLine = (place) => `I'm currently based in ${place}.`;
 
 // Someone else at the same company you told a different place, newest first, or null. Personal mailboxes aren't companies.
 function toldColleague(address, place) {
-  const a = String(address ?? '').trim().toLowerCase(), domain = a.split('@')[1] ?? '';
+  const a = cleanAddress(address), domain = domainPart(a);
   if (!domain || FREE_MAIL.has(domain)) return null;
   return db.prepare(`SELECT * FROM told_locations WHERE address != ? AND substr(address, instr(address, '@') + 1) = ? ORDER BY said_at DESC`).all(a, domain)
     .find((r) => !samePlace(r.place, place)) ?? null;

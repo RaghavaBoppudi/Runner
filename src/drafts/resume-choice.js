@@ -1,11 +1,13 @@
 // Which resume a draft goes out with: picking one from your folder, or uploading one for this email only.
 import { existsSync } from 'node:fs';
-import { getApp, logEvent, rankingEntry, rankingOf, updateApp } from '../core/db.js';
+import { getApp, logEvent, updateApp } from '../core/db.js';
 import { buildDraft } from '../mail/compose.js';
+import { rankingEntry, rankingOf } from '../matching/ranking.js';
 import { listResumeFiles } from '../matching/resume-library.js';
 import { isUploadId, scoreUploadedResume } from '../matching/uploads.js';
+import { lockFor, lockLabel } from '../recruiters/locks.js';
 import { draftById, jobOf } from './open-draft.js';
-import { isOpen, lockFor, lockLabel, whereIs } from './rules.js';
+import { isOpen, whereIs } from './status.js';
 
 // A resume this email can use: one in your resume folder, or one you uploaded for this email (kept in its ranking).
 export function resumeFileFor(app, folder) {
@@ -18,6 +20,10 @@ export function resumeFileFor(app, folder) {
   const file = listResumeFiles().find(f => f.folder === String(folder));
   if (!file) throw new Error(`The ${folder} resume isn't in your resume folder any more.`);
   return file;
+}
+
+function assertOpen(app) {
+  if (!isOpen(app.status)) throw new Error(`Can't change the resume: this email is ${whereIs(app.status)}.`);
 }
 
 // Switch a draft to another resume folder. Rewrites the text unless you've edited it.
@@ -39,11 +45,11 @@ export function switchResume(app, folder) {
 // rewritten for the new resume (switchResume), matching what the page already shows.
 export function setResume(id, folder) {
   const app = draftById(id);
-  if (!isOpen(app.status)) throw new Error(`Can't change the resume: this email is ${whereIs(app.status)}.`);
+  assertOpen(app);
   const lock = lockFor(app.to_email);
-  if (lock && String(folder) !== lock.resume_folder) throw new Error(`${lockLabel(lock)} is locked to the ${lock.resume_folder} resume (Settings → Resume locks).`);
+  if (lock && String(folder) !== lock.resume_folder) throw new Error(`${lockLabel(lock)} is locked to the ${lock.resume_folder} resume (Settings → Resumes).`);
   const before = app.resume_folder, after = switchResume(app, folder);
-  if (after.resume_folder !== before) logEvent('info', 'resume_picked', app.job_id, `Resume folder ${before} → ${after.resume_folder} (picked in the Queue)`);
+  if (after.resume_folder !== before) logEvent('info', 'resume_picked', app.job_id, `Resume folder ${before} → ${after.resume_folder} (picked in Drafts)`);
 }
 
 // Upload a resume for this one email: it is saved under DATA_DIR/uploads/<email id>/, scored against this job only,
@@ -51,18 +57,18 @@ export function setResume(id, folder) {
 // file with the same name again replaces it. Returns the new entry's score.
 export async function uploadResume(id, fileName, bytes) {
   const app = draftById(id);
-  if (!isOpen(app.status)) throw new Error(`Can't change the resume: this email is ${whereIs(app.status)}.`);
+  assertOpen(app);
   const job = jobOf(app);
   const entry = await scoreUploadedResume({ appId: app.id, fileName, bytes, jdText: job.jd_text || job.title, title: job.title });
-  const now_ = draftById(id);   // scoring takes a moment: start from the email as it is now
-  const ranked = rankingOf(now_).filter(r => r.folder !== entry.folder);
-  updateApp(now_.id, { ranking_json: JSON.stringify([...ranked, entry]) });
+  const current = draftById(id);   // scoring takes a moment: start from the email as it is now
+  const ranked = rankingOf(current).filter(r => r.folder !== entry.folder);
+  updateApp(current.id, { ranking_json: JSON.stringify([...ranked, entry]) });
   logEvent('info', 'resume_uploaded', app.job_id, `Uploaded ${entry.name} for this email: ${entry.score}% match`, { path: entry.path });
-  const lock = lockFor(now_.to_email);
+  const lock = lockFor(current.to_email);
   if (lock) return { folder: entry.folder, score: entry.score, picked: false, locked: lock.resume_folder };
-  if (isOpen(now_.status)) {
+  if (isOpen(current.status)) {
     // Same folder (an upload replaced) still needs the new score and text: clear the pick so switchResume applies it.
-    const fresh = getApp(now_.id);
+    const fresh = getApp(current.id);
     const base = fresh.resume_folder === entry.folder ? { ...fresh, resume_folder: '' } : fresh;
     switchResume(base, entry.folder);
     logEvent('info', 'resume_picked', app.job_id, `Resume folder ${fresh.resume_folder} → ${entry.folder} (uploaded)`);

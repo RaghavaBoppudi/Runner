@@ -14,7 +14,8 @@ Object.assign(ImapFlow.prototype, {
 });
 Object.defineProperty(ImapFlow.prototype, 'usable', { get: () => true, set() {} });
 
-const { db, fmtLocal, getState, setState } = await load('core/db.js');
+const { db, getState, setState } = await load('core/db.js');
+const { fmtLocal } = await load('core/time.js');
 const { startRecruiterAudit } = await load('gmail/recruiter-audit.js');
 const { startSubmissions } = await load('gmail/submissions/scanner.js');
 const { scanGmail, scanStatus } = await load('gmail/scan.js');
@@ -65,15 +66,17 @@ test('a scan that fails ends, and says why', async () => {
   for (const stop of stops) stop();
 });
 
-test('there is one Gmail button on every page, in the header', () => {
+test('Scan Gmail is on the pages read from your mail, and the open page is marked in the sidebar', () => {
   setState('told_last_error', '');
-  for (const [name, page] of [['recruiters', recruitersPage], ['submissions', submissionsPage], ['settings', settingsPage]]) {
+  for (const [name, page, buttons] of [['recruiters', recruitersPage, 1], ['submissions', submissionsPage, 1], ['settings', settingsPage, 0]]) {
     const html = layout(name, page());
-    assert.equal(html.split('data-gmail-scan').length - 1, 1, name);
+    assert.equal(html.split('data-gmail-scan').length - 1, buttons, name);
     assert.doesNotMatch(html, /Rescan Gmail|told-sweep/, name);
-    const header = html.slice(html.indexOf('<header class="app-header"'), html.indexOf('</header>'));
-    assert.equal(header.includes('data-gmail-scan'), true, name);
-    assert.equal(header.split('aria-current="page"').length - 1, 1, `${name} is the one marked`);
-    assert.match(header, new RegExp(`href="/${name}" aria-current="page"`));
+    const sidebar = html.slice(html.indexOf('<header class="sidebar"'), html.indexOf('</header>'));
+    assert.equal(sidebar.split('aria-current="page"').length - 1, 1, `${name} is the one marked`);
+    assert.match(sidebar, new RegExp(`href="/${name}" [^>]*aria-current="page"`));
+    const at = (text) => sidebar.indexOf(text);
+    assert.ok(at('href="/submissions"') < at('href="/settings"'), `${name}: Settings is below the sections`);
+    assert.ok(at('href="/settings"') < at('popovertarget="profile-menu"'), `${name}: the profile is last`);
   }
 });

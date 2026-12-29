@@ -2,19 +2,24 @@
 // posting — resume match, email in your format, Review, vendor rules, paced send — and are numbered
 // 1001, 1002, … so you can always tell them apart (nvoids numbers are in the millions).
 import { config } from '../core/config.js';
-import { db, getJob, logEvent, now, setJobStatus } from '../core/db.js';
+import { db, getJob, logEvent, setJobStatus, updateApp } from '../core/db.js';
+import { fileName } from '../core/paths.js';
+import { DAY, now } from '../core/time.js';
+import { makeDraft } from '../drafts/make-draft.js';
 import { glueLines } from '../drafts/recipients.js';
-import { repeatWindowStart, similarity, whereIs } from '../drafts/rules.js';
+import { repeatWindowStart } from '../drafts/repeats.js';
+import { similarity } from '../drafts/similarity.js';
+import { inQueue, isSent, whereIs } from '../drafts/status.js';
 import { gmailPhoneFor } from '../gmail/conversations.js';
 import { ownAddresses } from '../mail/cc.js';
-import { blacklistHit, classify } from '../matching/filters.js';
-import { parseVendor } from '../recruiters/address.js';
+import { classify } from '../matching/filters.js';
+import { cleanAddress, parseVendor } from '../recruiters/address.js';
+import { blacklistHit } from '../recruiters/blocklist.js';
 import { cleanPhone, setTypedPhone, typedPhoneFor } from '../recruiters/phones.js';
 import { EMAILS, NOT_RECRUITER } from '../text/patterns.js';
 import { extractPhone } from '../text/phone.js';
-import { extractLocation, signatureName } from '../text/posting.js';
+import { extractLocation, jdHash, signatureName } from '../text/posting.js';
 import { FIELD_LABEL, isGreeting, roleTitle, stripHiring } from '../text/role.js';
-import { jdHash, makeDraft } from './pipeline.js';
 
 const MANUAL_START = 1001;
 
@@ -25,13 +30,13 @@ function findRecruiterEmail(text) {
   const mine = ownAddresses();
   const all = [...joined.matchAll(EMAILS)].map(m => ({ addr: m[0].toLowerCase().replace(/\.$/, ''), at: m.index }))
     .filter(e => !mine.has(e.addr) && !NOT_RECRUITER.test(e.addr));
-  const labelled = all.find(e => /(?:e-?mail(?:\s*id)?|reply\s*to|contact|send (?:your )?resume to)\s*[:\-]?\s*$/i.test(joined.slice(Math.max(0, e.at - 40), e.at)));
+  const labelled = all.find(e => /(?:e-?mail(?:\s*id)?|reply\s*to|contact|send (?:your )?resume to)\s*[:-]?\s*$/i.test(joined.slice(Math.max(0, e.at - 40), e.at)));
   return (labelled ?? all[0])?.addr ?? '';
 }
 
 // Their own job/requisition number, if the JD gives one ("Job ID: 12345", "Req #A-778").
 function findRefId(text) {
-  return /\b(?:job|req(?:uisition)?|position)\s*(?:id|#|no\.?|number|code)\s*[:#\-]?\s*([A-Z0-9][A-Z0-9\-_]{2,19})\b/i.exec(text)?.[1] ?? '';
+  return /\b(?:job|req(?:uisition)?|position)\s*(?:id|#|no\.?|number|code)\s*[:#-]?\s*([A-Z0-9][A-Z0-9\-_]{2,19})\b/i.exec(text)?.[1] ?? '';
 }
 
 // "Replace and Add": skip the earlier, unsent email for the same job so this pasted JD goes out instead,
@@ -43,12 +48,12 @@ function priorApp(jobId) {
 // A duplicate is a warning, never a dead end: you can always add it anyway (force) as a follow-up.
 function duplicate(kind, job, to) {
   const a = priorApp(job.id);
-  const wasSent = a && (a.status === 'sent' || a.status === 'sending');
+  const wasSent = isSent(a?.status);
   const sentAt = wasSent ? String(a.sent_at ?? '').slice(0, 16) : '';
   const midnight = (d) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x.getTime() };   // calendar days, not 24 h blocks
-  const days = sentAt ? Math.round((midnight(Date.now()) - midnight(sentAt.slice(0, 10) + 'T00:00')) / 86_400_000) : null;
+  const days = sentAt ? Math.round((midnight(Date.now()) - midnight(sentAt.slice(0, 10) + 'T00:00')) / DAY) : null;
   const ago = days == null ? '' : days <= 0 ? 'today' : days === 1 ? '1 day ago' : `${days} days ago`;
-  const file = a?.resume_path ? ` (${String(a.resume_path).split(/[\\/]/).pop()})` : '';
+  const file = a?.resume_path ? ` (${fileName(a.resume_path)})` : '';
   to = to || db.prepare(`SELECT recruiter_email FROM jobs WHERE id = ?`).get(job.id)?.recruiter_email || '';
   const state = wasSent ? `sent ${sentAt} with the ${a.resume_folder} resume${file}` : whereIs(a?.status);
   const what = kind === 'same' ? `You already have this job description: #${job.id} “${job.title}”` : `${to} sent you a near-identical job description before: #${job.id} “${job.title}”`;
@@ -58,19 +63,19 @@ function duplicate(kind, job, to) {
            error: `${what}, ${state}. Nothing has been added yet: you decide.` };
 }
 // Of several matches, the one you actually emailed is the one worth warning about.
-const pickDup = (list) => list.find(j => ['sent', 'sending'].includes(priorApp(j.id)?.status)) ?? list[0];
+const pickDup = (list) => list.find(j => isSent(priorApp(j.id)?.status)) ?? list[0];
 // The warning on an email you added anyway, saying plainly what became of the earlier copy.
 function followUpFlag(job) {
   const a = priorApp(job.id);
-  if (a && (a.status === 'sent' || a.status === 'sending'))
+  if (isSent(a?.status))
     return `FOLLOW-UP: you already emailed this job (#${job.id} “${job.title}”) on ${String(a.sent_at ?? '').slice(0, 16)} with the ${a.resume_folder} resume. You chose to send it again.`;
   return `SAME JOB TWICE: this job (#${job.id} “${job.title}”) is also ${whereIs(a?.status)}.`;
 }
 function retire(jobId, newId) {
   const a = priorApp(jobId);
-  if (a && (a.status === 'sent' || a.status === 'sending')) throw new Error(`#${jobId} was already sent, so it can't be replaced.`);
-  if (a && ['draft', 'held', 'failed', 'queued'].includes(a.status)) {
-    db.prepare(`UPDATE applications SET status = 'skipped', error = ?, updated_at = ? WHERE id = ?`).run(`Replaced by manual #${newId}`, now(), a.id);
+  if (isSent(a?.status)) throw new Error(`#${jobId} was already sent, so it can't be replaced.`);
+  if (a && inQueue(a.status)) {
+    updateApp(a.id, { status: 'skipped', error: `Replaced by manual #${newId}` });
   }
   setJobStatus(jobId, 'filtered_out', `replaced by manual #${newId} (pasted by you)`);
   logEvent('info', 'replaced', jobId, `#${jobId}${a ? ` (${whereIs(a.status)})` : ''} replaced by your pasted JD #${newId}`);
@@ -105,7 +110,7 @@ const twinJds = (to, jd, same) => db.prepare(`SELECT id, title, jd_text FROM job
 export function previewManualJob(fields) {
   const jd = cleanText(fields.jd_text);
   if (jd.length < 80) return { short: true };
-  const to = String(fields.to_email ?? '').trim().toLowerCase() || findRecruiterEmail(jd);
+  const to = cleanAddress(fields.to_email) || findRecruiterEmail(jd);
   const same = sameJd(jdHash(jd));
   const twins = parseVendor(to) ? twinJds(to, jd, same) : [];
   const blocked = to ? blacklistHit({ recruiter_email: to, title: fields.title ?? '', jd_text: jd }) : '';
@@ -116,14 +121,31 @@ export function previewManualJob(fields) {
   };
 }
 
+/** Saves the pasted job and returns its number. */
+function insertManual(fields, jd, hash, to) {
+  const id = nextManualId();
+  const title = readTitle(fields, jd);
+  const location = readLocation(fields, jd);
+  const t = now();
+  db.prepare(`INSERT INTO jobs (id, uid, url, title, location_listed, location_jd, posted_raw, posted_at, posted_utc, recruiter_email, recruiter_name,
+                                company, jd_text, jd_hash, recruiter_phone, status, status_reason, source, ref_id, scraped_at, updated_at)
+              VALUES (?, 'manual', ?, ?, ?, ?, ?, ?, NULL, ?, ?, '', ?, ?, ?, 'new', 'pasted by you', 'manual', ?, ?, ?)`)
+    .run(id, `manual:${id}`, title, location, location, `added ${t}`, t.slice(0, 16), to, signatureName(jd), jd, hash, extractPhone(jd, to), findRefId(jd), t, t);
+  logEvent('info', 'manual_added', id, `MANUAL #${id}: “${title}” → ${to} (pasted by you)`);
+  return id;
+}
+
+/** A yes/no field, sent as JSON or by a form. */
+const isOn = (value) => value === true || value === 'true';
+
 // fields: { jd_text (required), to_email?, title?, location?, phone? } — anything left blank is read from the JD.
 // phone is only sent when you typed one: it is saved for that recruiter everywhere, not just on this email.
 export async function addManualJob(fields) {
   const jd = cleanText(fields.jd_text);
   if (jd.length < 80) throw new Error('Paste the full job description (it looks too short).');
 
-  const replace = fields.replace === true || fields.replace === 'true';
-  const force = !replace && (fields.force === true || fields.force === 'true');   // add anyway, as a follow-up
+  const replace = isOn(fields.replace);
+  const force = !replace && isOn(fields.force);   // add anyway, as a follow-up
   const hash = jdHash(jd);
   const same = sameJd(hash);
   if (same.length && !replace && !force) return duplicate('same', pickDup(same));
@@ -131,7 +153,7 @@ export async function addManualJob(fields) {
   // No email is fine here — a JD pasted with nothing but the text still gets matched against your resumes
   // (useful on its own, to just see the fit). What's never allowed is a typo'd/garbage address, and nothing
   // with an email, valid or not, can be sent until Approve's own check (drafts/actions.js) passes a real one.
-  const to = String(fields.to_email ?? '').trim().toLowerCase() || findRecruiterEmail(jd);
+  const to = cleanAddress(fields.to_email) || findRecruiterEmail(jd);
   if (to && !parseVendor(to)) throw new Error(`“${to}” is not a valid email address.`);
   const phone = cleanPhone(fields.phone);
   if (phone && !to) throw new Error('A phone number is saved under the recruiter\'s email: type their email too, or clear the phone.');
@@ -142,17 +164,10 @@ export async function addManualJob(fields) {
   if (twins.length && !replace && !force) return duplicate('twin', pickDup(twins), to);
   const dupOf = force && (twins.length || same.length) ? pickDup([...twins, ...same]) : null;
   const replaced = replace ? [...same, ...twins] : [];
-  for (const j of replaced) { const a = priorApp(j.id); if (a && (a.status === 'sent' || a.status === 'sending')) return duplicate('twin', j, to) }
+  const alreadyOut = replaced.find((j) => isSent(priorApp(j.id)?.status));
+  if (alreadyOut) return duplicate('twin', alreadyOut, to);
 
-  const id = nextManualId();
-  const title = readTitle(fields, jd);
-  const location = readLocation(fields, jd);
-  const t = now();
-  db.prepare(`INSERT INTO jobs (id, uid, url, title, location_listed, location_jd, posted_raw, posted_at, posted_utc, recruiter_email, recruiter_name,
-                                company, jd_text, jd_hash, recruiter_phone, status, status_reason, source, ref_id, scraped_at, updated_at)
-              VALUES (?, 'manual', ?, ?, ?, ?, ?, ?, NULL, ?, ?, '', ?, ?, ?, 'new', 'pasted by you', 'manual', ?, ?, ?)`)
-    .run(id, `manual:${id}`, title, location, location, `added ${t}`, t.slice(0, 16), to, signatureName(jd), jd, hash, extractPhone(jd, to), findRefId(jd), t, t);
-  logEvent('info', 'manual_added', id, `MANUAL #${id}: “${title}” → ${to} (pasted by you)`);
+  const id = insertManual(fields, jd, hash, to);
   if (phone) setTypedPhone(to, phone);
   for (const j of replaced) retire(j.id, id);
 
@@ -163,7 +178,7 @@ export async function addManualJob(fields) {
   const app = await makeDraft(job, verdict, { manual: true });
   if (!app) throw new Error(`#${id} was saved, but no email could be made from it (see the Log).`);
   if (dupOf) {   // you already saw the warning and chose to send again, so the send-time repost hold is skipped
-    db.prepare(`UPDATE applications SET override_repost = 1, updated_at = ? WHERE id = ?`).run(now(), app.id);
+    updateApp(app.id, { override_repost: 1 });
     logEvent('info', 'follow_up', id, `MANUAL #${id} added as a follow-up to #${dupOf.id} (you chose to email ${to} again)`);
   }
   return { app_id: app.id };

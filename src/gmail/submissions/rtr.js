@@ -3,10 +3,12 @@
 import { config } from '../../core/config.js';
 import { escapeRegExp } from '../../text/patterns.js';
 import { findRole, NAMES_ROLE } from '../../text/role.js';
-import { isAutomated } from '../messages.js';
+import { isAutomated, withoutReplyMarks } from '../messages.js';
 
 const RTR = /\brtr\b|right[\s-]+to[\s-]+represent/i;
 const MAX_TEXT = 20_000;
+/** The role of an RTR that doesn't say what it is for. */
+export const ROLE_NOT_NAMED = 'Role not named';
 
 export const isRtr = (subject, text) => RTR.test(String(subject ?? '')) || RTR.test(String(text ?? '').slice(0, MAX_TEXT));
 
@@ -17,7 +19,7 @@ const ROLE_ISH = /\b(?:eng|engineer|developer|scientist|architect|analyst|lead|m
 
 /**
  * The role an RTR is for: the posting parser on the subject (without "RTR", "Rate confirmation" and your own name),
- * then on the email's text (quote marks and bold stars taken out), else 'Role not named'. Never your name, never "( )".
+ * then on the email's text (quote marks and bold stars taken out), else ROLE_NOT_NAMED. Never your name, never "( )".
  */
 export function rtrRole(subject, text, me = config.senderName) {
   return shortRole(rawRole(subject, text, me));
@@ -39,7 +41,7 @@ function rawRole(subject, text, me) {
   const names = [me, ...String(me ?? '').split(/\s+/)].filter((n) => n && n.length > 2).map(escapeRegExp);
   const meRe = names.length ? new RegExp(`\\b(?:${names.join('|')})\\b`, 'gi') : null;
   const isMe = (r) => Boolean(meRe && r.replace(meRe, '').replace(/[^a-z]/gi, '').length === 0);
-  let title = String(subject ?? '').replace(/^(?:\s*(?:re|fwd?|fw)\s*:\s*)+/i, '');
+  let title = withoutReplyMarks(subject);
   if (meRe) title = title.replace(meRe, ' ');
   title = title.replace(SUBJECT_NOISE, ' ').replace(/\(\s*\)|\[\s*\]/g, ' ').replace(/[*#]+/g, ' ')
     .replace(/\s*(?:\|\||::|\s(?:ll|II)\s|[|_]|#{2,})\s*/g, ' - ').replace(/(?:\s*-\s*){2,}/g, ' - ');
@@ -57,7 +59,7 @@ function rawRole(subject, text, me) {
   if (bodyRole) return bodyRole;
   const head = tidyRole(title.split(/\s+-\s+/)[0]);
   if (head && (NAMES_ROLE(head) || ROLE_ISH.test(head)) && !isMe(head)) return head;
-  return 'Role not named';
+  return ROLE_NOT_NAMED;
 }
 export const roleKey = (role) => String(role).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 // A labelled value in the RTR: "End Client: Delta Airlines", "Implementation Partner - Xebia", "for CLIENT: T-Mobile".
@@ -81,7 +83,7 @@ export function roleLocationIn(text) {
  * wrote:" or "From: Sachin L <s@x.com>") whose address isn't the forwarder's, yours, or automated. { address, name } or null.
  */
 export function quotedOrigin(text, skip = new Set()) {
-  const re = /^[ \t>]*(?:On\s[^\n]{4,200}?\s([^<>\n]*?)\s*<([^<>\s@]+@[^<>\s]+)>\s*wrote:|From:\s*([^<>\n]*?)\s*[<\[](?:mailto:)?([^<>\s@\]]+@[^<>\s\]]+)[>\]])/gim;
+  const re = /^[ \t>]*(?:On\s[^\n]{4,200}?\s([^<>\n]*?)\s*<([^<>\s@]+@[^<>\s]+)>\s*wrote:|From:\s*([^<>\n]*?)\s*[<[](?:mailto:)?([^<>\s@\]]+@[^<>\s\]]+)[>\]])/gim;
   // Gmail wraps a long "On … <address> wrote:" line; put it back on one line first.
   const t = String(text ?? '').replace(/<\s*\n[ \t>]*/g, '<');
   for (const m of t.matchAll(re)) {

@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { load } from './helpers.js';
 
-const { db, now } = await load('core/db.js');
+const { db } = await load('core/db.js');
+const { now } = await load('core/time.js');
 await load('gmail/conversations.js');   // creates the conversations table
 const { draftView } = await load('web/components/draft.js');
 
@@ -32,9 +33,9 @@ test('conversation: checked and nothing found, or never checked: no warning', ()
 });
 
 // ── The summary: one card, the most important thing first ──
-const { draftNotices } = await load('drafts/notices.js');
+const { draftNotices, noticeFacts } = await load('drafts/notices.js');
 const { resolveForSend } = await load('drafts/rules.js');
-const { fmtLocal } = await load('core/db.js');
+const { fmtLocal } = await load('core/time.js');
 const levelOf = (html) => /check__item--(\w+) check__item--lead/.exec(html)?.[1];
 const JD = 'Design retrieval services and agent workflows with Python, FastAPI, LangChain, Kubernetes, Terraform, vector databases, evaluation, streaming inference, observability, embeddings, governance, security, product discovery, documentation, mentoring, experimentation, analytics, dashboards, incident response, release planning, stakeholder communication and careful testing across manufacturing sites worldwide.';
 function sentEarlier(to, minutes = 1) {
@@ -99,4 +100,21 @@ test('resume: the same job through another recruiter names the file, even when t
 test('resume: a personal address or a posting flag names no file', () => {
   const [app, job] = waiting('nobody.calm@gmail.com', 'Python');
   for (const n of draftNotices({ ...app, flags_json: '["Mentions W2"]' }, job)) assert.equal(n.resumes, undefined, n.key);
+});
+
+test('a pasted job already sent to this recruiter says when, using the latest send', () => {
+  const to = 'dated@pasted-staffing.com';
+  const jd = 'Maintain payroll ledgers, reconcile invoices, prepare quarterly tax filings, audit vendor contracts, forecast budgets, train clerks and present monthly close reports to the finance director in Boise.';
+  const DAY = 1440, sentAt = [];
+  for (const minutes of [2 * DAY, 1 * DAY - 60]) {
+    sentEarlier(to, minutes);
+    db.prepare(`UPDATE jobs SET jd_text = ? WHERE id = ?`).run(jd, 700000 + n);
+    sentAt.push(new Date(Date.now() - minutes * 60_000));
+  }
+  const [app, job] = draft(to);
+  const posting = { ...job, source: 'nvoids', recruiter_email: to, jd_text: jd };
+  // repost off: a job this alike is otherwise explained by the repost notice.
+  const notice = draftNotices(app, posting, { ...noticeFacts(app, posting), repost: null }).find((x) => x.key === 'manual');
+  assert.equal(notice.title, 'You already sent this job to this recruiter');
+  assert.equal(notice.next, `Sent on ${sentAt[1].toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}.`);
 });

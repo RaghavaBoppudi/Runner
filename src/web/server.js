@@ -1,9 +1,10 @@
 // The local dashboard at http://127.0.0.1:PORT: static files, pages, the JSON API, and CSV exports.
 // Pages are drawn on the server (src/web/pages); public/js adds behaviour as native ES modules, no build step.
-import express from 'express';
 import { join } from 'node:path';
-import { ROOT, config } from '../core/config.js';
+import express from 'express';
+import { config } from '../core/config.js';
 import { logEvent } from '../core/db.js';
+import { ROOT } from '../core/paths.js';
 import { mountSetupPreview } from '../setup/index.js';
 import { guard } from './guard.js';
 import { esc } from './html.js';

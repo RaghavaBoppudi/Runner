@@ -9,9 +9,10 @@ import './ui/filter.js';
 import './ui/motion.js';
 import './ui/navigation.js';
 import './ui/palette.js';
+import './ui/panes.js';
 import './ui/press.js';
+import './ui/sidebar.js';
 import './ui/paste-sheet.js';
 import './ui/theme.js';
-import './ui/update-offer.js';
 
 register({ applyAnyway, copyText, openBoard, openDice, pickActivityDay, post, refreshAll, rescanResumes, scanGmail, stopQueued, stopRematch, testSend });

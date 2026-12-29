@@ -1,29 +1,21 @@
-// The frame around every dashboard page: header, the section tabs, the attention banner, the activity heatmap (at the
-// bottom, so the jobs come first), and the floating "new email from a JD" button.
+// The frame around every dashboard page: the sidebar, the attention banner, the activity heatmap (at the bottom, so the
+// jobs come first), the status line, and the floating "new email from a JD" button.
 //
 // Calm by design: nothing in the frame moves or counts. Anything that needs you (mail not connected, sending paused,
 // a failed send) is said once, in the banner, with a link to where it is fixed.
 import { config, emailConfigured } from '../core/config.js';
 import { getState } from '../core/db.js';
-import { updateStatus } from '../core/updates.js';
-import { rematchStatus } from '../drafts/rematch.js';
-import { scanStatus } from '../gmail/scan.js';
-import { DICE_PROBLEM } from '../sources/dice/watcher.js';
+import { diceHealth } from '../sources/dice/watcher.js';
+import { nvoidsHealth } from '../sources/nvoids/site.js';
+import { watcherPaused } from '../sources/paused.js';
 import { activityHeatmap } from './components/activity-heatmap.js';
-import { pageTools } from './components/page-tools.js';
+import { SECTIONS, sidebar } from './components/sidebar.js';
+import { hasStatusLine, statusLine } from './components/status-line.js';
 import { documentHead } from './document.js';
-import { action, EL, esc, plural } from './html.js';
+import { esc, plural } from './html.js';
 import { icon } from './icons.js';
 import { counts } from './queries.js';
 
-/** The five sections, reachable from the home tiles and from the tab row on each of them. */
-export const SECTIONS = [
-  { page: 'queue', href: '/queue', label: 'Drafts', icon: 'inbox' },
-  { page: 'sent', href: '/sent', label: 'Sent', icon: 'send' },
-  { page: 'boards', href: '/boards', label: 'Boards', icon: 'boards' },
-  { page: 'recruiters', href: '/recruiters', label: 'Recruiters', icon: 'people' },
-  { page: 'submissions', href: '/submissions', label: 'Submissions', icon: 'submissions' },
-];
 const isSection = (page) => SECTIONS.some((s) => s.page === page);
 
 const TITLES = {
@@ -31,81 +23,49 @@ const TITLES = {
   scraped: 'Postings', search: 'Search', history: 'Sent history',
 };
 
-const sectionTabs = (active) => `<nav class="section-tabs" aria-label="Sections">${SECTIONS.map((s) =>
-  `<a class="tab-button" href="${s.href}"${s.page === active ? ' aria-current="page"' : ''}>${icon(s.icon)}<span>${s.label}</span></a>`).join('')}</nav>`;
-
-/** The sections on the left and the tools at the right end, on one line. The same on every page. */
-const sectionBar = (page) => `<div class="section-bar container">${sectionTabs(page)}${pageTools(page)}</div>`;
-
 /** Only what needs attention, each linking to where it is fixed. Empty when all is well. */
-function attentionItems(c, watcherPaused) {
+function attentionItems(c, noNewPostings) {
   const items = [];
   const bad = (href, text) => items.push(`<a class="text-bad" href="${href}">${esc(text)}</a>`);
-  if (!emailConfigured()) bad('/settings', `${config.mail.name} is not connected`);
+  if (!emailConfigured()) bad('/settings#mail', `${config.mail.name} is not connected`);
   if (getState('last_poll_ok', '1') !== '1') bad('/logs?level=error', 'The last nvoids check failed');
-  const sourceProblem = getState('source_problem', '');
-  if (sourceProblem) bad('/logs?level=error', sourceProblem);
-  const diceProblem = getState(DICE_PROBLEM, '');
-  if (diceProblem) bad('/logs?level=error', diceProblem);
-  else if (config.diceWatch && !watcherPaused && getState('dice_last_poll_ok') === '0') bad('/logs?level=error', 'The last Dice check failed');
+  if (nvoidsHealth.problem()) bad('/logs?level=error', nvoidsHealth.problem());
+  if (diceHealth.problem()) bad('/logs?level=error', diceHealth.problem());
+  else if (config.diceWatch && !noNewPostings && getState('dice_last_poll_ok') === '0') bad('/logs?level=error', 'The last Dice check failed');
   if (c.failed) bad('/queue', `${plural(c.failed, 'email')} failed to send`);
-  if (watcherPaused) items.push('<a href="/settings">The nvoids watcher is paused</a>');
-  if (c.queue.paused) items.push('<a href="/settings">Sending is paused</a>');
+  if (noNewPostings) items.push('<a href="/settings#sources">The nvoids watcher is paused</a>');
+  if (c.queue.dryRun) items.push('<a href="/settings#sending">Dry run: nothing is really sent</a>');
+  if (c.queue.paused) items.push('<a href="/settings#sending">Sending is paused</a>');
   return items;
 }
 
-/** Re-match progress in the header while it runs ("Re-matching… 42/116"), with Stop. Updated in place by the page. */
-function rematchProgress() {
-  const r = rematchStatus();
-  if (!r.running) return '';
-  return `<span class="pill" data-rematch-text>${r.stopping ? 'Stopping…' : 'Re-matching…'} ${r.done}/${r.total}</span>`
-    + `<button type="button" class="btn btn--small btn--ghost" data-rematch-stop ${action('stopRematch', EL)}>Stop</button>`;
-}
-
-/** Two rows that stay put: Runner, with what is going on and search at the right, then the section bar. */
-function header(page, c) {
-  return `<header class="app-header"><div class="app-header__inner container">
-  <a class="brand" href="/">Runner</a>
-  <div class="app-header__actions">
-    ${c.queue.dryRun ? '<a class="pill pill--warn" href="/settings" title="Approved emails go through every step, but nothing is really sent. Turn it off in Settings.">Dry run</a>' : ''}
-    ${rematchProgress()}
-    <span class="pill" data-scan-progress>${esc(scanStatus().progress)}</span>
-    <span class="pill js-refresh-status" role="status"></span>
-  </div>
-  <button type="button" class="header-search" data-open-palette aria-keyshortcuts="Meta+K" title="Search and commands (⌘K)">${icon('search')}<span>Search…</span></button>
-</div>
-${sectionBar(page)}</header>`;
-}
-
 /**
- * A whole page. page: which page this is (marks the current tab and picks the title); body: the page's HTML;
+ * A whole page. page: which page this is (marks it in the sidebar and picks the title); body: the page's HTML;
  * script: the page's own module in public/js/pages/, if it has one.
  */
 export function layout(page, body, { script = '' } = {}) {
   const c = counts();
-  const watcherPaused = getState('watcher_paused', '0') === '1';
-  const attention = attentionItems(c, watcherPaused);
-  // A pending update is offered once per browser session, on whichever page opens first (public/js/ui/update-offer.js).
-  const u = updateStatus();
-  const update = u.state === 'available' ? `${plural(u.behind, 'new change')}${u.latest ? `, latest: “${u.latest}”` : ''}` : '';
+  const noNewPostings = watcherPaused();
+  const attention = attentionItems(c, noNewPostings);
   const top = page === 'home' || isSection(page);
 
-  // The tabs are in the header, above the banner, so nothing on a page can move them. The heatmap is history, not work: it sits below the page, out of the way of the jobs.
+  // The heatmap is history, not work: it sits below the page, out of the way of the jobs.
   return `${documentHead({
     title: TITLES[page] ? `${TITLES[page]} · Runner` : 'Runner',
     page,
-    bodyData: { 'send-paused': c.queue.paused ? 1 : 0, 'dry-run': c.queue.dryRun ? 1 : 0, 'watcher-paused': watcherPaused ? 1 : 0, update },
+    bodyData: { 'send-paused': c.queue.paused ? 1 : 0, 'dry-run': c.queue.dryRun ? 1 : 0, 'watcher-paused': noNewPostings ? 1 : 0 },
   })}<a class="skip-link" href="#main">Skip to content</a>
-${header(page, c)}
+${sidebar(page)}
 <main id="main" class="app-main"><div class="container">
 ${attention.length ? `<div class="banner" role="status">${attention.join('')}</div>` : ''}
 <div class="page">${body}</div>
 ${top ? `<footer class="app-footer">${activityHeatmap()}</footer>` : ''}
 </div></main>
+${hasStatusLine(body) ? '' : statusLine()}
 <button type="button" class="fab" data-open-paste aria-label="New email from a job description" title="New email from a job description (or paste one anywhere)">${icon('pen')}</button>
 ${script ? `<script type="module" src="/static/js/pages/${script}.js"></script>` : ''}
 </body>
 </html>`;
 }
 
-export const notFound = (text) => `<div class="empty-state"><h1>Not found</h1><p>${text}</p><p><a href="/queue">Go to the Queue</a></p></div>`;
+export const notFound = (text) => `<div class="empty-state"><h1>Not found</h1><p>${text}</p><p><a href="/queue">Go to Drafts</a></p></div>`;

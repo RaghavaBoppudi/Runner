@@ -8,9 +8,10 @@
 //   events            the full automation log (polls, errors, matches, sends)
 //   state             small key/value store (last seen nvoids id, pause switches, pacing clock)
 // The mail scanners keep their own tables next to their code (src/gmail/).
-import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { config } from './config.js';
+import { now } from './time.js';
 
 export const DB_PATH = join(config.dataDir, 'runner.db');
 export const db = new DatabaseSync(DB_PATH);
@@ -69,6 +70,7 @@ CREATE TABLE IF NOT EXISTS applications (
   to_email          TEXT NOT NULL,
   cc_emails         TEXT,                         -- NULL = your saved CC list at send time
   subject           TEXT NOT NULL,
+  auto_subject      TEXT,                         -- the subject as generated; differs from subject once you edit it
   body              TEXT NOT NULL,
   auto_body         TEXT,                         -- the body as generated; differs from body once you edit it
   location          TEXT,
@@ -149,6 +151,9 @@ CREATE INDEX IF NOT EXISTS idx_events_ts ON events(ts);
 CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT);
 `);
 
+// Databases made before 2026-12-29 don't have auto_subject; refreshDrafts fills it in at the next start.
+if (!db.prepare(`PRAGMA table_info(applications)`).all().some((c) => c.name === 'auto_subject')) db.exec(`ALTER TABLE applications ADD COLUMN auto_subject TEXT`);
+
 // A token that changes whenever anything in the database changes: writes through this connection (total_changes),
 // commits from any other (data_version), and a restart. Pages poll with it to skip redrawing what hasn't changed.
 const STARTED = Date.now().toString(36);
@@ -156,23 +161,10 @@ const TOTAL_CHANGES = db.prepare(`SELECT total_changes() n`);
 const DATA_VERSION = db.prepare(`PRAGMA data_version`);
 export const dbVersion = () => `${STARTED}.${DATA_VERSION.get().data_version}.${TOTAL_CHANGES.get().n}`;
 
-const p = (n) => String(n).padStart(2, '0');
-// Local wall-clock time, sortable: "2026-10-21 14:05:09"
-export const fmtLocal = (d) => `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
 /** Runs fn as one transaction: all of its writes are kept, or none if it throws. fn must not await. */
 export function transaction(fn) {
   db.exec('BEGIN');
   try { fn(); db.exec('COMMIT'); } catch (error) { db.exec('ROLLBACK'); throw error; }
-}
-
-export const now = () => fmtLocal(new Date());
-export const today = () => now().slice(0, 10);
-/** Monday 00:00 of this week, local time. */
-export function startOfWeek() {
-  const d = new Date();
-  d.setHours(0, 0, 0, 0);
-  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
-  return d;
 }
 
 export function logEvent(level, type, jobId, message, data) {
@@ -190,30 +182,8 @@ export const getState = (key, fallback = null) => db.prepare(`SELECT value FROM 
 export const setState = (key, value) =>
   db.prepare(`INSERT INTO state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(key, String(value));
 
-// Dry run: everything runs except the actual send. off until the switch in the
-// dashboard (or first-run setup) turns it on. Stored in state, so it survives restarts.
-export const isDryRun = () => getState('dry_run') === '1';
-// Drafts mode: approved emails go to your mailbox's Drafts instead of out. Chosen in
-// setup; the switch is in Settings.
-export const deliveryMode = () => getState('delivery_mode', 'send');
-export function setDeliveryMode(mode) {
-  const m = mode === 'drafts' ? 'drafts' : 'send';
-  setState('delivery_mode', m);
-  logEvent('info', 'delivery_mode', null, m === 'drafts' ? 'Drafts mode on: approved emails are saved to Drafts, not sent' : 'Drafts mode off: approved emails are sent');
-}
-
-export function setDryRun(on) {
-  setState('dry_run', on ? '1' : '0');
-  logEvent('info', on ? 'dry_run_on' : 'dry_run_off', null, on ? 'Dry run turned on: nothing will be sent' : 'Dry run turned off: emails really go out');
-}
-
 export const getJob = (id) => db.prepare(`SELECT * FROM jobs WHERE id = ?`).get(Number(id));
 export const getApp = (id) => db.prepare(`SELECT * FROM applications WHERE id = ?`).get(Number(id));
-/** An email's resume ranking: every resume's score and the skills it matched, best first. */
-export const rankingOf = (app) => JSON.parse(app.ranking_json || '[]');
-/** One resume's entry in an email's ranking, or a bare entry when that resume wasn't ranked. */
-export const rankingEntry = (app, folder) => rankingOf(app).find((r) => r.folder === folder) ?? { folder, matched: [] };
-
 export function setJobStatus(id, status, reason = null) {
   db.prepare(`UPDATE jobs SET status = ?, status_reason = ?, updated_at = ? WHERE id = ?`).run(status, reason, now(), id);
 }

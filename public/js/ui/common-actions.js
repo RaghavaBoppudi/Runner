@@ -1,6 +1,6 @@
 // Actions any page's markup can name (data-action / data-change, see core/actions.js).
 import { getJSON, post as postJSON } from '../core/api.js';
-import { plainClick, setLabel } from '../core/dom.js';
+import { closest, el, plainClick, setLabel } from '../core/dom.js';
 import { alert, choose, confirm } from './dialogs.js';
 
 /**
@@ -18,11 +18,11 @@ export async function post(url, data = {}, button = null, confirmText = '') {
 
 /** Take an approved email out of the send line and open it in Ready to edit. */
 export async function stopQueued(id, button) {
-  if (button) button.disabled = true;
+  button.disabled = true;
   const reply = await postJSON(`/api/stop/${id}`);
   if (reply.ok) { location.href = `/queue?open=${id}`; return; }
   alert(reply.error || 'Could not stop it.');
-  if (button) button.disabled = false;
+  button.disabled = false;
 }
 
 export async function testSend(button) {
@@ -49,10 +49,7 @@ export async function applyAnyway(id, button) {
     alert(reply.error || 'Could not add this posting.');
     return;
   }
-  const link = document.createElement('a');
-  link.href = `/queue?open=${reply.app_id}`;
-  link.textContent = `In Drafts · ${reply.score}%`;
-  button.replaceWith(link);
+  button.replaceWith(el('a', { href: `/queue?open=${reply.app_id}` }, `In Drafts · ${reply.score}%`));
 }
 
 /** Copy a value (a recruiter's phone) and say so on the button for a moment. */
@@ -67,7 +64,7 @@ export async function copyText(button, text) {
 // keep the browser's own behaviour. If Firefox can't be opened, say why and open it here.
 
 function openInFirefox(event, url, data) {
-  const link = event.target.closest('a');
+  const link = closest(event.target, 'a');
   if (!link || !plainClick(event)) return true;
   const fallback = () => window.open(link.href, '_blank', 'noopener');
   postJSON(url, data).then((reply) => { if (!reply.ok) { alert(reply.error || 'Could not open Firefox.'); fallback(); } });

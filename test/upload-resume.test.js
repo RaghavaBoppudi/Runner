@@ -9,7 +9,8 @@ process.env.RESUMES_DIR = join(process.env.DATA_DIR, 'resumes');
 mkdirSync(process.env.RESUMES_DIR, { recursive: true });
 copyFileSync(new URL('./fixtures/resume.pdf', import.meta.url), join(process.env.RESUMES_DIR, 'Library_AI.pdf'));
 
-const { db, now } = await load('core/db.js');
+const { db } = await load('core/db.js');
+const { now } = await load('core/time.js');
 const { config } = await load('core/config.js');
 const { setResume, uploadResume } = await load('drafts/resume-choice.js');
 const { rematch } = await load('drafts/rematch.js');

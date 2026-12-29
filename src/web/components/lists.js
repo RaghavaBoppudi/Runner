@@ -5,6 +5,13 @@ import { esc } from '../html.js';
 /** Rows to show for a ?limit= value: a multiple of step, at least one step, at most cap. */
 export const pageSize = (limit, step, cap) => Math.min(cap, Math.max(step, Math.round(Number(limit) / step) * step || step));
 
+/** Takes off the row read past the page, if there is one; true when there was, so there are older rows to show. */
+export function trimToPage(rows, max) {
+  const more = rows.length > max;
+  if (more) rows.pop();
+  return more;
+}
+
 /** The anchor attribute for row i, every `step` rows, so Show Older can land on the first new one. */
 export const pageAnchor = (i, step) => (i > 0 && i % step === 0 ? ` id="at-${i}"` : '');
 

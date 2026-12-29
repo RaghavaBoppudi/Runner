@@ -1,5 +1,6 @@
 // Your status with a recruiter: RTR given, submitted, interview, offer, placed, not interested.
-import { audit, db, logEvent, now, today } from '../core/db.js';
+import { audit, db, logEvent } from '../core/db.js';
+import { now, today } from '../core/time.js';
 import { parseVendor } from './address.js';
 
 export const VENDOR_STATUSES = { rtr: 'RTR given', submitted: 'Submitted', interview: 'Interview', offer: 'Offer', placed: 'Placed', not_interested: 'Not interested' };

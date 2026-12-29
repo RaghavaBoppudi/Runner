@@ -1,5 +1,5 @@
 // The sentence about your background in the email ("My background includes …"): which themes fit this job and resume.
-import { SIGN_OFF } from '../text/patterns.js';
+import { beforeSignOff } from '../text/posting.js';
 
 // A phrase is used only when its topic is in the JD AND in the resume being attached (every `cv` pattern
 // must be found), so the email never claims experience the resume doesn't show.
@@ -39,13 +39,9 @@ const THEMES = [
 
 // Split the JD into what it requires and what it only prefers.
 function jdSections(jd) {
-  const lines = jd.split('\n');
-  // Stop at the recruiter's sign-off: "Senior Technical Recruiter - HealthTech" is not about the job.
-  const sign = lines.findIndex((l, i) => i > 3 && SIGN_OFF.test(l));
-  if (sign > 0) lines.length = sign;
   let pref = false;
   const req = [], prefd = [];
-  for (const l of lines) {
+  for (const l of beforeSignOff(jd)) {
     if (/^\s*(?:preferred|nice[- ]to[- ]have|good[- ]to[- ]have|desired|bonus|plus)\b/i.test(l)) pref = true;
     else if (/^\s*(?:must[- ]have|required|requirements|responsibilities|qualifications|skills|job description|keywords)\b/i.test(l)) pref = false;
     if (/^\s*keywords\s*:/i.test(l)) continue;   // nvoids' auto-generated keyword line is noise

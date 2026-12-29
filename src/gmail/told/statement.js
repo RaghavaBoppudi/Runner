@@ -1,8 +1,9 @@
 // Reading where you live from an email you wrote: a sentence ("I'm based in Dallas, TX") or a filled-in form
-// (a skill matrix, candidate details). Text in, place out: no Gmail and no database here.
+// (a skill matrix, candidate details); failing those, a bare answer to their question (answer.js). Text in, place out: no Gmail and no database here.
 import { findCityState } from '../../text/place.js';
 import { htmlToText } from '../client.js';
 import { ownHtml, ownText } from '../messages.js';
+import { findAnswer } from './answer.js';
 
 const LEAD = String.raw`(?:\b(?:i\s*am|i'?m|i’m|am)\s+)?(?:currently\s+|presently\s+|now\s+)?(?:based\s+(?:in|out\s+of|at)|located\s+(?:in|at)|living\s+in|residing\s+in|staying\s+in|reside\s+in|i\s+(?:currently\s+)?(?:live|stay|reside)\s+in|my\s+(?:current\s+)?location\s+is|current(?:ly)?\s+location\s*[:\-–]|i'?m\s+in|i’m\s+in|i\s+am\s+in|(?:i\s*am|i'?m|i’m)\s+(?:currently|presently|now)\s+(?:in|at))\s+`;
 const LEAD_RE = new RegExp(LEAD, 'gi');
@@ -53,7 +54,8 @@ function placeValue(v) {
   const cs = findCityState(t, true);
   if (cs) return cs;
   const m = /^([A-Z][A-Za-z.'-]+(?:\s+[A-Z][A-Za-z.'-]+){0,2})\s*(?:[,(]|$)/.exec(t);
-  return m && !NOT_PLACE.test(m[1].split(' ')[0]) && !m[1].split(' ').some(w => FORM_WORD.test(w)) ? m[1] : '';
+  // "Re-Location (Yes / No)" is the form's next question, not the answer to "Current Location:" left blank above it.
+  return m && !/\bre-?\s?locat/i.test(m[1]) && !NOT_PLACE.test(m[1].split(' ')[0]) && !m[1].split(' ').some(w => FORM_WORD.test(w)) ? m[1] : '';
 }
 // "Current Location: Dallas, TX", "Current Location – Dallas, TX", "Current Location<tab>Dallas", or the value on the
 // next line. Returns [{ place, quote, rank }].
@@ -126,5 +128,5 @@ export function findStatement(body) {
     if (place) { hits.push({ place, quote: s.trim().slice(0, 240), rank: 1 }); break; }
   }
   hits.sort((a, b) => a.rank - b.rank);
-  return hits[0] ? { place: hits[0].place, quote: hits[0].quote } : null;
+  return hits[0] ? { place: hits[0].place, quote: hits[0].quote } : findAnswer(plain);
 }

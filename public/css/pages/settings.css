@@ -1,0 +1,3 @@
+/* Settings: what only its panes have. The page itself is components/panes.css. */
+/* The chips stand in for a row, so they take a row's padding. */
+.settings-exports { padding-block: var(--space-2); }

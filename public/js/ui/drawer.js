@@ -3,7 +3,7 @@
 // rightward movement, so the list inside still scrolls), and pulling it the other way meets rubber-band resistance.
 // On release the pointer's speed is projected forward to decide open or closed, and a spring carries that speed the
 // rest of the way, so there is no seam between dragging and animating. Grab it mid-flight and it stops there.
-import { reducedMotion } from '../core/dom.js';
+import { closest, reducedMotion } from '../core/dom.js';
 
 const rubberBand = (offset, dimension, c = 0.55) => (offset * dimension * c) / (dimension + c * Math.abs(offset));
 const projectDistance = (velocity, deceleration = 0.998) => ((velocity / 1000) * deceleration) / (1 - deceleration);
@@ -74,7 +74,7 @@ export function createDrawer({ drawer, scrim, toggles, onOpen = () => {} }) {
 
   drawer.addEventListener('pointerdown', (event) => {
     if (!isOpen() || event.button !== 0 || reducedMotion.matches) return;
-    if (event.target instanceof Element && event.target.closest('input, textarea, select')) return;
+    if (closest(event.target, 'input, textarea, select')) return;
     cancelAnimationFrame(frame);   // interrupt: start from where it is now
     start = { x: event.clientX, y: event.clientY, id: event.pointerId, base: drawer.classList.contains('is-springing') ? x : 0 };
     samples = [{ x: event.clientX, t: event.timeStamp }];

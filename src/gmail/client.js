@@ -2,6 +2,7 @@
 // (recruiter-audit.js) and Submissions (submissions/), so all use one connection and never write to the mailbox.
 import { ImapFlow } from 'imapflow';
 import { config } from '../core/config.js';
+import { DAY, parseLocal } from '../core/time.js';
 
 // One IMAP connection, reused by every reader instead of a fresh TLS login each time one runs. Opening a new
 // connection that often was unreliable in practice (frequent "Connection not available" / "Socket timeout" at the
@@ -45,7 +46,16 @@ export async function withAllMail(fn) {
 }
 
 /** Gmail's search syntax for "after this local time", a day early because after: is by day on some servers. */
-export const gmailAfter = (localTime) => `after:${Math.floor(Date.parse(localTime.replace(' ', 'T')) / 1000) - 86_400}`;
+export const gmailAfter = (localTime) => `after:${Math.floor(parseLocal(localTime).getTime() / 1000) - DAY / 1000}`;
+
+/** The UIDs that match a Gmail search. */
+export const searchMail = async (client, gmraw) => (await client.search({ gmraw }, { uid: true })) || [];
+
+/** These emails: who, when and what they are made of (bodyOf reads their text), plus any `extra` fields. */
+export const fetchMail = async (client, uids, extra = {}) => (uids.length
+  ? client.fetchAll(uids, { uid: true, envelope: true, internalDate: true, bodyStructure: true, ...extra }, { uid: true }) : []);
+
+export const oldestFirst = (messages) => messages.sort((a, b) => new Date(a.internalDate ?? 0) - new Date(b.internalDate ?? 0));
 
 /** The UIDs past `after` that match a Gmail search, oldest first. */
 export async function newUids(client, gmraw, after) {
@@ -88,9 +98,11 @@ export async function downloadPart(client, uid, part) {
   return Buffer.concat(chunks);
 }
 
+/** A Message-ID without its angle brackets, as Gmail's rfc822msgid: search takes it. */
+export const bareId = (id) => String(id ?? '').trim().replace(/^<|>$/g, '');
+
 // Opens that exact email in Gmail (in the account Runner sends from).
 export function gmailLink(messageId) {
   if (!messageId) return '';
-  const id = String(messageId).replace(/^<|>$/g, '');
-  return `https://mail.google.com/mail/?authuser=${encodeURIComponent(config.mailUser ?? '')}#search/${encodeURIComponent(`rfc822msgid:${id}`)}`;
+  return `https://mail.google.com/mail/?authuser=${encodeURIComponent(config.mailUser ?? '')}#search/${encodeURIComponent(`rfc822msgid:${bareId(messageId)}`)}`;
 }

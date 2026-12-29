@@ -3,74 +3,29 @@
 // away. Markup: src/web/pages/settings.js; the server's side of Save: src/web/settings-form.js.
 import { register } from '../core/actions.js';
 import { post } from '../core/api.js';
-import { el } from '../core/dom.js';
 import { post as postAndReload } from '../ui/common-actions.js';
 import { alert, confirm } from '../ui/dialogs.js';
+import { openPaneOf, paneName } from '../ui/panes.js';
 import { showToast } from '../ui/toast.js';
+import { addTypedCc, cc, wireCc } from './settings-cc.js';
 
 // Each setting: { name, value(), saved, reset(), row, note, usual }. saved comes from the page as the server drew it,
 // not from what a browser may have filled back in after a reload.
 const settings = [...document.querySelectorAll('[data-setting]')].map((field) => {
   const isSwitch = field.type === 'checkbox';
+  // A menu has no default value of its own: it is the option the server marked.
+  const chosen = field.tagName === 'SELECT' ? [...field.options].find((o) => o.defaultSelected).value : field.defaultValue;
   const note = document.getElementById(field.getAttribute('aria-describedby'));
   return {
     name: field.dataset.setting, field, note, usual: note?.textContent, row: field.closest('.setting'),
-    saved: isSwitch ? field.defaultChecked : field.defaultValue,
+    saved: isSwitch ? field.defaultChecked : chosen,
     value: () => (isSwitch ? field.checked : field.value),
-    reset() { if (isSwitch) field.checked = field.defaultChecked; else field.value = field.defaultValue; },
+    reset() { if (isSwitch) field.checked = field.defaultChecked; else field.value = chosen; },
   };
 });
 
-// ── Cc on every email ───────────────────────────────────────────────────────
-// Type an address and press Return (or a comma) to add it; each chip's × removes it.
-const ccField = document.getElementById('cc-field');
-const ccInput = document.getElementById('cc-add');
-const ccMessage = document.getElementById('cc-message');
-const savedChips = [...ccField.querySelectorAll('[data-cc]')];
-const addresses = () => [...ccField.querySelectorAll('[data-cc]')].map((chip) => chip.dataset.cc);
-
-function addChip(address) {
-  const remove = el('button', { type: 'button', className: 'chip__remove' });
-  remove.dataset.ccRemove = '';
-  remove.setAttribute('aria-label', `Remove ${address}`);
-  remove.innerHTML = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>';
-  const chip = el('span', { className: 'chip' }, address, remove);
-  chip.dataset.cc = address;
-  ccField.insertBefore(chip, ccInput);
-}
-
-const cc = {
-  name: 'cc', field: ccInput, note: ccMessage, usual: ccMessage.textContent, row: ccField,
-  saved: addresses().join(','),
-  value: () => addresses().join(','),
-  reset() {
-    ccInput.value = '';
-    for (const chip of ccField.querySelectorAll('[data-cc]')) chip.remove();
-    for (const chip of savedChips) ccField.insertBefore(chip, ccInput);
-  },
-};
 settings.push(cc);
-
-/** Turns what is typed in the Cc box into a chip. False when it isn't an address. */
-function addTypedCc() {
-  const address = ccInput.value.trim().replace(/,+$/, '');
-  if (!address) return true;
-  if (!/^[^@\s,]+@[^@\s,]+\.[^@\s,]+$/.test(address)) { say(cc, 'That doesn’t look like an email address.'); return false; }
-  if (!addresses().some((a) => a.toLowerCase() === address.toLowerCase())) addChip(address);
-  ccInput.value = '';
-  update(cc);
-  return true;
-}
-
-ccInput.addEventListener('keydown', (event) => {
-  if (event.key === 'Enter' || event.key === ',') { event.preventDefault(); addTypedCc(); }
-  else if (event.key === 'Backspace' && !ccInput.value) { [...ccField.querySelectorAll('[data-cc]')].at(-1)?.remove(); update(cc); }
-});
-ccInput.addEventListener('blur', addTypedCc);
-ccField.addEventListener('click', (event) => {
-  const button = event.target instanceof Element ? event.target.closest('[data-cc-remove]') : null;
-  if (button) { button.closest('[data-cc]').remove(); update(cc); ccInput.focus(); }
-});
+wireCc({ onChange: () => update(cc), onProblem: (problem) => say(cc, problem) });
 
 // ── Save and Discard ────────────────────────────────────────────────────────
 const bar = document.getElementById('save-bar');
@@ -91,7 +46,9 @@ function update(setting) {
   if (setting) say(setting);
   const list = changed();
   for (const s of settings) s.row.classList.toggle('is-unsaved', list.includes(s));
-  barText.textContent = list.length ? `${list.length} unsaved change${list.length === 1 ? '' : 's'}` : '';
+  // The panes are named, because a change can be in one you have since left.
+  const where = [...new Set(list.map((s) => paneName(s.field)))].join(', ');
+  barText.textContent = list.length ? `${list.length} unsaved change${list.length === 1 ? '' : 's'} in ${where}` : '';
   bar.hidden = !list.length;
 }
 
@@ -118,7 +75,7 @@ async function saveSettings() {
   const wrong = list.filter((s) => reply.errors[s.name]);
   for (const s of wrong) say(s, reply.errors[s.name]);
   barText.textContent = 'Nothing saved yet: fix what’s in red';
-  wrong[0]?.field.focus();
+  if (wrong[0]) { openPaneOf(wrong[0].field); wrong[0].field.focus(); }
 }
 
 for (const s of settings) {

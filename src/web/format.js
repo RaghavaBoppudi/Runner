@@ -1,9 +1,6 @@
 // Formatting shared by every page: dates in this Mac's local time, numbers, and the quieter display version of a
 // posting's title. Nothing here queries the database.
-import { fmtLocal, startOfWeek } from '../core/db.js';
-
-// Timestamps Runner stores itself ("2026-12-11 14:03:22") are local wall-clock time; parse them as local.
-export const parseLocal = (ts) => new Date(String(ts ?? '').replace(' ', 'T'));
+import { fmtLocal, parseLocal, startOfWeek } from '../core/time.js';
 
 /** A local date as YYYY-MM-DD. */
 export const ymd = (d) => fmtLocal(d).slice(0, 10);
@@ -52,6 +49,9 @@ export function age(row) {
   const m = Math.max(0, Math.round((Date.now() - t) / 60_000));
   return m < 60 ? `${m}m` : m < 1440 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d`;
 }
+
+/** Where the job is: as its description says, else as the site listed it. */
+export const jobLocation = (job) => job.location_jd || job.location_listed;
 
 /** When a listing appeared: nvoids' posting time, or when it was pasted / scraped. */
 export const listedAt = (row) => (row.posted_utc && Date.parse(row.posted_utc)) || parseLocal(row.scraped_at).getTime() || 0;

@@ -5,18 +5,22 @@
 // The grid sits at the left edge of the page and grows rightward. Only once it is wider than the page does it scroll,
 // and then it opens on the newest week.
 
+function unpress(activity) {
+  for (const day of activity.querySelectorAll('.activity__day[aria-pressed="true"]')) day.setAttribute('aria-pressed', 'false');
+}
+
 /** Action: a day was clicked. */
 export function pickActivityDay(day) {
   const activity = day.closest('.activity');
   if (!activity) return;
-  for (const pressed of activity.querySelectorAll('.activity__day[aria-pressed="true"]')) pressed.setAttribute('aria-pressed', 'false');
+  unpress(activity);
   day.setAttribute('aria-pressed', 'true');
   activity.classList.add('has-pick');
   activity.querySelector('.activity__detail').textContent = `${day.getAttribute('aria-label')}.`;
 }
 
 function clearPick(activity) {
-  for (const pressed of activity.querySelectorAll('.activity__day[aria-pressed="true"]')) pressed.setAttribute('aria-pressed', 'false');
+  unpress(activity);
   activity.classList.remove('has-pick');
   activity.querySelector('.activity__detail').textContent = '';
 }

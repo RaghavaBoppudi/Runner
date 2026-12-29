@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { load } from './helpers.js';
 
 const { readPhrase } = await load('matching/phrases.js');
-const { jdWeights, matchOne, unlistedTerms } = await load('matching/matcher.js');
+const { matchOne } = await load('matching/matcher.js');
+const { jdWeights, unlistedTerms } = await load('matching/jd-skills.js');
 
 test('filler, durations and pieces of sentences are not skills', () => {
   for (const text of ['Overall IT Experience', '8+ years', 'Minimum 2 years', '1+ years hands-on', '3+ years production experience',

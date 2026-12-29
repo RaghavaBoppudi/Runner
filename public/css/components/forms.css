@@ -96,10 +96,9 @@
   box-shadow: 0 1px 3px rgb(0 0 0 / 0.25);
   transition: translate var(--duration-medium) var(--ease-emphasized);
 }
-.switch input:checked + span { background: var(--color-switch-on); }
+.switch input:checked + span { background: var(--color-accent); }
 .switch input:checked + span::after { translate: 1.125rem 0; }
 .switch input:focus-visible + span { outline: var(--focus-ring); outline-offset: 1px; }
-.switch input:disabled { cursor: progress; }
 
 /* ── Segmented control: a radio group drawn as pills (Appearance) ────────── */
 .segmented { display: inline-grid; grid-auto-flow: column; grid-auto-columns: 1fr; flex: none; margin: 0; padding: 2px; border: 0; border-radius: var(--radius-pill); background: var(--color-fill-strong); }
@@ -129,8 +128,7 @@
 .chip-field input { flex: 1; min-width: 9rem; border-color: transparent; background: none; }
 
 /* ── Search fields ───────────────────────────────────────────────────────── */
-.search-row { display: flex; gap: var(--space-3); }
-.search-field { position: relative; flex: 1; display: block; }
+.search-field { position: relative; display: block; }
 .search-field svg.i { position: absolute; top: 50%; left: var(--space-4); color: var(--color-text-tertiary); pointer-events: none; translate: 0 -50%; }
 .search-field input { width: 100%; height: var(--control-height); padding-left: 2.75rem; border-color: transparent; border-radius: var(--radius-pill); box-shadow: var(--shadow-surface); }
 
@@ -142,6 +140,5 @@
 @media (width < 47.5rem) {
   .field { grid-template-columns: 1fr; gap: var(--gap-tight); padding-block: var(--space-3); }
   .field__label { font-size: var(--text-xs); letter-spacing: var(--tracking-small); }
-  .search-row .btn { display: none; }
-  .search-pill { width: 100%; }
+  .search-pill { order: 1; width: 100%; }   /* under the title and its buttons */
 }

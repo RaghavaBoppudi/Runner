@@ -2,11 +2,9 @@
 import { gmailPhoneFor } from '../../gmail/conversations.js';
 import { typedPhoneFor } from '../../recruiters/phones.js';
 import { extractPhone } from '../../text/phone.js';
-import { cleanTitle, postedWhen, telHref, titleWithoutPlace } from '../format.js';
+import { cleanTitle, jobLocation, postedWhen, telHref, titleWithoutPlace } from '../format.js';
 import { action, EL, esc, joinParts, swapLabel } from '../html.js';
 import { icon } from '../icons.js';
-
-const location = (job) => job.location_jd || job.location_listed;
 
 /** The posting's title as a link to the original (pasted jobs have no page to link to). */
 export function postingLink(job, { text = job.title } = {}) {
@@ -18,14 +16,14 @@ export const manualTag = (job) => (job.source === 'manual' ? `<span class="tag">
 
 /** One quiet line under the title: who, where, when. */
 const jobMeta = (job) =>
-  joinParts([job.company || job.recruiter_name, location(job) || 'Location not given', job.source === 'manual' ? 'pasted by you' : postedWhen(job), `#${job.id}`].map((p) => p && esc(p)));
+  joinParts([job.company || job.recruiter_name, jobLocation(job) || 'Location not given', job.source === 'manual' ? 'pasted by you' : postedWhen(job), `#${job.id}`].map((p) => p && esc(p)));
 
 /**
  * The header of a draft or a sent email. kicker: tags above the title (already HTML). notices: warning boxes under it
  * (already HTML); pass null to leave the notices region out, '' to render it empty and hidden.
  */
 export function jobHeader(job, { kicker = '', notices = null } = {}) {
-  const title = titleWithoutPlace(cleanTitle(job.title), location(job));
+  const title = titleWithoutPlace(cleanTitle(job.title), jobLocation(job));
   const region = notices === null ? '' : `<div class="notices"${notices ? '' : ' hidden'}>${notices}</div>`;
   return `<header class="job-header">
   ${kicker ? `<div class="job-header__kicker">${kicker}</div>` : ''}
@@ -44,6 +42,18 @@ export const fold = ({ title, summary = '', open = false, body, className = '', 
 
 export const jobDescription = (job, { open = false } = {}) =>
   fold({ title: 'Job description', summary: 'The posting as it was read', open, body: `<pre class="jd">${esc(job.jd_text)}</pre>` });
+
+const SITE_NAMES = { nvoids: 'Nvoids', dice: 'Dice' };
+
+/** A button to the original listing on the site it came from. Pasted jobs have no page to open, so no field. */
+export function listingField(job) {
+  const site = SITE_NAMES[job.source];
+  if (!site || !job.url) return '';
+  return `<div class="field"><span class="field__label">Listing</span><div class="inline-actions">
+    <a class="btn btn--small" href="${esc(job.url)}" target="_blank" rel="noopener noreferrer">${icon('external')}<span>Open on ${site}</span></a>
+    <span class="muted">If it was taken down, the saved copy is under Job description</span>
+  </div></div>`;
+}
 
 /** The recruiter's phone, to call or copy: the one you typed, else their own Gmail signature, else the posting's. */
 export function phoneField(job) {

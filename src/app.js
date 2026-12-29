@@ -1,11 +1,13 @@
 // Runner itself: dashboard + watchers (nvoids every minute, Dice every 20, with jitter) + paced mailer.
 // Started by src/index.js once setup is done.
 import { config, emailConfigured } from './core/config.js';
-import { db, isDryRun, logEvent, now } from './core/db.js';
-import { loadSettings, tidyEnvFile } from './core/settings.js';
-import { startUpdateChecks } from './core/updates.js';
+import { db, logEvent } from './core/db.js';
+import { isDryRun } from './core/delivery.js';
+import { tidyEnvFile } from './core/env-tidy.js';
+import { loadSettings } from './core/settings.js';
+import { now } from './core/time.js';
+import { collapseOpenReposts } from './drafts/open-reposts.js';
 import { clearStaleRematch } from './drafts/rematch.js';
-import { collapseOpenReposts } from './drafts/rules.js';
 import { purgeOffTargetDrafts, refreshDrafts } from './drafts/upkeep.js';
 import { startRecruiterAudit } from './gmail/recruiter-audit.js';
 import { startSubmissions } from './gmail/submissions/scanner.js';
@@ -13,7 +15,7 @@ import { startToldScanner } from './gmail/told/scanner.js';
 import { startMailer } from './mail/mailer.js';
 import { listResumeFiles } from './matching/resume-library.js';
 import { startDiceWatcher } from './sources/dice/watcher.js';
-import { pollOnce } from './sources/pipeline.js';
+import { pollOnce, startNvoidsWatcher } from './sources/nvoids/watcher.js';
 import { startServer } from './web/server.js';
 
 const once = process.argv.includes('--once');
@@ -27,7 +29,7 @@ if (stuck.changes) logEvent('warn', 'recovered', null, `${stuck.changes} send(s)
 
 purgeOffTargetDrafts();
 const collapsed = collapseOpenReposts();
-if (collapsed.length) logEvent('info', 'reposts_collapsed', null, `Removed ${collapsed.length} repeated listing(s) from the Queue (nvoids reposts of a job already there)`, collapsed);
+if (collapsed.length) logEvent('info', 'reposts_collapsed', null, `Removed ${collapsed.length} repeated listing(s) from Drafts (nvoids reposts of a job already there)`, collapsed);
 refreshDrafts();
 clearStaleRematch();
 
@@ -46,23 +48,14 @@ const stopToldScanner = startToldScanner();
 const stopRecruiterAudit = startRecruiterAudit();
 const stopSubmissions = startSubmissions();
 const stopDice = startDiceWatcher();
-startUpdateChecks();
 
-let timer;
+const stopNvoids = startNvoidsWatcher();
+
 let stopping = false;
-const loop = async () => {
-  // New postings are matched against your resumes as they are drafted. Drafts already waiting are never
-  // re-matched on their own: that only happens when you click Rescan resumes.
-  await pollOnce();
-  const jitter = Math.floor(Math.random() * 3_000);
-  timer = setTimeout(loop, config.pollSeconds * 1000 + jitter);
-};
-loop();
-
 const stop = async () => {
   if (stopping) return;
   stopping = true;
-  clearTimeout(timer); stopToldScanner(); stopRecruiterAudit(); stopSubmissions(); stopDice();
+  stopNvoids(); stopToldScanner(); stopRecruiterAudit(); stopSubmissions(); stopDice();
   await stopMailer();
   logEvent('info', 'shutdown', null, 'Stopped'); db.close(); process.exit(0);
 };

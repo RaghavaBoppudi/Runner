@@ -6,12 +6,15 @@ import { config } from '../../core/config.js';
 import { gmailLink } from '../../gmail/client.js';
 import { NAME_OF } from '../../gmail/submissions/license.js';
 import { submissionRows } from '../../gmail/submissions/rows.js';
+import { ROLE_NOT_NAMED } from '../../gmail/submissions/rtr.js';
 import { submissionsStatus } from '../../gmail/submissions/scanner.js';
 import { dataSheet } from '../components/data-sheet.js';
+import { mailTools } from '../components/page-tools.js';
+import { statusLine } from '../components/status-line.js';
+import { tableFilter } from '../components/table-filter.js';
 import { fmtN, shortWhen } from '../format.js';
 import { EL, esc, onChange } from '../html.js';
-import { icon } from '../icons.js';
-import { recruiterHref } from './recruiters.js';
+import { recruiterHref } from './recruiter.js';
 
 function summary(rows, fromRecruiters) {
   const s = submissionsStatus();
@@ -42,7 +45,7 @@ const td = (value, cls = '') => `<td${cls ? ` class="${cls}"` : ''}>${value || n
 
 function row(r) {
   const name = `${esc(r.sender_name || r.sender.split('@')[0])}${r.via ? `<span class="data-sheet__sub">passed on by ${esc(r.via)}</span>` : ''}${r.recruiter ? '<span class="data-sheet__sub">your recruiter</span>' : ''}`;
-  const role = `${r.role_shown === 'Role not named' ? none('Role not named') : `<span class="data-sheet__strong">${esc(r.role_shown)}</span>`}${r.rtr_count > 1 ? `<span class="data-sheet__sub">${r.rtr_count} RTRs for this role</span>` : ''}`;
+  const role = `${r.role_shown === ROLE_NOT_NAMED ? none(ROLE_NOT_NAMED) : `<span class="data-sheet__strong">${esc(r.role_shown)}</span>`}${r.rtr_count > 1 ? `<span class="data-sheet__sub">${r.rtr_count} RTRs for this role</span>` : ''}`;
   const place = locationLine(r);
   const toldFrom = r.told_source && r.told_source !== 'email' ? `Where you live: from ${r.told_source}` : '';
   const dl = r.dl_state ? `<span title="${esc([licence(r), r.dl_file, r.dl_quote].filter(Boolean).join('\n'))}">${esc(NAME_OF[r.dl_state] ?? r.dl_state)}</span>` : '';
@@ -67,11 +70,9 @@ const TIPS = { Date: 'When the RTR came', 'Phone Number': 'Type or correct a num
 
 export function submissionsPage() {
   const { rows, fromRecruiters } = submissionRows();
-  const filter = rows.length > 6
-    ? `<label class="search-pill">${icon('search')}<span class="visually-hidden">Filter submissions</span><input type="search" placeholder="Filter" data-filter="#submission-list tbody > tr" autocomplete="off"></label>`
-    : '';
+  const filter = tableFilter({ noun: 'submissions', table: 'submission-list', rows: rows.length });
   return `<header class="page-head">
-  <div class="toolbar"><h1 class="page-title">Submissions</h1>${filter}${rows.length ? '<a class="btn btn--small" href="/export/submissions.csv" title="The same columns as this page, as a spreadsheet (CSV) you can paste into Google Sheets.">Export</a>' : ''}</div>
+  <div class="toolbar"><h1 class="page-title">Submissions</h1>${statusLine()}${filter}${mailTools()}${rows.length ? '<a class="btn btn--small" href="/export/submissions.csv" title="The same columns as this page, as a spreadsheet (CSV) you can paste into Google Sheets.">Export</a>' : ''}</div>
   <p class="page-head__summary" data-from-gmail>${summary(rows, fromRecruiters)}</p>
 </header>
 ${rows.length ? dataSheet({ id: 'submission-list', head: HEAD.map((h) => (TIPS[h] ? [h, TIPS[h]] : h)), body: rows.map(row).join('') }) : '<p class="muted">No RTRs yet. They appear as Runner reads your Gmail.</p>'}`;

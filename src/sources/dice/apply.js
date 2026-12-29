@@ -1,12 +1,12 @@
 // Dice jobs with no recruiter email: the resume picked for each, the Apply on Dice list, and what you do with one.
 import { resolve, sep } from 'node:path';
 import { config } from '../../core/config.js';
-import { db, getJob, logEvent, now, setJobStatus } from '../../core/db.js';
+import { db, getJob, logEvent, setJobStatus } from '../../core/db.js';
 import { recentSql } from '../../core/listing-window.js';
 import { openInFirefox, revealInFinder } from '../../core/mac.js';
 import { classify } from '../../matching/filters.js';
 import { rankResumes } from '../../matching/rank.js';
-import { liveRanking } from '../../matching/resume-library.js';
+import { keywordFit, liveRanking, rankingOf, saveJobRanking } from '../../matching/ranking.js';
 import { isDiceJobUrl } from './parse.js';
 import { foldReposts, isSkippedByYou, otherCopies } from './reposts.js';
 
@@ -16,8 +16,8 @@ export async function fileForApply(job, verdict) {
   const { ranked, method, jdSkills } = await rankResumes(job.jd_text || job.title, job.title);
   if (!ranked.length) { setJobStatus(job.id, 'no_resume', 'no resumes in your resume folder'); return { status: 'no_resume' }; }
   const best = ranked[0];
-  const fit = best.keyword ?? best.score;
-  db.prepare(`UPDATE jobs SET match_score = ?, match_method = ?, ranking_json = ?, updated_at = ? WHERE id = ?`).run(best.score, method, JSON.stringify(ranked), now(), job.id);
+  const fit = keywordFit(best);
+  saveJobRanking(job.id, ranked, method);
   if (jdSkills.length >= config.minJdSkills && fit < config.minMatchScore) {
     setJobStatus(job.id, 'low_match', `best resume (${best.folder}) matches ${fit}% (minimum ${config.minMatchScore}%)`);
     return { status: 'low_match', folder: best.folder };
@@ -37,7 +37,7 @@ export async function resyncDiceMatches() {
   for (const job of rows) {
     const verdict = classify(job);
     if (!verdict.keep) { setJobStatus(job.id, 'filtered_out', verdict.reason); changed++; continue; }
-    const before = JSON.parse(job.ranking_json ?? '[]')[0]?.folder;
+    const before = rankingOf(job)[0]?.folder;
     const { status, folder } = await fileForApply(job, verdict);
     if (status !== job.status || folder !== before) changed++;
   }
@@ -54,7 +54,7 @@ function diceJob(id) {
 }
 
 function resumeReason(job) {
-  const best = liveRanking(JSON.parse(job.ranking_json ?? '[]'))[0];
+  const best = liveRanking(rankingOf(job))[0];
   return best ? `best resume: ${best.folder} (${best.score}%)` : 'to apply on Dice';
 }
 
@@ -76,7 +76,7 @@ export const openDiceJob = (id) => openInFirefox(diceJob(id).url);
 
 // Shows the picked resume in Finder, so it's one drag into Dice's upload box.
 export function revealDiceResume(id) {
-  const best = liveRanking(JSON.parse(diceJob(id).ranking_json ?? '[]'))[0];
+  const best = liveRanking(rankingOf(diceJob(id)))[0];
   if (!best?.path) throw new Error('No resume picked for this job: its resume was deleted from your folder. Run Rescan resumes.');
   const file = resolve(best.path), dir = resolve(config.resumesDir);
   if (!file.startsWith(dir + sep)) throw new Error('That resume is not in your resume folder');

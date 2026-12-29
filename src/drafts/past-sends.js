@@ -1,12 +1,11 @@
 // Earlier emails, described for a person: where the job was, the role, the day it went out and the resume file attached.
 // Used by the notices on a draft (notices.js) and by the reason a held email shows (rules.js).
 import { config } from '../core/config.js';
-import { db, fmtLocal, startOfWeek, today } from '../core/db.js';
+import { db } from '../core/db.js';
+import { fileName } from '../core/paths.js';
+import { fmtLocal, startOfWeek, today } from '../core/time.js';
 import { parseVendor } from '../recruiters/address.js';
 import { cityState } from '../text/place.js';
-
-/** "/Users/me/resumes/ml.docx" → "ml.docx". */
-export const fileName = (path) => String(path ?? '').split(/[\\/]/).pop();
 
 // The emails this address got since Monday, oldest first, each named by the location in its subject plus
 // the day it went out and the resume attached
@@ -35,6 +34,11 @@ function whenLabel(at) {
   if (day === today()) return 'today';
   const d = new Date(`${day}T12:00:00`);
   return d >= startOfWeek() ? d.toLocaleDateString('en-US', { weekday: 'short' }) : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+}
+/** "Mon, Dec 28": the date an email went out, or '' when it isn't known. */
+export function sentDate(at) {
+  const day = String(at ?? '').slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(day) ? new Date(`${day}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }) : '';
 }
 export function sendsById(ids) {
   const want = [...new Set(ids.filter(Boolean))]; if (!want.length) return [];

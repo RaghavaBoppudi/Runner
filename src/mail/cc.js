@@ -2,7 +2,8 @@
 // are yours, so none of them is ever taken for a recruiter.
 import { config } from '../core/config.js';
 import { getState, logEvent, setState } from '../core/db.js';
-import { blockedAddress } from '../matching/filters.js';
+import { cleanAddress } from '../recruiters/address.js';
+import { blockedAddress } from '../recruiters/blocklist.js';
 
 // Everyone CC'd on a recruiter email, minus the recipient themself.
 export function getCcEmails() {
@@ -33,12 +34,15 @@ export function normalizeCcEmails(raw) {
   return [...new Map(addresses.map(address => [address.toLowerCase(), address])).values()];
 }
 
-export function ccFor(to) {
-  return getCcEmails().filter(c => c.toLowerCase() !== String(to).trim().toLowerCase());
-}
+export const ccFor = (to) => getCcEmails().filter(c => c.toLowerCase() !== cleanAddress(to));
+
+/** The Cc picked when an email was approved, or (one approved before that was asked) your saved list. */
+export const ccOf = (app) => (typeof app.cc_emails === 'string' ? splitCc(app.cc_emails) : ccFor(app.to_email));
+/** A stored Cc list as addresses. */
+export const splitCc = (stored) => String(stored ?? '').split(',').filter(Boolean);
 
 /** Your own addresses (mailbox, sender, Cc list), lower-cased: never a recruiter. */
 export const ownAddresses = () => new Set([config.mailUser, config.senderEmail, ...getCcEmails()]
-  .map((s) => String(s ?? '').trim().toLowerCase()).filter(Boolean));
+  .map(cleanAddress).filter(Boolean));
 
-export const ccSet = () => new Set(getCcEmails().map((a) => a.trim().toLowerCase()));
+export const ccSet = () => new Set(getCcEmails().map(cleanAddress));

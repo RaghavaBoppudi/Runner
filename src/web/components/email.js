@@ -2,11 +2,12 @@
 import { existsSync, statSync } from 'node:fs';
 import { basename } from 'node:path';
 import { config } from '../../core/config.js';
-import { ccFor } from '../../mail/cc.js';
-import { sentBodyHtml } from '../../mail/compose.js';
-import { capitalize, parseLocal, shortWhen } from '../format.js';
+import { parseLocal } from '../../core/time.js';
+import { ccFor, splitCc } from '../../mail/cc.js';
+import { sentBodyHtml } from '../../mail/email-format.js';
+import { capitalize, shortWhen } from '../format.js';
 import { esc, joinParts } from '../html.js';
-import { jobDescription, jobHeader, manualTag, phoneField } from './job.js';
+import { jobDescription, jobHeader, listingField, manualTag, phoneField } from './job.js';
 
 /**
  * Which file an email carried, and how sure we are it is the same bytes:
@@ -29,9 +30,8 @@ const ATTACHMENT_NOTE = {
 
 /** CC: what really went out if recorded; otherwise what this email is set to use. */
 function ccLine(app) {
-  const list = (s) => s.split(',').filter(Boolean);
-  if (app.sent_cc != null) return esc(list(app.sent_cc).join(', ') || 'None');
-  if (app.cc_emails != null) return esc(list(app.cc_emails).join(', ') || 'None');
+  const stored = app.sent_cc ?? app.cc_emails;
+  if (stored != null) return esc(splitCc(stored).join(', ') || 'None');
   if (app.status === 'sent') return '<span class="muted">Not recorded for this send</span>';
   const cc = ccFor(app.to_email);
   return cc.length ? `${esc(cc.join(', '))} <span class="muted">(your CC list)</span>` : 'None';
@@ -58,6 +58,7 @@ export function emailView(app, job) {
   return `<div class="email">
 ${jobHeader(job, { kicker, notices: app.error ? `<div class="callout">${esc(app.error)}</div>` : '' })}
 <section class="card form" aria-label="Email">
+  ${listingField(job)}
   ${readOnlyField('From', esc(from))}
   ${readOnlyField('To', esc(to))}
   ${phoneField(job)}

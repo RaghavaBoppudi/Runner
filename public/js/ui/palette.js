@@ -3,8 +3,8 @@
 import { closest, el } from '../core/dom.js';
 import { post, testSend } from './common-actions.js';
 import { closeDialog } from './dialogs.js';
-import { openPasteSheet } from './paste-sheet.js';
 import { scanGmail } from './gmail-scan.js';
+import { openPasteSheet } from './paste-sheet.js';
 import { refreshAll, rescanResumes } from './refresh.js';
 import { toggleTheme } from './theme.js';
 
@@ -17,33 +17,33 @@ let list = null;
 let shown = [];
 let active = 0;
 
-// [label, shortcut hint, run]
+// [label, run, shortcut hint]
 function commands() {
   const closeThen = (fn) => () => { closeDialog(dialog); fn(); };
   return [
-    ['New email from a job description', '', () => { dialog.close(); openPasteSheet(); }],   // one sheet straight to the other
-    ['Drafts', '', go('/queue')],
-    ['Sent', '', go('/sent')],
-    ['Boards', '', go('/boards')],
-    ['Recruiters', '', go('/recruiters')],
-    ['Submissions (RTRs)', '', go('/submissions')],
-    ['Settings', '', go('/settings')],
-    ['Log', '', go('/logs')],
-    ['Postings read from nvoids', '', go('/scraped')],
-    ['Sent_History.md', '', go('/history')],
-    ['Check for new postings', '', closeThen(refreshAll)],
-    ['Scan Gmail', '', closeThen(scanGmail)],
-    ['Rescan resumes', '', closeThen(() => rescanResumes(null))],
-    [flag('sendPaused') ? 'Resume sending' : 'Pause sending', '', () => post('/api/pause-sending', { on: !flag('sendPaused') })],
-    [flag('dryRun') ? 'Turn dry run off (really send)' : 'Turn dry run on (send nothing)', '', () => post('/api/dry-run', { on: !flag('dryRun') })],
-    [flag('watcherPaused') ? 'Resume the nvoids watcher' : 'Pause the nvoids watcher', '', () => post('/api/pause-watcher', { on: !flag('watcherPaused') })],
-    ['Send a test email to yourself…', '', closeThen(() => testSend(null))],
-    ['Switch Light / Dark', '', closeThen(toggleTheme)],
-    ['Export sent emails (CSV)', '', go('/export/applications.csv')],
-    ['Export postings (CSV)', '', go('/export/jobs.csv')],
-    ['Export log (CSV)', '', go('/export/events.csv')],
-    ['Export recruiters with phones (CSV)', '', go('/export/recruiters.csv')],
-    ['Export submissions (CSV)', '', go('/export/submissions.csv')],
+    ['New email from a job description', () => { dialog.close(); openPasteSheet(); }],   // one sheet straight to the other
+    ['Drafts', go('/queue')],
+    ['Sent', go('/sent')],
+    ['Boards', go('/boards')],
+    ['Recruiters', go('/recruiters')],
+    ['Submissions (RTRs)', go('/submissions')],
+    ['Settings', go('/settings')],
+    ['Log', go('/logs')],
+    ['Postings read from nvoids', go('/scraped')],
+    ['Sent_History.md', go('/history')],
+    ['Check for new postings', closeThen(refreshAll)],
+    ['Scan Gmail', closeThen(scanGmail)],
+    ['Rescan resumes', closeThen(rescanResumes)],
+    [flag('sendPaused') ? 'Resume sending' : 'Pause sending', () => post('/api/pause-sending', { on: !flag('sendPaused') })],
+    [flag('dryRun') ? 'Turn dry run off (really send)' : 'Turn dry run on (send nothing)', () => post('/api/dry-run', { on: !flag('dryRun') })],
+    [flag('watcherPaused') ? 'Resume the nvoids watcher' : 'Pause the nvoids watcher', () => post('/api/pause-watcher', { on: !flag('watcherPaused') })],
+    ['Send a test email to yourself…', closeThen(() => testSend())],
+    ['Switch Light / Dark', closeThen(toggleTheme)],
+    ['Export sent emails (CSV)', go('/export/applications.csv')],
+    ['Export postings (CSV)', go('/export/jobs.csv')],
+    ['Export log (CSV)', go('/export/events.csv')],
+    ['Export recruiters with phones (CSV)', go('/export/recruiters.csv')],
+    ['Export submissions (CSV)', go('/export/submissions.csv')],
   ];
 }
 
@@ -68,12 +68,12 @@ function build() {
       if (shown.length) { active = (active + (event.key === 'ArrowDown' ? 1 : -1) + shown.length) % shown.length; paint(); }
     } else if (event.key === 'Enter') {
       event.preventDefault();
-      shown[active]?.[2]();
+      shown[active]?.[1]();
     }
   });
   list.addEventListener('click', (event) => {
     const option = closest(event.target, '[role="option"]');
-    if (option) shown[Number(option.dataset.index)][2]();
+    if (option) shown[Number(option.dataset.index)][1]();
   });
   list.addEventListener('pointermove', (event) => {
     const option = closest(event.target, '[role="option"]');
@@ -85,9 +85,9 @@ function render() {
   const query = input.value.trim();
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   shown = commands().filter(([label]) => words.every((w) => label.toLowerCase().includes(w)));
-  if (query) shown.push([`Search for “${query}”`, '↩', go(`/search?q=${encodeURIComponent(query)}`)]);
+  if (query) shown.push([`Search for “${query}”`, go(`/search?q=${encodeURIComponent(query)}`), '↩']);
   active = 0;
-  list.replaceChildren(...shown.map(([label, hint], i) => {
+  list.replaceChildren(...shown.map(([label, , hint], i) => {
     const option = el('li', { id: `palette-${i}`, className: 'palette__option' }, label);
     option.dataset.index = String(i);
     option.setAttribute('role', 'option');
@@ -107,9 +107,9 @@ function paint() {
   else input.removeAttribute('aria-activedescendant');
 }
 
-function openPalette(query = '') {
+function openPalette() {
   if (!dialog) build();
-  input.value = query;
+  input.value = '';
   render();
   dialog.showModal();
   input.focus();

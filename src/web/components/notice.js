@@ -2,7 +2,7 @@
 // line answers "can I send this?" with the one thing to do; the rest is a line each, opened for the details.
 // The notices come from src/drafts/notices.js (which says what the levels mean) and draft-notices.js. Colour is only on
 // the icon, so a draft with four things to know is no louder than a draft with one.
-import { isOpen } from '../../drafts/rules.js';
+import { isOpen } from '../../drafts/status.js';
 import { capitalize } from '../format.js';
 import { esc, joinParts } from '../html.js';
 import { icon } from '../icons.js';

@@ -1,7 +1,7 @@
 // The press ripple on the filled controls (primary buttons, the floating button): a wave spreads from where the control
 // was pressed to its farthest corner, and fades once it is let go and has finished spreading. Its look is in ripple.css;
 // hover and the pressed colour are in the stylesheet alone. Reduce Motion: no ripple.
-import { reducedMotion } from '../core/dom.js';
+import { closest, reducedMotion } from '../core/dom.js';
 
 const FILLED = '.btn--primary, .fab';
 const SPREAD = { duration: 450, easing: 'cubic-bezier(0.2, 0, 0, 1)' };
@@ -9,7 +9,7 @@ const FADE = { duration: 300, easing: 'ease-out' };
 
 function ripple(event) {
   if (reducedMotion.matches || event.button !== 0) return;
-  const control = event.target instanceof Element && event.target.closest(FILLED);
+  const control = closest(event.target, FILLED);
   if (!control || control.matches(':disabled, [aria-disabled="true"]')) return;
   const box = control.getBoundingClientRect();
   const x = event.clientX - box.left;

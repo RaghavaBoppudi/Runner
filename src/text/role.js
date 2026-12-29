@@ -1,8 +1,8 @@
 // The role a posting is for, read from its noisy headline and its text: "URGENT :: Sr AI Engineer - W2 - Dallas, TX"
 // → "Sr AI Engineer". Used for the email's subject and wording, and by the recruiter audit to spot job emails.
 import { familyForTitle } from '../matching/job-family.js';
-// The JD without nvoids' auto "Keywords:" line and the recruiter's signature, so neither is read as the role.
-import { cleanJd } from '../matching/matcher.js';
+import { cleanJd } from './posting.js';
+import { US_CODES, US_STATES } from './us-states.js';
 
 // Posting titles are stuffed with noise: "No - Need TX Locals - ML Ops AI Engineer II // Coppell, TX 75019 | 3-Days/W",
 // "URGENT REQUIREMENT : AI APP Engineer-W2-Onsite.-Atlanta, GA", "Only :: Contract :: Senior AI Engineer :: Fort Worth, TX".
@@ -13,10 +13,10 @@ import { cleanJd } from '../matching/matcher.js';
 const ROLE_WORDS = 'engineers?|engineering|developers?|architects?|scientists?|leads?|consultants?|analysts?|managers?|specialists?|programmers?|administrators?|fde|sre|devsecops|devops|experts?|directors?|researchers?';
 const ROLE_NOUN = new RegExp(String.raw`\b(?:${ROLE_WORDS}|admins?|sme|designers?|testers?|owners?)\b`, 'gi');
 export const AI_WORD = /\b(?:AI|A\.I\.|ML|GenAI|Gen AI|LLMs?|NLP|MLOps|LLMOps|RAG|Agentic)\b/;
-const STATE_CODES = 'AL|AK|AZ|AR|CA|CO|CT|DE|FL|Fl|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY|DC';
+const STATE_CODES = [...US_CODES, 'Fl'].join('|');
 // State codes that are also everyday words in titles ("Engineer OR Developer") only count as a place after a comma.
 const LOOSE_CODES = STATE_CODES.split('|').filter(c => !['OR', 'IN', 'ME', 'OK', 'HI', 'DE', 'ID'].includes(c)).join('|');
-const STATE_NAMES ='Alabama|Alaska|Arizona|Arkansas|California|Colorado|Connecticut|Delaware|Florida|Georgia|Hawaii|Idaho|Illinois|Indiana|Iowa|Kansas|Kentucky|Louisiana|Maine|Maryland|Massachusetts|Michigan|Minnesota|Mississippi|Missouri|Montana|Nebraska|Nevada|New Hampshire|New Jersey|New Mexico|New York|North Carolina|North Dakota|Ohio|Oklahoma|Oregon|Pennsylvania|Rhode Island|South Carolina|South Dakota|Tennessee|Texas|Utah|Vermont|Virginia|Washington|West Virginia|Wisconsin|Wyoming';
+const STATE_NAMES = Object.keys(US_STATES).filter((name) => US_STATES[name] !== 'DC').map((name) => name.replace(/\b[a-z]/g, (c) => c.toUpperCase())).join('|');
 const STATES = `${STATE_CODES}|${STATE_NAMES}`;
 const CITY_STATE = (words) => `[A-Z][A-Za-z.]+(?: [A-Z][A-Za-z.]+){0,${words - 1}}\\s*,\\s*(?:${STATES})\\b`;
 
@@ -35,7 +35,7 @@ export const NAMES_ROLE = (s) => NAMES_ROLE_RE.test(s);
 
 function tidyPiece(p) {
   let s = p.trim()
-    .replace(/^\s*(?:job\s*title|title|position|role|technology)\s*[:\-]\s*/i, '')
+    .replace(/^\s*(?:job\s*title|title|position|role|technology)\s*[:-]\s*/i, '')
     .replace(/\s*@.*$/, '')                                                                                       // "… @ Location - Louisville"
     .replace(/\s*\(([^()]*)\)/g, (m, inner) => (isNoise(inner) || /[|,]/.test(inner) || inner.length > 40 || !inner.trim()) ? '' : m)   // "(Hybrid)", "(GenAI | RAG | …)"
     .replace(new RegExp(String.raw`\s*(?:,|\bin\b|\bat\b)\s*${CITY_STATE(3)}.*$`), '')                              // " in Fort Worth, TX …"

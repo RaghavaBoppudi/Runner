@@ -1,15 +1,13 @@
-/* The frame around every page: header, main column, section tabs, the attention banner, the floating button. */
+/* The frame around every page: main column, attention banner, floating button. The sidebar is in sidebar.css. */
 
 .container {
   width: 100%;
-  max-width: calc(var(--content-width) + 2 * var(--gutter));
-  margin-inline: auto;
   padding-inline: max(var(--gutter), env(safe-area-inset-left)) max(var(--gutter), env(safe-area-inset-right));
 }
 
 .skip-link {
   position: absolute;
-  z-index: calc(var(--z-header) + 1);
+  z-index: calc(var(--z-sidebar) + 1);
   top: var(--space-2);
   left: var(--space-2);
   padding: var(--space-2) var(--space-4);
@@ -20,105 +18,30 @@
 }
 .skip-link:focus-visible { translate: none; }
 
-/* ── Header: a sticky bar of translucent material, one hairline under it ─── */
-/* The page scrolls under it, blurred, as under a Mac toolbar. Reduce Transparency and Increase Contrast make it solid. */
-.app-header {
-  position: sticky;
-  z-index: var(--z-header);
-  top: 0;
-  padding-top: env(safe-area-inset-top);
-  border-bottom: 1px solid var(--color-border);
-  background: var(--color-chrome);
-  -webkit-backdrop-filter: saturate(180%) blur(20px);
-  backdrop-filter: saturate(180%) blur(20px);
-}
-@media (prefers-reduced-transparency: reduce) {
-  .app-header { background: var(--color-page); -webkit-backdrop-filter: none; backdrop-filter: none; }
-}
-.app-header__inner {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  height: var(--header-height);
-}
-.brand { color: var(--color-text); font-size: var(--text-lg); font-weight: 600; }
-.brand:hover { text-decoration: none; }
-
-.header-search {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: var(--space-2);
-  width: 15rem;
-  height: var(--control-height-sm);
-  padding: 0 var(--space-3);
-  border: 0;
-  border-radius: var(--radius-pill);
-  background: var(--color-fill);
-  color: var(--color-text-tertiary);
-  font-size: var(--text-sm);
-}
-.header-search svg.i { width: 0.9375rem; height: 0.9375rem; }
-@media (hover: hover) { .header-search:hover { background: var(--color-fill-strong); color: var(--color-text); } }
-.header-search { transition: background-color var(--duration-fast), color var(--duration-fast); }
-.header-search:active { background: var(--color-fill-press); transition-duration: var(--duration-press); }
-
-.app-header__actions { display: flex; align-items: center; gap: var(--space-1); min-width: 0; margin-left: auto; }
-.app-header__actions .js-refresh-status { overflow: hidden; }   /* a long result is cut off on a phone, never wider than the page */
-
-@media (width < 56rem) {
-  /* Collapsed to its glyph, the search button is drawn like the header's other icon buttons: same size, no fill. */
-  .header-search { width: var(--control-height-sm); margin-right: calc(-1 * var(--space-2)); padding: 0; justify-content: center; background: transparent; color: var(--color-text-secondary); }
-  .header-search span { display: none; }
-}
-
 /* ── Main column ─────────────────────────────────────────────────────────── */
-/* Banner, the page and the footer are a column with one gap between them, the same gap as from the header to
- * the first of them, so the distance never depends on which of them a page happens to have. */
-.app-main { padding-block: var(--gap-section) calc(var(--space-10) + env(safe-area-inset-bottom)); }
+/* Banner, the page and the footer are a column with one gap between them, so the distance never depends on which of them a page happens to have. */
+.app-main {
+  min-height: 100dvh;
+  margin: 0 var(--frame) 0 var(--sidebar-width);
+  padding-block: calc(var(--frame) + var(--space-7)) calc(6rem + env(safe-area-inset-bottom));   /* the last button on a page ends above the floating one */
+  background: var(--color-page);
+}
+/* The page's rounded edge. It is drawn over the page and stays put while the page scrolls under it, so the window
+ * itself still does the scrolling. */
+.app-main::before {
+  content: "";
+  position: fixed;
+  z-index: calc(var(--z-sidebar) - 1);
+  inset: var(--frame) var(--frame) var(--frame) var(--sidebar-width);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 0 0 100vmax var(--color-frame);
+  pointer-events: none;
+}
 .app-main > .container { display: flex; flex-direction: column; gap: var(--gap-section); }
 
 .page-title { font-size: var(--text-3xl); letter-spacing: var(--tracking-tight); }
-.page > .page-title, .page > .stack > .page-title { margin-bottom: var(--gap-section); }
+.page > .page-title { margin-bottom: var(--gap-section); }
 .lede { margin-top: var(--space-2); color: var(--color-text-secondary); font-size: var(--text-lg); }
-
-/* The section bar, the header's second row on every page: the tabs, and the app's tools
- * (src/web/components/page-tools.js) at the right end. */
-.section-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-5); padding-bottom: var(--section-bar-inset); }
-.section-tabs { display: flex; flex-wrap: wrap; gap: var(--space-1); }
-.page-tools { display: flex; flex: none; align-items: center; gap: var(--space-1); margin-left: auto; }
-
-/* One look for a tab and for a tool beside it. */
-.tab-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-2);
-  min-height: var(--control-height);
-  padding: 0 var(--space-4);
-  border: 0;
-  border-radius: var(--radius-pill);
-  background: transparent;
-  color: var(--color-text-secondary);
-  font-size: var(--text-md);
-  white-space: nowrap;
-  transition: background-color var(--duration-fast), color var(--duration-fast), opacity var(--duration-fast);
-}
-.tab-button svg.i { width: 0.9375rem; height: 0.9375rem; }
-@media (hover: hover) { .tab-button:hover:not(:disabled) { color: var(--color-text); text-decoration: none; } }
-.tab-button:active:not(:disabled) { background: var(--color-fill); transition-duration: var(--duration-press); }
-.tab-button[aria-current="page"] { background: var(--color-fill); color: var(--color-text); }
-.tab-button:disabled { opacity: 0.4; cursor: default; }
-
-@media (width < 80rem) {
-  /* No room for every name on one line: the tools keep their icons, and their names as tooltips. */
-  .page-tools .tab-button { width: var(--control-height); padding: 0; }
-  .page-tools .tab-button span { display: none; }
-}
-@media (width < 56rem) {
-  .section-tabs { gap: 0; }
-  .section-tabs .tab-button { padding-inline: var(--space-3); }
-}
 
 /* Only what needs attention, each item a link to where it is fixed. The strip stays gray;
  * the words are red only when something is actually broken. */
@@ -143,10 +66,10 @@
   padding-right: var(--space-3);
   color: var(--color-accent-text);
   font-size: var(--text-lg);
+  transition: opacity var(--duration-fast);
 }
 .back-link svg.i { width: 1.5rem; height: 1.5rem; stroke-width: 2.2; }
 .back-link span { max-width: 14rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.back-link { transition: opacity var(--duration-fast); }
 @media (hover: hover) { .back-link:hover { text-decoration: none; opacity: 0.75; } }
 .back-link:active { opacity: 0.5; transition-duration: var(--duration-press); }
 
@@ -154,11 +77,11 @@
 .fab {
   position: fixed;
   z-index: var(--z-fab);
-  /* Its right edge is the page column's (.container), also on a window wider than the column. */
-  right: max(var(--gutter), env(safe-area-inset-right), (100% - var(--content-width)) / 2);
+  right: calc(var(--frame) + var(--gutter));
   bottom: max(var(--space-5), env(safe-area-inset-bottom));
   display: grid;
   place-items: center;
+  isolation: isolate;
   width: 3.25rem;
   height: 3.25rem;
   border: 0;
@@ -166,9 +89,9 @@
   background: var(--color-accent);
   color: var(--color-on-accent);
   box-shadow: var(--shadow-overlay);
+  transition: background-color var(--duration-fast);
 }
 .fab svg.i { width: 1.375rem; height: 1.375rem; }
-.fab { isolation: isolate; transition: background-color var(--duration-fast); }
 @media (hover: hover) { .fab:hover { background: var(--color-accent-hover); } }
 .fab:active { background: var(--color-accent-press); transition-duration: var(--duration-press); }
 
@@ -197,10 +120,6 @@
 .empty-state--small { min-height: 0; padding: var(--space-6) var(--space-4); font-size: var(--text-base); }
 
 @media (width < 47.5rem) {
-  /* The tabs stay on one line and scroll sideways if they must; the tools take the line under them. */
-  .section-bar .section-tabs { flex: 0 0 calc(100% + 2 * var(--gutter)); }
-  .section-tabs { flex-wrap: nowrap; margin-inline: calc(-1 * var(--gutter)); padding-inline: var(--gutter); overflow-x: auto; scrollbar-width: none; }
-  .section-tabs .tab-button { flex: none; }
   .page-title { font-size: 1.75rem; }
   .fab { width: 3rem; height: 3rem; }
 }

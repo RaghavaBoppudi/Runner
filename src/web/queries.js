@@ -1,10 +1,10 @@
 // Read-only queries shared by several dashboard pages. Page-specific queries live with their page.
 import { db } from '../core/db.js';
-import { queueStatus } from '../mail/mailer.js';
+import { queueStatus } from '../mail/queue.js';
 import '../recruiters/phones.js';   // makes recruiter_phones_typed, read below
 import '../gmail/recruiter-audit.js';   // makes recruiter_contacts, read below
+import { shownDraftsSql } from '../core/listing-window.js';
 import { toldPlaces } from '../gmail/told/store.js';
-import { recentSql } from '../core/listing-window.js';
 
 /** One number from a `SELECT COUNT(*) n …` query. */
 export const count = (sql, ...params) => db.prepare(sql).get(...params).n;
@@ -26,11 +26,11 @@ export function invalidateCounts() { cached = null; }
 /** { queue: the mailer's status, pending: emails waiting on you (what the Queue lists), failed: sends that failed }. */
 export function counts() {
   if (cached && Date.now() - cachedAt < 2_000) return cached;
-  const recent = recentSql('j.');   // Recent listings only: the same drafts the Queue shows
+  const shown = shownDraftsSql();
   const open = db.prepare(`
     SELECT COUNT(*) pending, coalesce(SUM(a.status = 'failed'), 0) failed
     FROM applications a JOIN jobs j ON j.id = a.job_id
-    WHERE a.status IN ('draft','held','failed') AND (a.status != 'draft' OR j.source = 'manual' OR ${recent.sql})`).get(...recent.params);
+    WHERE a.status IN ('draft','held','failed') AND ${shown.sql}`).get(...shown.params);
   cached = { queue: queueStatus(), pending: open.pending, failed: open.failed };
   cachedAt = Date.now();
   return cached;

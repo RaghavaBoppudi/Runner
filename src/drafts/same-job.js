@@ -2,11 +2,12 @@
 // have met a job, by how alike the descriptions are, so a draft or a Dice posting can say so. Nothing is hidden or held:
 // each vendor is a separate chance, and only you can tell whether two of them would submit you to the same client.
 import { config } from '../core/config.js';
-import { db, fmtLocal } from '../core/db.js';
-import { recentSql } from '../core/listing-window.js';
-import { similarityAtLeast } from './rules.js';
+import { db } from '../core/db.js';
+import { shownDraftsSql } from '../core/listing-window.js';
+import { ago, DAY } from '../core/time.js';
+import { similarityAtLeast } from './similarity.js';
 
-const since = () => fmtLocal(new Date(Date.now() - config.sameJobDays * 86_400_000));
+const since = () => ago(config.sameJobDays * DAY);
 
 /** The rows whose description matches this job's, in the order given, each with `alike` (70–100, a percentage). */
 function alikeRows(job, rows) {
@@ -38,10 +39,10 @@ export function emailedElsewhere(job, address = '') {
 
 /** Drafts from other recruiters, waiting in Drafts right now, for what looks like this job. */
 export function waitingElsewhere(job, address) {
-  const recent = recentSql('j.');   // only drafts the Queue shows
+  const shown = shownDraftsSql();
   const rows = db.prepare(`SELECT a.id, j.jd_text FROM applications a JOIN jobs j ON j.id = a.job_id
                            WHERE a.status IN ('draft','held','failed') AND a.job_id != ? AND lower(a.to_email) != lower(?)
-                             AND (a.status != 'draft' OR j.source = 'manual' OR ${recent.sql}) ORDER BY a.id DESC`).all(job.id, address, ...recent.params);
+                             AND ${shown.sql} ORDER BY a.id DESC`).all(job.id, address, ...shown.params);
   return alikeRows(job, rows);
 }
 

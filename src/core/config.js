@@ -3,19 +3,19 @@
 //   Settings page   everything a person would change (setting-defs.js); saved in the database, applied by settings.js
 //   this file       fixed values, chosen once: pacing, repost checks, how often to look for postings
 import { existsSync, mkdirSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
+import { appPassword, loginFrom } from './env-file.js';
 import { mailServers } from './mail-providers.js';
+import { ENV_PATH, ROOT } from './paths.js';
 import { SETTINGS, settingsFromEnv } from './setting-defs.js';
 
-export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
-export const ENV_PATH = join(ROOT, '.env');
 if (existsSync(ENV_PATH)) process.loadEnvFile(ENV_PATH);
+const login = loginFrom(process.env);
 
 export const config = {
-  // .env. GMAIL_USER / GMAIL_APP_PASSWORD are the names older installs used.
-  mailUser:     process.env.MAIL_USER || process.env.GMAIL_USER || '',
-  mailPassword: (process.env.MAIL_APP_PASSWORD || process.env.GMAIL_APP_PASSWORD || '').replace(/\s+/g, ''),
+  // .env
+  mailUser:     login.user,
+  mailPassword: appPassword(login.password),
   // Needed before the database opens, so these can't be in Settings. Set them only to run a second copy of Runner.
   port:         Number(process.env.PORT) || 7892,
   dataDir:      process.env.DATA_DIR || join(ROOT, 'data'),

@@ -36,7 +36,7 @@ Runner starts. Keep the Terminal window open while you use it. Press Ctrl-C to s
 **Runner starts in Dry run**: approved emails go through every step but aren't sent. When you're ready:
 
 1. In Settings, click **Send Test** to email yourself a sample. This one is really sent, even in Dry run.
-2. Turn **Dry run** off.
+2. In Settings → Sending, change **Dry run** to **Send it**.
 
 ## How it works
 
@@ -47,19 +47,19 @@ Runner starts. Keep the Terminal window open while you use it. Press Ctrl-C to s
 3. **Draft.** It fills in your email template and attaches that resume.
 4. **Approve.** You can change the resume, recipient, subject or text, then approve or skip.
 5. **Send.** Emails go out one at a time, usually 1 to 2 minutes apart, after a last check against your
-   [sending limits](#sending-limits). With **Drafts mode** on, they are saved to your mailbox's Drafts for you to send
-   yourself.
+   [sending limits](#sending-limits). Or choose **Save to Gmail Drafts** in Settings →
+   Sending, and they are saved to your mailbox's Drafts for you to send yourself.
 
 ## The dashboard
 
 | Page | What it's for |
 |---|---|
 | **Drafts** | Review, edit, approve or skip emails. |
-| **Sent** | Every email as it went out, plus the ones you skipped and the ones that failed or expired. |
+| **Sent** | Every email as it went out, plus the ones you skipped and the ones that failed or expired. Open one to get back to its listing on Nvoids or Dice, or to read the saved job description. |
 | **Boards** | Dice jobs with no recruiter email, for you to apply to there (a job posted again and again is one row), and ready-made searches on Dice, Insight Global, Indeed and Monster. |
 | **Recruiters** | Recruiters you've been in touch with: your emails to them, their phone number and where things stand. |
 | **Submissions** | Right-to-represent (RTR) requests from recruiters, and which documents you've sent them. Exports to CSV. |
-| **Settings** | Your details, sending, limits, job sources, resumes, blocked recruiters, updates and CSV exports. |
+| **Settings** | Your details, sending, limits, job sources, resumes, blocked recruiters and CSV exports. |
 
 - **Add a job yourself:** paste its description anywhere on a page, or click the pen button. Runner warns you if you've
   already applied.
@@ -69,8 +69,8 @@ Runner starts. Keep the Terminal window open while you use it. Press Ctrl-C to s
 ### With Gmail
 
 Runner also reads your mail, without changing it, to fill in Recruiters and Submissions. It notes where you've told each
-recruiter you live, and warns you when a new job is in a different city. It checks on its own; to read new mail now, click **Scan Gmail** (the
-envelope at the top of every page). Other mail providers can send, but don't get these features.
+recruiter you live, and warns you when a new job is in a different city. It checks on its own; to read new mail now, click **Scan Gmail** on
+Recruiters or Submissions. Other mail providers can send, but don't get these features.
 
 ## Sending limits
 
@@ -95,13 +95,13 @@ emails that don't go out the same day expire, unless you chose to send them late
 
 ## Make it yours
 
-- **Resumes:** add or edit files in your resume folder, then click **Rescan resumes** at the top of the page to update
+- **Resumes:** add or edit files in your resume folder, then click **Rescan** on Drafts or Boards to update
   waiting drafts. The file name is the resume's name in Runner.
 - **Email wording:** edit `templates/email.txt`. Words in braces, like `{title}` and `{greeting}`, are filled in for
   each job. Runner won't send an email that mentions nvoids or a job number, or that gives the job's location in the body.
 - **Resume matching:** copy `resume-lanes.example.json` to `resume-lanes.json` and edit it. Most people won't need to.
 - **Email login:** edit `.env`, then restart Runner. Everything else is in Settings.
-- **Updates:** Settings → Updates installs new versions. Runner then stops, so run `npm start` again.
+- **Updates:** Runner doesn't check for new versions. To get one, stop it, run `git pull` and `npm install`, then `npm start`.
 
 ## Privacy
 
@@ -112,7 +112,6 @@ Runner connects only to:
 
 - **Your email provider**, to send the emails you approve and, with Gmail, to read your mail.
 - **nvoids and Dice**, to read job postings.
-- **GitHub**, to check for updates.
 - **Hugging Face**, once, to download the small AI model that helps choose between close resumes. It runs on your Mac.
 - **Anthropic**, only if you add an `ANTHROPIC_API_KEY` to `.env`. Claude then reads the text of RTR emails to fill gaps
   in Submissions. Runner removes ID numbers first and never sends attachments.
@@ -133,4 +132,5 @@ To run a second copy with its own data, use `PORT=7893 DATA_DIR=/tmp/runner npm 
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). The runner is from Microsoft's [Fluent Emoji](https://github.com/microsoft/fluentui-emoji), also MIT
+([notice](public/images/runner.LICENSE.txt)).

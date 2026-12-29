@@ -1,8 +1,8 @@
 // CSV exports of Runner's tables (Settings → Data, ⌘K, and the Recruiters page).
 import { Router } from 'express';
 import { db } from '../../core/db.js';
-import { recruiterDetails, recruiterRoster } from '../queries.js';
 import { submissionsCsv } from '../pages/submissions.js';
+import { recruiterDetails, recruiterRoster } from '../queries.js';
 
 /** An export backed by one SQL query; its columns are the query's own. */
 const sqlExport = (sql) => () => {

@@ -1,4 +1,4 @@
-// Scan Gmail, the button in the header: one scan that reads everything Runner takes from your mail. Where you told
+// Scan Gmail, the button on Recruiters and Submissions: one scan that reads everything Runner takes from your mail. Where you told
 // recruiters you live, the recruiters themselves and their phones, and Submissions. Each also runs on its own schedule.
 import { config, emailConfigured } from '../core/config.js';
 import { auditStatus, scanRecruiters } from './recruiter-audit.js';
@@ -21,7 +21,7 @@ export function scanGmail() {
     .finally(() => { scanning = null; });
 }
 
-/** What is still being read, for the header: "Scanning Gmail: submissions 5/14". '' when no scan is under way. */
+/** What is still being read, for the status line: "Scanning Gmail: submissions 5/14". '' when no scan is under way. */
 function progress() {
   if (!scanning) return '';
   const left = submissionsToCheck();

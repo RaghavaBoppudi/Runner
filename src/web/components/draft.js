@@ -4,16 +4,12 @@
 // away, then the actions. Everything on the card that depends on the chosen resume (warnings, actions, message, match
 // details) is built for every ranked resume up front and embedded as JSON, so the Resume menu swaps them instantly in
 // the browser (public/js/pages/queue.js) and the page always shows what Approve would send.
-import { rankingOf } from '../../core/db.js';
 import { recipientChoices } from '../../drafts/recipients.js';
-import { lockFor } from '../../drafts/rules.js';
-import { toldCheck } from '../../gmail/told/check.js';
-import { ccFor, getCcEmails } from '../../mail/cc.js';
 import { buildDraft } from '../../mail/compose.js';
-import { isPriority, queuedInOrder } from '../../mail/mailer.js';
-import { liveRanking } from '../../matching/resume-library.js';
-import { action, EL, esc, jsonBlock, onChange, swapLabel } from '../html.js';
-import { icon } from '../icons.js';
+import { isPriority, queuedInOrder } from '../../mail/queue.js';
+import { liveRanking, rankingOf } from '../../matching/ranking.js';
+import { action, EL, esc, jsonBlock } from '../html.js';
+import { ccChoices, heldRecipients, resumeOptions, suggestedTo, toldField, uploadButton } from './draft-fields.js';
 import { noticesForResumes } from './draft-notices.js';
 import { emailView } from './email.js';
 import { fold, jobDescription, jobHeader, manualTag, phoneField } from './job.js';
@@ -35,72 +31,6 @@ function holdChoices(app, folder) {
     same_jd_edited: [['to_draft', 'Back to Ready']],
   };
   return choices[app.hold_kind] ?? [['retry', 'Retry']];
-}
-
-/**
- * Where you told this recruiter you live (from Gmail, or typed here). Typing a city overrides Gmail; clearing it lets
- * Gmail say again. No name attribute, so Approve never sends it along with the email.
- */
-function toldField(app) {
-  const told = toldCheck(app, {})?.told ?? null;
-  const manual = told?.source === 'manual';
-  const placeholder = told && !manual ? `${told.place} (from your Gmail)` : 'City you mentioned to this recruiter, if any';
-  return `<div class="field"><label class="field__label" for="told-${app.id}">Location mentioned</label>
-    <input id="told-${app.id}" type="text" data-told="${esc(app.to_email)}" value="${esc(manual ? told.place : '')}" placeholder="${esc(placeholder)}" autocomplete="off" ${onChange('saveTold', EL)}></div>`;
-}
-
-// ── Form fields ─────────────────────────────────────────────────────────────
-
-function resumeOptions(app, ranked) {
-  const lock = lockFor(app.to_email);
-  // This draft's resume was deleted from the folder: say so, selected but not pickable, so Approve asks for another.
-  const gone = ranked.some((r) => r.folder === app.resume_folder) ? ''
-    : `<option value="" selected disabled>${esc(app.resume_folder)} (deleted from your resume folder: pick another or Re-match)</option>`;
-  return gone + ranked.map((r) => {
-    const notes = [`${r.score}%`, r === ranked[0] && 'best', r.uploaded && 'uploaded', lock && r.folder === lock.resume_folder && 'locked'].filter(Boolean).join(', ');
-    const disabled = lock && r.folder !== lock.resume_folder;
-    return `<option value="${esc(r.folder)}"${r.folder === app.resume_folder ? ' selected' : ''}${disabled ? ' disabled' : ''}>${esc(r.name ?? r.folder)} (${notes})</option>`;
-  }).join('');
-}
-
-/**
- * Upload a resume for this email only: it is scored against this job, added to the menu and picked. A "+ Add custom
- * resume" text button under the Resume menu, drawn as a <label> around the file input, so the browser opens its own
- * file chooser on the click itself. (A menu item that opened it from script did nothing in Firefox, which only lets a
- * click or a key press open a file chooser.) No name attribute, so the file is never part of what Approve sends.
- */
-const uploadButton = (app) => `<label class="btn btn--text" title="Score a .docx or .pdf against this job and use it for this email only">${icon('plus')}<span>Add custom resume</span><input type="file" class="visually-hidden" accept=".docx,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" ${onChange('uploadResume', app.id, EL)}></label>`;
-
-/**
- * A held email was approved already, so its To and Cc are shown read-only, exactly as they will go out. An open email
- * has no To or Cc on its card: both are picked on the second screen (Next), with nothing preselected.
- */
-function heldRecipients(app) {
-  const cc = app.cc_emails != null ? (app.cc_emails.split(',').filter(Boolean).join(', ') || 'None')
-    : (ccFor(app.to_email).join(', ') || 'None');
-  return `<div class="field"><label class="field__label" for="to-${app.id}">To</label><input id="to-${app.id}" type="email" value="${esc(app.to_email)}" disabled></div>
-  <div class="field"><label class="field__label" for="cc-${app.id}">Cc</label><input id="cc-${app.id}" type="text" value="${esc(cc)}" disabled></div>`;
-}
-
-/**
- * An open email shows who the draft is addressed to (from the posting, or the JD you pasted), with the company, so you
- * see it before you go on. It is read-only and only a suggestion: Next still asks you to pick the recruiter, with
- * nothing picked, so this address goes out only if you choose it there.
- */
-function suggestedTo(app, job) {
-  const c = recipientChoices(app, job).find((r) => r.address === String(app.to_email).trim().toLowerCase());
-  const who = [c?.company, c?.name].filter(Boolean).join(' · ');
-  return `<div class="field"><span class="field__label">To</span><span class="field__value">${esc(app.to_email)}${who ? ` <span class="muted">· ${esc(who)}</span>` : ''}</span></div>`;
-}
-
-/**
- * The Cc addresses the second screen offers: your saved list (Settings), plus any other address this email was set to
- * Cc before (an email you stopped and are approving again). None of them is picked: you choose one, or No Cc.
- */
-function ccChoices(app) {
-  const saved = getCcEmails();
-  const earlier = String(app.cc_emails ?? '').split(',').map((s) => s.trim()).filter((e) => e && !saved.some((x) => x.toLowerCase() === e.toLowerCase()));
-  return [...saved, ...earlier].sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
 }
 
 const keywordsHtml = (r) => {

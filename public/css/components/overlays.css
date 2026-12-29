@@ -26,7 +26,7 @@ dialog[open]::backdrop { animation: backdrop-in var(--duration-medium) ease-out;
 .dialog__text .select { width: 100%; }
 .dialog__buttons { display: flex; flex-flow: row-reverse wrap; gap: var(--space-3); padding: 0 var(--space-6) var(--space-6); }
 
-/* Approve's second screen (pickRecipients in public/js/ui/dialogs.js): recruiter rows, company first, then the Cc. */
+/* Approve's second screen (public/js/ui/recipient-picker.js): recruiter rows, company first, then the Cc. */
 .dialog--pick { width: 33.75rem; }
 .pick { display: flex; flex-direction: column; gap: var(--space-3); max-height: calc(100dvh - 10rem); overflow-y: auto; padding: var(--space-6) var(--space-6) var(--space-5); }   /* one scroll for both groups; the buttons stay in view */
 .pick__title { font-size: var(--text-xl); letter-spacing: var(--tracking-tight); }

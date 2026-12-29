@@ -1,9 +1,10 @@
 // Postings: every posting Runner has read, with what it decided, filterable by day, outcome and text.
 import { db } from '../../core/db.js';
-import { libraryNames, liveRanking } from '../../matching/resume-library.js';
+import { inQueue } from '../../drafts/status.js';
+import { libraryNames, liveRanking, rankingOf } from '../../matching/ranking.js';
 import { postingLink } from '../components/job.js';
-import { pageAnchor, pageSize, rowsCard, showOlder, titleBar } from '../components/lists.js';
-import { postedWhen } from '../format.js';
+import { pageAnchor, pageSize, rowsCard, showOlder, titleBar, trimToPage } from '../components/lists.js';
+import { jobLocation, postedWhen } from '../format.js';
 import { action, EL, esc, joinParts, swapLabel } from '../html.js';
 import { likeTerm, searchTerms } from '../queries.js';
 
@@ -37,11 +38,10 @@ const DAYS = {
 const SEARCHABLE = `lower(coalesce(title,'') || ' ' || coalesce(company,'') || ' ' || coalesce(recruiter_email,'') || ' ' || coalesce(recruiter_name,'') || ' ' ||
   coalesce(location_jd, location_listed, '') || ' ' || coalesce(status_reason,'') || ' ' || id)`;
 
-const OPEN_IN_QUEUE = new Set(['draft', 'held', 'failed', 'queued']);
-export const emailLink = (appId, appStatus) => (OPEN_IN_QUEUE.has(appStatus) ? `<a href="/queue?open=${appId}">Open in Queue</a>` : `<a href="/sent?open=${appId}">View Email</a>`);
+export const emailLink = (appId, appStatus) => (inQueue(appStatus) ? `<a href="/queue?open=${appId}">Open in Drafts</a>` : `<a href="/sent?open=${appId}">View Email</a>`);
 
 function postingRow(r, i, names) {
-  const ranking = liveRanking(JSON.parse(r.app_ranking_json ?? r.ranking_json ?? '[]'), names);
+  const ranking = liveRanking(rankingOf({ ranking_json: r.app_ranking_json ?? r.ranking_json }), names);
   const chosen = ranking.find((x) => x.folder === r.resume_folder) ?? ranking[0];
   const score = r.app_match_score ?? r.match_score;
   const missing = r.status === 'low_match' && chosen?.missing?.length
@@ -49,7 +49,7 @@ function postingRow(r, i, names) {
   const anyway = r.status === 'low_match'
     ? ` <button type="button" class="btn btn--small" ${action('applyAnyway', r.id, EL)} title="Add it to Ready with your best resume, whatever the match. It still waits for you to approve.">${swapLabel('Apply Anyway', 'Adding…')}</button>` : '';
   const links = `${r.app_id ? emailLink(r.app_id, r.app_status) : ''}${anyway}`;
-  const meta = joinParts([`#${r.id}`, esc(postedWhen(r).replace(/^posted /, '')), r.company && esc(r.company), (r.location_jd || r.location_listed) && esc(r.location_jd || r.location_listed), r.recruiter_email && esc(r.recruiter_email)]);
+  const meta = joinParts([`#${r.id}`, esc(postedWhen(r).replace(/^posted /, '')), r.company && esc(r.company), jobLocation(r) && esc(jobLocation(r)), r.recruiter_email && esc(r.recruiter_email)]);
   return `<div class="setting"${pageAnchor(i, STEP)}><span class="setting__text">
   <span class="row-title">${postingLink(r)}</span>
   <span class="setting__detail">${meta}</span>
@@ -80,8 +80,7 @@ export function postingsPage({ show = '', day = 'today', q = '', limit = 0 } = {
           FROM jobs WHERE ${where} ORDER BY id DESC LIMIT ?) j
     LEFT JOIN applications a ON a.job_id = j.id
     ORDER BY j.id DESC`).all(...terms.map(likeTerm), max + 1);
-  const more = rows.length > max;
-  if (more) rows.pop();
+  const more = trimToPage(rows, max);
 
   const url = (change) => `/scraped?${new URLSearchParams({ show, day, q, ...change })}`;
   const chip = (on, href, label) => `<a href="${esc(href)}"${on ? ' aria-current="true"' : ''}>${label}</a>`;

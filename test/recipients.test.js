@@ -4,11 +4,12 @@ import { load, resumeFolder } from './helpers.js';
 
 resumeFolder('ml.docx');
 
-const { db, now, setState } = await load('core/db.js');
+const { db, setState } = await load('core/db.js');
+const { now } = await load('core/time.js');
 const { approve } = await load('drafts/actions.js');
 const { addressesIn, recipientChoices } = await load('drafts/recipients.js');
-const { readyToSend } = await load('mail/mailer.js');
-const { fmtLocal } = await load('core/db.js');
+const { readyToSend } = await load('mail/queue.js');
+const { fmtLocal } = await load('core/time.js');
 
 let n = 0;
 function draft({ source = 'manual', to = 'maya@northwind-talent.com', jd = '' } = {}) {

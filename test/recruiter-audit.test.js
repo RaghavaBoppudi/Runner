@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { load } from './helpers.js';
 
 const { db } = await load('core/db.js');
-const { auditPass, auditStatus, contactsIn, isJobEmail } = await load('gmail/recruiter-audit.js');
+const { auditPass, auditStatus } = await load('gmail/recruiter-audit.js');
+const { contactsIn, isJobEmail } = await load('gmail/job-email.js');
 const { isAutomated } = await load('gmail/messages.js');
 
 const ME = 'me@example.com';

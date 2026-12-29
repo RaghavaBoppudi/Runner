@@ -5,9 +5,10 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync,
 import { basename, extname, join, resolve as resolvePath } from 'node:path';
 import { config } from '../core/config.js';
 import { logEvent } from '../core/db.js';
+import { isResumeFile } from '../core/paths.js';
 import { chunk, embed } from './embeddings.js';
-import { countTerms } from './matcher.js';
 import { resumeText } from './resume-text.js';
+import { countTerms } from './terms.js';
 
 const cache = new Map(); // path → parsed resume data for this process
 const inFlight = new Map(); // path → shared promise, so concurrent jobs load a resume only once
@@ -20,24 +21,12 @@ export function listResumeFiles() {
   if (!existsSync(config.resumesDir)) return [];
   const byName = new Map();
   for (const d of readdirSync(config.resumesDir, { withFileTypes: true })) {
-    const ext = extname(d.name).toLowerCase();
-    if (!d.isFile() || d.name.startsWith('~$') || (ext !== '.docx' && ext !== '.pdf')) continue;
+    if (!d.isFile() || !isResumeFile(d.name)) continue;
     const name = basename(d.name, extname(d.name));
-    if (byName.has(name) && ext === '.pdf') continue;
+    if (byName.has(name) && /\.pdf$/i.test(d.name)) continue;
     byName.set(name, { folder: name, name, path: join(config.resumesDir, d.name) });
   }
   return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
-}
-
-// The resume names in the folder right now, for liveRanking.
-export const libraryNames = () => new Set(listResumeFiles().map(f => f.folder));
-
-// A ranking is saved when a job is matched (a draft's Resume menu, a Dice posting's pick), so it still lists a resume you
-// have since deleted from the folder until a re-match reaches that job: Rescan resumes works through drafts in the
-// background, and skips postings outside Recent listings only. Read rankings through this so a deleted resume never
-// shows up again or gets picked. Uploaded resumes stay while their file does.
-export function liveRanking(ranking, names = libraryNames()) {
-  return (ranking ?? []).filter(r => (r.uploaded ? Boolean(r.path) && existsSync(r.path) : names.has(r.folder)));
 }
 
 export async function loadResume(info) {

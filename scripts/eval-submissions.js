@@ -10,7 +10,8 @@
 // Reads data/runner.db (or DATA_DIR); sends nothing anywhere.
 import { readFileSync } from 'node:fs';
 import { loadSettings } from '../src/core/settings.js';
-import { submissionRows } from '../src/mail/submissions.js';
+import { submissionRows } from '../src/gmail/submissions/rows.js';
+import { ROLE_NOT_NAMED } from '../src/gmail/submissions/rtr.js';
 
 loadSettings();
 const file = process.argv[2];
@@ -71,7 +72,7 @@ const look = [];
 for (const { s, r } of matched) {
   const ai = r.ai ? JSON.parse(r.ai) : null;
   const runner = {
-    role: { rules: r.role_rules === 'Role not named' ? '' : r.role_rules, claude: ai?.role ?? null },
+    role: { rules: r.role_rules === ROLE_NOT_NAMED ? '' : r.role_rules, claude: ai?.role ?? null },
     location: { rules: r.role_location || r.job_location || '', claude: ai?.role_location ?? null },
     phone: { rules: r.phone ?? '', claude: null },
     i94: { rules: r.status ?? '', claude: ai ? (ai.i94 ? `i94 ${ai.i94}` : '') : null },

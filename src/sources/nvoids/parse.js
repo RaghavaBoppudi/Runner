@@ -58,7 +58,7 @@ export function parseListing(html) {
   const jobs = [];
   const seen = new Set();
   const isDetail = (_, a) => DETAIL_LINK.test($(a).attr('href') ?? '');
-  let kinds = { old: 0, new: 0 };
+  const kinds = { old: 0, new: 0 };
   // Only rows that directly hold the link — the page nests tables, so outer rows would repeat every job.
   $('tr').filter((_, tr) => $(tr).children('td').find('a').filter(isDetail).length && !$(tr).find('tr').length).each((_, tr) => {
     const a = $(tr).find('a').filter(isDetail).first();

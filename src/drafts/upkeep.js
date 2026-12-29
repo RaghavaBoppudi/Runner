@@ -1,20 +1,21 @@
 // Keeping unapproved drafts current at startup and after a settings change: the wording and the filters.
-import { db, logEvent, rankingEntry, setJobStatus, updateApp } from '../core/db.js';
-import { buildDraft } from '../mail/compose.js';
+import { db, logEvent, setJobStatus, updateApp } from '../core/db.js';
 import { classify } from '../matching/filters.js';
+import { rankingEntry } from '../matching/ranking.js';
+import { bodyEdited, rewrittenText } from './draft-text.js';
 import { jobOf } from './open-draft.js';
 
-// Drafts you haven't approved yet carry no edits (edits are saved on approve), so after the template
-// changes they are simply rebuilt with the current wording. Called at startup.
-export function refreshDrafts({ keepEdited = false } = {}) {
+// Rebuilds waiting drafts with the current template and your current details, at startup and after those are saved in
+// Settings. Text you edited is kept: edits are saved on Approve, so a draft you approved and then stopped can carry some.
+export function refreshDrafts() {
   let n = 0;
   for (const app of db.prepare(`SELECT * FROM applications WHERE status = 'draft'`).all()) {
-    if (keepEdited && app.body !== app.auto_body) continue;
+    if (bodyEdited(app)) continue;
     const entry = rankingEntry(app, app.resume_folder);
-    const d = buildDraft(jobOf(app), entry, { thin: Boolean(app.thin) });
-    if (d.body === app.body && d.subject === app.subject) continue;
-    updateApp(app.id, { subject: d.subject, body: d.body, auto_body: d.body });
-    n++;
+    const text = rewrittenText(app, jobOf(app), entry);
+    if (Object.entries(text).every(([column, value]) => app[column] === value)) continue;
+    updateApp(app.id, text);
+    if (text.body !== app.body || text.subject !== app.subject) n++;
   }
   if (n) logEvent('info', 'drafts_refreshed', null, `Rewrote ${n} unapproved draft(s) with the current email template`);
   return n;

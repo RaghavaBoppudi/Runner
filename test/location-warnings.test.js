@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { load } from './helpers.js';
 
-const { db, now } = await load('core/db.js');
+const { db } = await load('core/db.js');
+const { now } = await load('core/time.js');
 const { cityState, jobPlaces, samePlace } = await load('text/place.js');
 const { toldCheck } = await load('gmail/told/check.js');
 const { extractLocation } = await load('text/posting.js');

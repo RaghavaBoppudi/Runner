@@ -52,7 +52,7 @@ export function htmlToText(html) {
   return $('#d').text().replace(/ /g, ' ').replace(/[ \t]+/g, ' ').split('\n').map(l => l.trim()).join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
-// A job page → { title, company, jd_text, location_jd, posted_utc, recruiter_email, recruiter_name, employment } or null
+// A job page → { title, company, jd_text, location_jd, posted_utc, recruiter_email, recruiter_name } or null
 // when the page has no JobPosting.
 export function parseDiceJob(html) {
   const $ = cheerio.load(html);
@@ -80,6 +80,5 @@ export function parseDiceJob(html) {
     posted_utc: Number.isFinite(posted) ? new Date(posted).toISOString() : null,
     recruiter_email: email,
     recruiter_name: email ? signatureName(jd) : '',
-    employment: clean(post.employmentType),
   };
 }
