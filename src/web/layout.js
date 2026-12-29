@@ -7,6 +7,7 @@ import { config, emailConfigured } from '../core/config.js';
 import { getState } from '../core/db.js';
 import { updateStatus } from '../core/updates.js';
 import { rematchStatus } from '../drafts/rematch.js';
+import { scanStatus } from '../gmail/scan.js';
 import { DICE_PROBLEM } from '../sources/dice/watcher.js';
 import { activityHeatmap } from './components/activity-heatmap.js';
 import { pageTools } from './components/page-tools.js';
@@ -68,6 +69,7 @@ function header(page, c) {
   <div class="app-header__actions">
     ${c.queue.dryRun ? '<a class="pill pill--warn" href="/settings" title="Approved emails go through every step, but nothing is really sent. Turn it off in Settings.">Dry run</a>' : ''}
     ${rematchProgress()}
+    <span class="pill" data-scan-progress>${esc(scanStatus().progress)}</span>
     <span class="pill js-refresh-status" role="status"></span>
   </div>
   <button type="button" class="header-search" data-open-palette aria-keyshortcuts="Meta+K" title="Search and commands (⌘K)">${icon('search')}<span>Search…</span></button>

@@ -15,6 +15,20 @@ try {
   }
 } catch { /* storage blocked: always start at home */ }
 
+// A pressed tab is marked as the current one at once, and stays so while its page loads. Otherwise its pill lights up on
+// the press, fades on release and lights up again with the new page, which looks like a double click.
+const currentTab = document.querySelector('a.tab-button[aria-current="page"]');
+function markTab(tab) {
+  for (const other of document.querySelectorAll('a.tab-button[aria-current="page"]')) other.removeAttribute('aria-current');
+  tab?.setAttribute('aria-current', 'page');
+}
+document.addEventListener('click', (event) => {
+  const tab = closest(event.target, 'a.tab-button');
+  if (tab && plainClick(event)) markTab(tab);
+});
+// Back to this page, kept by the browser as it was left: its own tab is the current one again.
+addEventListener('pageshow', (event) => { if (event.persisted) markTab(currentTab); });
+
 // Back links: when the link is the page you just came from, go back in history instead, so that page returns as you
 // left it (scroll position, open folds, filters). Otherwise it is an ordinary link.
 document.addEventListener('click', (event) => {

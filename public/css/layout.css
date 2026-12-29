@@ -154,7 +154,8 @@
 .fab {
   position: fixed;
   z-index: var(--z-fab);
-  right: max(var(--space-5), env(safe-area-inset-right));
+  /* Its right edge is the page column's (.container), also on a window wider than the column. */
+  right: max(var(--gutter), env(safe-area-inset-right), (100% - var(--content-width)) / 2);
   bottom: max(var(--space-5), env(safe-area-inset-bottom));
   display: grid;
   place-items: center;

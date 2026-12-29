@@ -1,5 +1,5 @@
 // Scan Gmail (the page tools, ⌘K): one scan for recruiters, submissions and the locations you mentioned. It runs on the server;
-// the button pulses until it is done, also on a page opened meanwhile.
+// until it is done the button pulses and the header says how far it is, also on a page opened meanwhile.
 import { getJSON, post } from '../core/api.js';
 import { alert } from './dialogs.js';
 import { say } from './refresh.js';
@@ -15,6 +15,8 @@ function setBusy(busy) {
   }
 }
 
+const showProgress = (text) => { for (const el of document.querySelectorAll('[data-scan-progress]')) el.textContent = text; };
+
 /** Something typed on the page that a reload would lose: a field in use, or a filter. */
 const typing = () => Boolean(document.activeElement?.matches('input, textarea, select'))
   || [...document.querySelectorAll('[data-filter]')].some((filter) => filter.value);
@@ -24,6 +26,7 @@ function watch() {
   timer = setInterval(async () => {
     let status;
     try { status = await getJSON('/api/gmail-scan'); } catch { return; }   // try again next time
+    showProgress(status.progress);
     if (status.scanning) return;
     clearInterval(timer);
     setBusy(false);
@@ -36,8 +39,9 @@ function watch() {
 
 export async function scanGmail() {
   setBusy(true);
+  showProgress('Scanning Gmail…');
   const reply = await post('/api/gmail-scan');
-  if (!reply.ok) { setBusy(false); alert(reply.error || 'Could not scan Gmail.'); return; }
+  if (!reply.ok) { setBusy(false); showProgress(''); alert(reply.error || 'Could not scan Gmail.'); return; }
   watch();
 }
 

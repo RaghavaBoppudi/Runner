@@ -27,6 +27,7 @@ const BATCH = 100, PER_PASS = 500, LOOKUPS_PER_PASS = 20;
 const CATCH_UP_SECONDS = 5, IDLE_MINUTES = 15;   // short waits while the first read is still going
 const KEEP_LOOKING_DAYS = 14;      // an RTR is looked at again (documents, I-94 back and forth) for this long
 const RECHECK_MINUTES = 30;
+const recentSince = () => fmtLocal(new Date(Date.now() - KEEP_LOOKING_DAYS * 86_400_000));
 // Your own addresses: mailbox, sender, and other addresses of yours the recruiter audit learned. Not the Cc list: RTRs
 // from your recruiters are kept too, and sorted at read time (submissionRows), so adding or removing someone in
 // Settings → Cc re-sorts the page at once, with nothing to re-read.
@@ -126,10 +127,9 @@ export async function submissionsPass(client, { mine = selves(), cc = ccSet(), t
   const more = uids.length > todo.length || await sentPass(client, { mine, cc, takeTurns });
   if (!more) setState(STATE.done, now());
 
-  const recent = fmtLocal(new Date(Date.now() - KEEP_LOOKING_DAYS * 86_400_000));
   const stale = fmtLocal(new Date(Date.now() - RECHECK_MINUTES * 60_000));
   const pending = db.prepare(`SELECT * FROM submissions WHERE checked_at IS NULL OR (last_at >= ? AND checked_at <= ?)
-                              ORDER BY last_at DESC LIMIT ?`).all(recent, stale, LOOKUPS_PER_PASS);
+                              ORDER BY last_at DESC LIMIT ?`).all(recentSince(), stale, LOOKUPS_PER_PASS);
   for (const sub of pending) {
     await lookUp(client, sub, mine);   // several seconds each
     await takeTurns();
@@ -151,7 +151,9 @@ const reader = backgroundReader({
 });
 export const startSubmissions = reader.start;
 /**
- * Its part of Scan Gmail (../scan.js): reads new RTRs, and looks again at every RTR already found for your replies,
- * documents and the role (what changed in those threads since).
+ * Its part of Scan Gmail (../scan.js): reads new RTRs, and looks again at the RTRs of the last KEEP_LOOKING_DAYS for your
+ * replies, documents and the role. Older ones are left as they are: each look takes seconds, and little changes in them.
  */
-export const scanSubmissions = () => reader.scan(() => db.exec(`UPDATE submissions SET checked_at = NULL`));
+export const scanSubmissions = () => reader.scan(() => db.prepare(`UPDATE submissions SET checked_at = NULL WHERE last_at >= ?`).run(recentSince()));
+/** How many RTRs are still waiting for a look. */
+export const submissionsToCheck = () => db.prepare(`SELECT COUNT(*) n FROM submissions WHERE checked_at IS NULL`).get().n;

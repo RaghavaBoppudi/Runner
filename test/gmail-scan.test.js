@@ -14,7 +14,7 @@ Object.assign(ImapFlow.prototype, {
 });
 Object.defineProperty(ImapFlow.prototype, 'usable', { get: () => true, set() {} });
 
-const { getState, setState } = await load('core/db.js');
+const { db, fmtLocal, getState, setState } = await load('core/db.js');
 const { startRecruiterAudit } = await load('gmail/recruiter-audit.js');
 const { startSubmissions } = await load('gmail/submissions/scanner.js');
 const { scanGmail, scanStatus } = await load('gmail/scan.js');
@@ -36,6 +36,21 @@ test('one scan reads recruiters, submissions and locations, and a second click j
   assert.equal(searches.filter((q) => q.startsWith('{rtr')).length, 1, 'submissions');
   for (const key of ['told_sweep_at', 'recruiter_audit_done_at', 'submissions_done_at']) assert.ok(getState(key, ''), key);
   assert.equal(scanStatus().error, '');
+});
+
+test('a scan looks again only at the RTRs of the last two weeks, and says how far it is', async () => {
+  const add = db.prepare(`INSERT INTO submissions (sender, role, role_key, first_at, last_at, checked_at, updated_at) VALUES (:sender, 'AI Engineer', 'aiengineer', :at, :at, 'before', 'before')`);
+  const daysAgo = (days) => fmtLocal(new Date(Date.now() - days * 86_400_000));
+  add.run({ sender: 'new@acme-staffing.com', at: daysAgo(3) });
+  add.run({ sender: 'old@acme-staffing.com', at: daysAgo(40) });
+  scanGmail();
+  assert.equal(scanStatus().progress, 'Scanning Gmail: locations, recruiters, submissions 0/1');
+  assert.match(layout('recruiters', ''), /data-scan-progress>Scanning Gmail: /, 'a page opened meanwhile says it too');
+  await finished();
+  assert.equal(scanStatus().progress, '');
+  const checked = (sender) => db.prepare(`SELECT checked_at FROM submissions WHERE sender = ?`).get(sender).checked_at;
+  assert.notEqual(checked('new@acme-staffing.com'), 'before');
+  assert.equal(checked('old@acme-staffing.com'), 'before');
 });
 
 test('a scan that fails ends, and says why', async () => {
