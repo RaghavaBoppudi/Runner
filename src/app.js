@@ -8,7 +8,7 @@ import { loadSettings } from './core/settings.js';
 import { now } from './core/time.js';
 import { collapseOpenReposts } from './drafts/open-reposts.js';
 import { clearStaleRematch } from './drafts/rematch.js';
-import { purgeOffTargetDrafts, refreshDrafts } from './drafts/upkeep.js';
+import { purgeOffTargetDrafts, refreshDrafts, renameMisread } from './drafts/upkeep.js';
 import { startRecruiterAudit } from './gmail/recruiter-audit.js';
 import { startSubmissions } from './gmail/submissions/scanner.js';
 import { startToldScanner } from './gmail/told/scanner.js';
@@ -28,6 +28,7 @@ const stuck = db.prepare(`UPDATE applications SET status = 'failed', error = 'In
 if (stuck.changes) logEvent('warn', 'recovered', null, `${stuck.changes} send(s) were interrupted; marked failed for you to check`);
 
 purgeOffTargetDrafts();
+renameMisread();
 const collapsed = collapseOpenReposts();
 if (collapsed.length) logEvent('info', 'reposts_collapsed', null, `Removed ${collapsed.length} repeated listing(s) from Drafts (nvoids reposts of a job already there)`, collapsed);
 refreshDrafts();

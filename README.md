@@ -61,7 +61,7 @@ Runner starts. Keep the Terminal window open while you use it. Press Ctrl-C to s
 | **Submissions** | Right-to-represent (RTR) requests from recruiters, and which documents you've sent them. Exports to CSV. |
 | **Settings** | Your details, the runner in the logo (girl, boy or neutral), sending, limits, job sources, resumes, blocked recruiters and CSV exports. |
 
-- **Add a job yourself:** paste its description anywhere on a page, or click the pen button. Runner warns you if you've
+- **Add a job yourself:** paste its description anywhere on a page, or click **New email**. Runner warns you if you've
   already applied.
 - **Search or run a command:** press ⌘K.
 - **Fix a phone number:** type it on the recruiter's page or in Submissions. Runner won't overwrite it.

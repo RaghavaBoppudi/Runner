@@ -19,7 +19,7 @@ import { cleanPhone, setTypedPhone, typedPhoneFor } from '../recruiters/phones.j
 import { EMAILS, NOT_RECRUITER } from '../text/patterns.js';
 import { extractPhone } from '../text/phone.js';
 import { extractLocation, jdHash, signatureName } from '../text/posting.js';
-import { FIELD_LABEL, isGreeting, roleTitle, stripHiring } from '../text/role.js';
+import { titleOf } from '../text/role.js';
 
 const MANUAL_START = 1001;
 
@@ -87,9 +87,7 @@ function nextManualId() {
 }
 
 const cleanText = (raw) => String(raw ?? '').replace(/\r/g, '').replace(/\u00a0/g, ' ').trim();
-// The first short line that could be a role, as a fallback headline for roleTitle.
-const firstLine = (jd) => jd.split('\n').map(l => stripHiring(l.trim())).find(l => l.length >= 3 && l.length <= 90 && !isGreeting(l) && !FIELD_LABEL.test(l)) ?? '';
-const readTitle = (fields, jd) => String(fields.title ?? '').trim() || roleTitle({ title: firstLine(jd), jd_text: jd });
+const readTitle = (fields, jd) => String(fields.title ?? '').trim() || titleOf(jd);
 const readLocation = (fields, jd) => String(fields.location ?? '').trim() || extractLocation(jd);
 // Only a posting that got an email (sent, in your Queue, or one you skipped) counts as a duplicate. One that Runner
 // read on nvoids and dropped itself (filtered out, low match) never reached you, so pasting it is not a repeat.

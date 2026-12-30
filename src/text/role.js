@@ -32,6 +32,8 @@ const HAS_PLACE = new RegExp(String.raw`(?:^|[\s,/(])(?:${LOOSE_CODES})(?=$|[\s,
 const isNoise = (p) => NOISE.test(p.trim()) || HAS_PLACE.test(p);
 const NAMES_ROLE_RE = new RegExp(String.raw`\b(?:${ROLE_WORDS})\b`, 'i');
 export const NAMES_ROLE = (s) => NAMES_ROLE_RE.test(s);
+/** "Prompt Engineering and LLM Evaluation" is a heading inside a posting, not a role. */
+const NAMES_PERSON = (s) => NAMES_ROLE(s.replace(/\bengineering\b/gi, ''));
 
 function tidyPiece(p) {
   let s = p.trim()
@@ -45,7 +47,7 @@ function tidyPiece(p) {
     .replace(new RegExp(String.raw`\s*/\s*(?:${STATE_CODES})\s*$`), '');                                          // "AI/ML Engineer/AZ"
   s = s.replace(/["“”]/g, '');
   for (let i = 0; i < 5; i++) {   // leading filler: "Hiring for", "We are looking for a", "Job opening for", "Contract role of"
-    const next = s.replace(/^\s*(?:we\s+are|we're|i\s+am|urgent(?:ly)?|immediate(?:ly)?|hiring|need(?:ed)?|looking|requirement|job\s+openings?|openings?|only|for|of|an?|the|contract|role|position)\b[\s:,-]*/i, '');
+    const next = s.replace(/^\s*(?:we\s+are|we're|i\s+am|urgent(?:ly)?|immediate(?:ly)?|hiring|required|need(?:ed)?|looking|requirement|job\s+openings?|openings?|only|for|of|an?|the|contract|role|position)\b[\s:,-]*/i, '');
     if (next === s) break;
     s = next;
   }
@@ -75,7 +77,8 @@ function fixShouting(s) {
 }
 
 function cleanTitle(t) {
-  let base = String(t ?? '').replace(/\s*\(\s*/g, ' (').replace(/\s*\)\s*/g, ') ')   // "Intelligence(AI)consultant"
+  let base = String(t ?? '').replace(/^[^\w(]*\(?\d{1,2}[.)][\s\u2060]*/, '')   // "1. AI Engineer", an item in a list of openings
+    .replace(/\s*\(\s*/g, ' (').replace(/\s*\)\s*/g, ') ')   // "Intelligence(AI)consultant"
     .replace(/artificial intelligence\s*(?:\(\s*AI\s*\)|,\s*AI\b)\s*/i, 'AI ')          // "Artificial Intelligence (AI) Consultant" → "AI Consultant"
     .replace(/\bAI_ML\b/gi, 'AI/ML')
     .replace(/\s+/g, ' ').trim();
@@ -118,12 +121,20 @@ const FAMILY_TITLE = { ai: 'AI/ML Engineer', ds: 'Data Scientist', java: 'Java D
 //   2. the short line right above "Location:" ("AI/ML Engineer\nLocation: Phoenix, AZ")
 //   3. the cleaned headline, if it names a role (never a greeting)
 //   4. the first short line near the top of the JD that names a role
-//   5. the cleaned headline if it is at least not a greeting, else a neutral name for the job's family
+//   5. the cleaned headline if it is at least not a greeting
+//   6. a labelled line without a role word ("Position: AI Operations Strategist"), then a role named in a sentence
+//   7. a neutral name for the job's family
 // "We're #Hiring: Lead AI Engineer" / "#Hiring – Lead AI Engineer" / "Now hiring for AI Engineer" → "Lead AI Engineer".
 const HIRING_PREFIX = /^\W*(?:(?:we\s*(?:'|’)?\s*re|we\s+are|now|currently)\s+#?hiring|#hiring|hiring)\b\s*(?:for\s+(?:an?\s+)?)?[:!\-–—|]*\s*/i;
 export const stripHiring = (s) => { const t = String(s ?? '').trim(); const r = t.replace(HIRING_PREFIX, ''); return r && r !== t && NAMES_ROLE(r) ? r : t };
 // A JD field label, never a role: "Location: Houston, TX", "Hire Type: Contract", "Overall Exp: 9 years".
 export const FIELD_LABEL = /^\W*(?:job\s+)?(?:location|work\s+location|hire\s+type|job\s+type|employment\s+type|type|duration|rate|pay\s*rate|salary|overall\s+exp(?:erience)?|exp(?:erience)?|visa|work\s+authori[sz]ation|client|end\s+client|start\s+date|mode|work\s+mode)\s*[:\-–]/i;
+
+/** The first short line of a pasted posting that could be its headline, or ''. */
+export function headline(jd) {
+  return cleanJd(jd).split('\n').map((l) => stripHiring(l.replace(/\*{1,2}(?=\S)|(?<=\S)\*{1,2}/g, '').trim())).filter(Boolean).slice(0, 15).find((l) => l.length >= 3 && l.length <= 90 && !isGreeting(l) && !FIELD_LABEL.test(l)
+    && !/^[•·-]|^\*\s|@|[.:?]$|\b(?:years?|candidates?)\b/i.test(l) && NAMES_PERSON(l)) ?? '';
+}
 
 // A greeting cut off the front of a title: "Hi Team, Urgent need of GenAI Developer" → "Urgent need of GenAI Developer".
 const unGreet = (title) => String(title ?? '').replace(/^\W*(?:hi+|hello|hey|dear|greetings|good\s+(?:morning|afternoon|evening|day))\b(?:\s+(?:team|all|folks|everyone|there|partners?|recruiters?|vendors?))?\s*[,!:\-–]+\s*/i, '');
@@ -149,9 +160,28 @@ export function findRole(job) {
   const unGreeted = unGreet(job.title);
   const head = cleanTitle(unGreeted);
   if (!isGreeting(unGreeted) && !isGreeting(head) && NAMES_ROLE(head)) return head;
-  const roleLine = lines.slice(0, 30).find(l => l.length >= 4 && l.length <= 80 && l.split(/\s+/).length <= 10 && NAMES_ROLE(l)
+  const roleLine = lines.slice(0, 30).find(l => l.length >= 4 && l.length <= 80 && l.split(/\s+/).length <= 10 && NAMES_PERSON(l)
     && !isGreeting(l) && !/@|https?:|[:.?]$/.test(l) && !/\b(?:experience|years|required|responsib|looking|seeking|hiring for)\b/i.test(l));
   if (roleLine) return cleanTitle(roleLine);
+  return '';
+}
+
+// "Position: AI Operations Strategist": a label says it is the role, even without a word like Engineer in it.
+const LABELLED = /^\s*(?:job\s*title|position(?:\s*(?:title|name))?|role(?:\s*(?:name|title))?)\s*[:\-–]+\s*(\S.{2,79})$/im;
+function labelledTitle(jd) {
+  const line = LABELLED.exec(jd)?.[1].trim() ?? '';
+  const title = line.split(/\s+/).length <= 10 && !isGreeting(line) && !isNoise(line) ? cleanTitle(line) : '';
+  return title.length >= 3 ? title : '';
+}
+
+// "Our client is hiring for a Lead AI Developer", "seeking an experienced Data Engineer to …": the role named in a sentence.
+const IN_A_SENTENCE = /\b(?:looking for|seeking|hiring(?: for)?|opening for|requirement for|need(?:s|ed)? for)[ \t]+(?:an?[ \t]+|the[ \t]+)?((?:(?!(?:to|with|who|that|for|in|at|on|from)\b)[\w/&()+#.’'-]+[ \t]*){1,9})/gi;
+const PRAISE = /^(?:(?:highly|very|strong|skilled|experienced|seasoned|talented|motivated|hands-on|dynamic|passionate)[\s,]+)+/i;
+function titleInSentence(jd) {
+  for (const [, words] of jd.matchAll(IN_A_SENTENCE)) {
+    const last = [...words.replace(PRAISE, '').matchAll(ROLE_NOUN)].at(-1);
+    if (last) return cleanTitle(words.replace(PRAISE, '').slice(0, last.index + last[0].length).replace(/\s*\([^)]*$/, ''));
+  }
   return '';
 }
 
@@ -161,5 +191,9 @@ export function roleTitle(job) {
   const title = stripHiring(job.title);
   const head = cleanTitle(unGreet(title));
   if (!isGreeting(title) && !isGreeting(head) && !FIELD_LABEL.test(title ?? '') && head.length >= 3) return head;
-  return FAMILY_TITLE[familyForTitle(`${title ?? ''} ${postingText(job).slice(0, 400)}`)] ?? 'AI/ML Engineer';
+  const jd = postingText(job);
+  return labelledTitle(jd) || titleInSentence(jd) || (FAMILY_TITLE[familyForTitle(`${title ?? ''} ${jd.slice(0, 400)}`)] ?? 'AI/ML Engineer');
 }
+
+/** The role a pasted posting is for: it has no title of its own, so its headline stands in for one. */
+export const titleOf = (jd) => roleTitle({ title: headline(jd), jd_text: jd });

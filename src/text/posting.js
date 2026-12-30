@@ -24,12 +24,24 @@ export function beforeSignOff(text) {
   return sign > 0 ? lines.slice(0, sign) : lines;
 }
 
+// Who sent it, copied along with the posting: nvoids' "From: … Reply to: …" lines, or a forwarded email's "From: / Date: /
+// Subject: / To:". The first letter is sometimes missed when copying ("rom:").
+const SENDER_BLOCK = /^\s*f?rom\s*:/i;
+function withoutSender(lines) {
+  if (!SENDER_BLOCK.test(lines.find((l) => l.trim()) ?? '')) return lines;
+  const reply = lines.slice(0, 12).findIndex((l) => /^\s*reply[\s-]*to\s*:/i.test(l));
+  if (reply >= 0) return lines.slice(reply + 1);
+  const first = lines.findIndex((l) => l.trim());
+  const blank = lines.findIndex((l, i) => i > first && !l.trim());
+  return blank > 0 ? lines.slice(blank + 1) : lines;
+}
+
 /**
- * The JD as its recruiter wrote it, without what isn't about the job: the signature ("Senior Technical Recruiter -
+ * The JD as its recruiter wrote it, without what isn't about the job: the sender's lines copied above it, the signature ("Senior Technical Recruiter -
  * HealthTech"), lines that are only a link, and the "Keywords: …" line nvoids adds to almost every posting.
  */
 export function cleanJd(jd) {
-  return beforeSignOff(String(jd ?? '').replace(/\r/g, ''))
+  return beforeSignOff(withoutSender(String(jd ?? '').replace(/\r/g, '').split('\n')).join('\n'))
     .filter(l => !/^\s*keywords\s*:/i.test(l))
     .filter(l => !/^\s*(?:https?:\/\/|www\.)\S+\s*$/i.test(l))
     .join('\n');

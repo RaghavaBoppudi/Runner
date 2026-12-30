@@ -1,4 +1,4 @@
-// Back, top-left above the page title on every page below a section: a chevron and the title of the page you came
+// Back, in place of the title in the toolbar of every page below a section: a chevron and the title of the page you came
 // from. That page is read from the Referer header, so the label is right however you got here (Settings → a recruiter
 // → an email → its resume). With no usable Referer (a bookmark), it falls back to the page's natural parent. In the
 // browser, clicking it goes back in history when that is the same page, so the page keeps its scroll and open folds
@@ -7,6 +7,7 @@ import { config } from '../../core/config.js';
 import { esc } from '../html.js';
 import { icon } from '../icons.js';
 import { recruiterName } from '../queries.js';
+import { toolbar } from './toolbar.js';
 
 const PAGE_TITLES = [
   [/^\/$/, () => 'Runner'],
@@ -38,5 +39,5 @@ export function backLink(referer, here, [href, label]) {
   } catch { /* no Referer: the natural parent */ }
   if (label.length > 24) label = 'Back';
   const name = label === 'Back' ? 'the previous page' : label;
-  return `<nav class="back-nav" aria-label="Back"><a class="back-link" href="${esc(href)}" data-back aria-label="Back to ${esc(name)}">${icon('left')}<span>${esc(label)}</span></a></nav>`;
+  return toolbar(`<nav class="back-nav" aria-label="Back"><a class="back-link" href="${esc(href)}" data-back aria-label="Back to ${esc(name)}">${icon('left')}<span>${esc(label)}</span></a></nav>`);
 }

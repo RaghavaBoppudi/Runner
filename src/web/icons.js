@@ -1,9 +1,10 @@
 // Dashboard icons, drawn into pages on the server.
 //
-// Outline icons from Lucide (https://lucide.dev, ISC licence): a 24×24 grid, 2px round-capped strokes,
-// no fills. Drawn at 16px they render with a ~1.33px stroke, close to the system font's stem weight at
+// Outline icons from Lucide (https://lucide.dev, ISC licence): a 24×24 grid, no fills. The stylesheet squares their
+// corners and line ends (svg.i in public/css/base.css). Drawn at 16px they render with a ~1.33px stroke, close to the system font's stem weight at
 // 13px/500, so icons sit with the text instead of shouting over it. Colour comes from currentcolor.
-// Keep to one family: add new icons from Lucide, unmodified, rather than drawing them by hand.
+// Keep to one family: add new icons from Lucide, unmodified, rather than drawing them by hand (the four notice signs are
+// the one exception).
 
 const PATHS = {
   // refresh-cw
@@ -36,19 +37,19 @@ const PATHS = {
   send: '<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>',
   // briefcase: Boards tab (phones)
   boards: '<path d="M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/><rect width="20" height="14" x="2" y="6" rx="2"/>',
-  // settings: Settings tab (phones)
-  settings: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
+  // sliders-horizontal: Settings
+  settings: '<path d="M10 5H3"/><path d="M12 19H3"/><path d="M14 3v4"/><path d="M16 17v4"/><path d="M21 12h-9"/><path d="M21 19h-5"/><path d="M21 5h-7"/><path d="M8 10v4"/><path d="M8 12H3"/>',
   // list: opens the list of all drafts (Queue)
   list: '<path d="M3 12h.01"/><path d="M3 18h.01"/><path d="M3 6h.01"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M8 6h13"/>',
   // chevron-left / chevron-right / chevron-down
   left: '<path d="m15 18-6-6 6-6"/>',
   right: '<path d="m9 18 6-6-6-6"/>',
   down: '<path d="m6 9 6 6 6-6"/>',
-  // circle-pause / circle-alert / info / circle-check: how much a notice on a draft matters
-  pause: '<circle cx="12" cy="12" r="10"/><path d="M10 15V9"/><path d="M14 15V9"/>',
-  alert: '<circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/>',
-  info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
-  ok: '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
+  // The signs of circle-pause, circle-alert, info and circle-check, in a square: how much a notice on a draft matters
+  pause: '<rect width="18" height="18" x="3" y="3"/><path d="M10 15V9"/><path d="M14 15V9"/>',
+  alert: '<rect width="18" height="18" x="3" y="3"/><path d="M12 8v4"/><path d="M12 16h.01"/>',
+  info: '<rect width="18" height="18" x="3" y="3"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
+  ok: '<rect width="18" height="18" x="3" y="3"/><path d="m9 12 2 2 4-4"/>',
   // x
   close: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
   // pen-line: draft a manual email

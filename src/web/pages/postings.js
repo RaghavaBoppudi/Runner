@@ -52,8 +52,7 @@ function postingRow(r, i, names) {
   const meta = joinParts([`#${r.id}`, esc(postedWhen(r).replace(/^posted /, '')), r.company && esc(r.company), jobLocation(r) && esc(jobLocation(r)), r.recruiter_email && esc(r.recruiter_email)]);
   return `<div class="setting"${pageAnchor(i, STEP)}><span class="setting__text">
   <span class="row-title">${postingLink(r)}</span>
-  <span class="setting__detail">${meta}</span>
-  <span class="setting__detail">${esc(POSTING_STATUS[r.status] ?? r.status.replace(/_/g, ' '))}${r.status_reason ? ` · ${esc(r.status_reason)}` : ''}${missing}</span></span>
+  <span class="setting__detail">${meta} · ${esc(POSTING_STATUS[r.status] ?? r.status.replace(/_/g, ' '))}${r.status_reason ? ` · ${esc(r.status_reason)}` : ''}${missing}</span></span>
   ${score != null ? `<span class="setting__value">${score}%</span>` : ''}${links ? `<span class="nowrap">${links}</span>` : ''}</div>`;
 }
 
@@ -90,14 +89,14 @@ export function postingsPage({ show = '', day = 'today', q = '', limit = 0 } = {
     + chip(show === 'manual', url({ show: 'manual' }), `Manual <b>${manualCount}</b>`);
 
   return titleBar('Postings', '<a class="btn btn--small" href="/export/jobs.csv">Export</a>')
-    + `<div class="toolbar">
+    + `<div class="filters">
   <form method="get" action="/scraped" class="grow" role="search">
     <input type="hidden" name="show" value="${esc(show)}"><input type="hidden" name="day" value="${esc(day)}">
     <label class="visually-hidden" for="postings-filter">Filter postings</label><input type="search" id="postings-filter" name="q" value="${esc(q)}" placeholder="Filter postings">
   </form>
   <nav class="chips" aria-label="When">${dayChips}</nav>
 </div>
-<nav class="chips toolbar" aria-label="Outcome">${outcomeChips}</nav>`
+<nav class="chips" aria-label="Outcome">${outcomeChips}</nav>`
     + rowsCard(rows.map((r, i) => postingRow(r, i, names)).join(''), 'Nothing here for this filter.')
     + (more ? showOlder(url({ limit: max + STEP }), max, STEP, 'postings') : '');
 }

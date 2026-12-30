@@ -1,129 +1,64 @@
-/* The frame around every page: main column, attention banner, floating button. The sidebar is in sidebar.css. */
-
-.container {
-  width: 100%;
-  padding-inline: max(var(--gutter), env(safe-area-inset-left)) max(var(--gutter), env(safe-area-inset-right));
-}
+/* The frame around every page: main column, attention banner, activity. The sidebar is in sidebar.css, a page's first row
+ * in components/toolbar.css. Nothing here has space around it: blocks meet at a hairline, and the padding is inside. */
 
 .skip-link {
   position: absolute;
-  z-index: calc(var(--z-sidebar) + 1);
-  top: var(--space-2);
-  left: var(--space-2);
-  padding: var(--space-2) var(--space-4);
-  border-radius: var(--radius-md);
+  z-index: calc(var(--z-bar) + 1);
+  top: 0;
+  left: 0;
+  padding: var(--pad-line);
+  padding-inline: var(--pad);
   border: 1px solid var(--color-border-strong);
   background: var(--color-surface);
-  translate: 0 calc(-100% - var(--space-4));
+  translate: 0 -110%;
 }
 .skip-link:focus-visible { translate: none; }
 
 /* ── Main column ─────────────────────────────────────────────────────────── */
-/* Banner, the page and the footer are a column with one gap between them, so the distance never depends on which of them a page happens to have. */
-.app-main {
-  min-height: 100dvh;
-  margin: 0 var(--frame) 0 var(--sidebar-width);
-  padding-block: calc(var(--frame) + var(--space-7)) calc(6rem + env(safe-area-inset-bottom));   /* the last button on a page ends above the floating one */
-  background: var(--color-page);
-}
-/* The page's rounded edge. It is drawn over the page and stays put while the page scrolls under it, so the window
- * itself still does the scrolling. */
-.app-main::before {
-  content: "";
-  position: fixed;
-  z-index: calc(var(--z-sidebar) - 1);
-  inset: var(--frame) var(--frame) var(--frame) var(--sidebar-width);
-  border-radius: var(--radius-lg);
-  box-shadow: 0 0 0 100vmax var(--color-frame);
-  pointer-events: none;
-}
-.app-main > .container { display: flex; flex-direction: column; gap: var(--gap-section); }
+/* --above: what is over the page itself, for the parts that run to the foot of the window. */
+.app-main { --above: 0rem; min-height: 100dvh; margin-left: var(--sidebar-width); }
+.app-main:has(.banner) { --above: var(--row); }
+.page { min-height: calc(100dvh - var(--above)); padding-right: env(safe-area-inset-right); }
 
-.page-title { font-size: var(--text-3xl); letter-spacing: var(--tracking-tight); }
-.page > .page-title { margin-bottom: var(--gap-section); }
-.lede { margin-top: var(--space-2); color: var(--color-text-secondary); font-size: var(--text-lg); }
+.page-title { overflow: hidden; font-size: var(--text-2xl); letter-spacing: var(--tracking-tight); text-overflow: ellipsis; white-space: nowrap; }
 
-/* Only what needs attention, each item a link to where it is fixed. The strip stays gray;
+/* Only what needs attention, each item a link to where it is fixed. The row stays plain;
  * the words are red only when something is actually broken. */
 .banner {
   display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1) var(--space-5);
-  padding: var(--space-3) var(--pad-surface);
-  border-radius: var(--radius-lg);
-  background: var(--color-fill);
-  font-size: var(--text-sm);
+  gap: var(--pad);
+  height: var(--row);
+  padding: var(--pad-line);
+  padding-inline: var(--pad);
+  overflow-x: auto;
+  border-bottom: 1px solid var(--color-border);
+  font-size: var(--text-md);
+  line-height: 1.5rem;
+  white-space: nowrap;
+  scrollbar-width: none;
 }
 .banner a { color: var(--color-text); font-weight: 500; }
 .banner a.text-bad { color: var(--color-bad); }
 
-/* Back, top-left above the page title. */
-.back-nav { margin-bottom: var(--space-2); margin-left: calc(-1 * var(--space-2)); }
-.back-link {
-  display: inline-flex;
-  align-items: center;
-  min-height: 2.75rem;
-  padding-right: var(--space-3);
-  color: var(--color-accent-text);
-  font-size: var(--text-lg);
-  transition: opacity var(--duration-fast);
-}
-.back-link svg.i { width: 1.5rem; height: 1.5rem; stroke-width: 2.2; }
-.back-link span { max-width: 14rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-@media (hover: hover) { .back-link:hover { text-decoration: none; opacity: 0.75; } }
-.back-link:active { opacity: 0.5; transition-duration: var(--duration-press); }
+/* One line under the toolbar: what the page holds and how fresh it is. */
+.page-summary, .page-empty { padding: var(--pad-line); padding-inline: var(--pad); color: var(--color-text-secondary); font-size: var(--text-md); line-height: 1.5rem; }
+.page-summary { border-bottom: 1px solid var(--color-border); }
 
-/* The floating button: a new email from a job description, on every page. */
-.fab {
-  position: fixed;
-  z-index: var(--z-fab);
-  right: calc(var(--frame) + var(--gutter));
-  bottom: max(var(--space-5), env(safe-area-inset-bottom));
-  display: grid;
-  place-items: center;
-  isolation: isolate;
-  width: 3.25rem;
-  height: 3.25rem;
-  border: 0;
-  border-radius: 50%;
-  background: var(--color-accent);
-  color: var(--color-on-accent);
-  box-shadow: var(--shadow-overlay);
-  transition: background-color var(--duration-fast);
-}
-.fab svg.i { width: 1.375rem; height: 1.375rem; }
-@media (hover: hover) { .fab:hover { background: var(--color-accent-hover); } }
-.fab:active { background: var(--color-accent-press); transition-duration: var(--duration-press); }
-
-/* Generic arrangements. */
-.stack { display: flex; flex-direction: column; gap: var(--gap-section); }
-.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
-.toolbar > .page-title { margin-right: auto; }
-/* A page title, alone or in its toolbar, stands one section's distance above the page's content. */
-.toolbar:has(> .page-title):not(.page-head > *) { margin-bottom: var(--gap-section); }
-/* A page title with its toolbar and a line of context under it. */
-.page-head { margin-bottom: var(--gap-section); }
-.page-head__summary { margin-top: var(--gap-tight); color: var(--color-text-secondary); font-size: var(--text-sm); }
+.stack { display: flex; flex-direction: column; }
 .inline-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 
 .empty-state {
   display: grid;
   place-content: center;
   gap: var(--space-2);
-  min-height: 50vh;
-  padding: var(--space-8) var(--space-5);
+  min-height: calc(100dvh - var(--above) - var(--row));
+  padding: var(--pad);
   color: var(--color-text-secondary);
   font-size: var(--text-lg);
   text-align: center;
 }
 .empty-state h1, .empty-state h2 { color: var(--color-text); font-size: var(--text-2xl); letter-spacing: var(--tracking-tight); }
-.empty-state--small { min-height: 0; padding: var(--space-6) var(--space-4); font-size: var(--text-base); }
+.empty-state--small { min-height: 0; font-size: var(--text-base); }
 
-@media (width < 47.5rem) {
-  .page-title { font-size: 1.75rem; }
-  .fab { width: 3rem; height: 3rem; }
-}
-
-/* The activity heatmap, below the page's own content: set apart by a hairline and space, so it reads as history and
- * never competes with the jobs above it. */
-.app-footer { margin-top: var(--gap-section); padding-top: var(--gap-section); border-top: 1px solid var(--color-border); }
+/* The activity heatmap, below the page's own content, so it reads as history and never competes with the jobs above it. */
+.app-footer { border-top: 1px solid var(--color-border); }

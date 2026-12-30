@@ -1,63 +1,54 @@
 /* Design tokens. Components use these and never raw values, so Light, Dark and Increased Contrast are each one block.
  *
  * What each colour means, on every page:
- *   gray    everything by default: surfaces, text, plain facts, states you chose
- *   orange  you: what you press, what you have selected or switched on, and your own sends (the meters, the heatmap)
+ *   gray    everything by default: surfaces, text, plain facts; a step stronger for the row or page you are on
+ *   accent  you: what you press, what you have switched on, and your own sends (the meters, the heatmap). White in Dark,
+ *           near-black in Light
  *   red     it stopped or failed, or the button deletes or blocks something
  *   yellow  check this first; nothing has gone wrong
  *   green   done or found
  * Red, yellow and green colour an icon, a word or a small tag, never a whole panel (except .callout, an
  * error from the mail server). Colour is never the only sign: an icon or a word says the same. The grays lean slightly
- * warm, toward the orange. Red leans toward rose, a clear step in hue away from the orange. */
+ * warm. */
 
 :root {
-  /* Colour: Light. A light, slightly warm gray page with near-white surfaces. Text is a soft near-black, not #000 on #fff: body text
-   * sits near 14:1, secondary near 8:1 and tertiary at least 4.9:1, every one above WCAG AA without glare. */
+  /* Colour: Light. One near-white sheet, slightly warm, divided by hairlines. Text is a soft near-black, not #000 on
+   * #fff: body text sits near 16:1, secondary near 8:1 and tertiary at least 5:1, every one above WCAG AA without glare. */
   color-scheme: light;
-  --color-page: #f4f2f0;
-  --color-frame: #e6e2de;   /* the sidebar and the frame round the page */
-  --color-surface: #fdfcfb;
+  --color-page: #fbfaf8;
+  --color-surface: #fbfaf8;
+  --color-panel: #efece9;   /* the few things set into the sheet: an earlier email, a menu's well */
   --color-fill: rgb(0 0 0 / 0.05);
   --color-fill-strong: rgb(0 0 0 / 0.08);
   --color-fill-press: rgb(0 0 0 / 0.13);   /* a gray control while it is pressed */
   /* A surface under the pointer, then pressed: tinted a step, then two, toward the text colour, in either theme. */
   --color-surface-hover: color-mix(in srgb, var(--color-surface) 96%, var(--color-text));
   --color-surface-press: color-mix(in srgb, var(--color-surface) 92%, var(--color-text));
-  --color-text: #292624;
+  --color-text: #1c1a18;
   --color-text-secondary: #4e4946;
-  --color-text-tertiary: #6a6561;
-  --color-border: rgb(0 0 0 / 0.08);
-  --color-border-strong: rgb(0 0 0 / 0.16);
-  /* Accent: signal orange, drawn as hardware labels it: black type on the orange, never white (white on this orange
-   * is 3.3:1 and fails; black is 6.4:1). Orange as text on a card is too pale, so text uses a burnt shade (5.5:1). */
-  --color-accent: #ff4f00;
-  --color-on-accent: #000000;
-  /* The accent under the pointer, then pressed: one flat step darker each, black type still above 4.5:1. */
-  --color-accent-hover: color-mix(in srgb, var(--color-accent) 92%, black);
-  --color-accent-press: color-mix(in srgb, var(--color-accent) 84%, black);
-  --color-accent-text: #b83d00;
-  --color-accent-soft: rgb(255 79 0 / 0.1);
+  --color-text-tertiary: #68625d;
+  --color-border: #d3cec9;          /* the grid's lines */
+  --color-border-strong: #a39c95;   /* round a control */
+  --color-selected: #dfdad5;        /* the row, page or chip you are on: gray, so it never looks like a button */
+  --color-accent: #1c1a18;
+  --color-on-accent: #fbfaf8;
+  /* The accent under the pointer, then pressed: two flat steps toward gray. */
+  --color-accent-hover: #3a3632;
+  --color-accent-press: #56504b;
+  --color-accent-text: var(--color-accent);   /* links and text buttons */
   --color-bad: #a70f3f;
   --color-bad-soft: rgb(167 15 63 / 0.08);
-  /* Warnings lean yellow, well away from the orange accent, so a warning never reads as an action. */
   --color-warn: #755900;
   --color-ok: #0e6936;
-  --color-ok-soft: rgb(14 105 54 / 0.09);
   --color-scrim: rgb(0 0 0 / 0.3);
-  /* Home only: the glass tiles around the runner. */
-  --color-glass: rgb(253 252 251 / 0.5);
-  --color-glass-hover: rgb(253 252 251 / 0.7);
-  --color-glass-edge: rgb(255 255 255 / 0.8);
-  --glass-blur: blur(22px) saturate(1.6);
-  --shadow-surface: 0 1px 2px rgb(0 0 0 / 0.04), 0 4px 16px rgb(0 0 0 / 0.04);
-  --shadow-overlay: 0 24px 72px rgb(0 0 0 / 0.24), 0 0 0 1px var(--color-border);
-  /* Keyboard focus: a soft accent halo, as macOS draws it, rather than a hard line. */
-  --focus-ring: 3px solid color-mix(in srgb, var(--color-accent) 55%, transparent);
+  /* Only what lies over the sheet (a dialog, a menu, the drawer) has a shadow, and a line round it. */
+  --shadow-overlay: 0 0 0 1px var(--color-border-strong), 0 24px 72px rgb(0 0 0 / 0.2);
+  /* Keyboard focus: a hard accent line, drawn inside the cell it is in. */
+  --focus-ring: 2px solid var(--color-accent);
 
-  /* Type: the system UI font (SF Pro on a Mac). Sizes in rem so they follow the reader's browser setting. */
-  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
-  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  --text-2xs: 0.625rem;   /* 10px: heatmap labels */
+  /* Type: one font for everything, Menlo on a Mac, whose letters are all the same width. It has two weights: 500 is drawn
+   * as regular and 600 as bold. Sizes in rem so they follow the reader's browser setting. */
+  --font: Menlo, ui-monospace, "SF Mono", Consolas, "DejaVu Sans Mono", monospace;
   --text-xs: 0.75rem;     /* 12px */
   --text-sm: 0.8125rem;   /* 13px: secondary detail */
   --text-md: 0.875rem;    /* 14px: controls */
@@ -66,11 +57,11 @@
   --text-xl: 1.3125rem;   /* 21px: card titles */
   --text-2xl: 1.5rem;     /* 24px: an email's title, a clear step below the page title */
   --text-3xl: 2.125rem;   /* 34px: page titles */
-  --text-display: 2.75rem;
   --leading-tight: 1.2;
   --leading-normal: 1.47;
   --leading-relaxed: 1.6;
   --tracking-tight: -0.022em;   /* titles: large type reads loose, so it is drawn closer */
+  --word-tight: -0.2em;         /* and its spaces, which are as wide as a letter */
   --tracking-small: 0.012em;    /* 10–12px: small type reads cramped, so it is opened up a little */
 
   /* Space: a 4px scale. */
@@ -85,33 +76,24 @@
   --space-9: 3rem;
   --space-10: 4rem;
 
-  /* Rhythm. Every distance on a page is one of these; nothing is set by eye.
-   *   section  between the blocks of a page: banner, tabs, title, each section, the cards of a page
-   *   group    between the cards of one thing: an email's cards, its notices
-   *   tight    a line and the line that explains it: a title and its meta, a title and its summary */
-  --gap-section: var(--space-6);   /* 24 */
-  --gap-group: var(--space-3);     /* 12 */
-  --gap-tight: var(--space-1);     /* 4 */
-  /* Inside every card, notice and row: 20 at the sides, so text lines up from one card to the next. */
-  --pad-surface: var(--space-5);
-  /* A row in a card (a field, a setting, a fold's title bar, a recruiter); a compact row (a link, a row in a notice). */
-  --row-height: 3.25rem;           /* 52 */
-  --row-height-compact: 2.75rem;   /* 44 */
+  /* The grid, on every page. The sidebar, then twelve equal columns with no gap between them; rows of 56; text on a step
+   * of 8. A line is always the right or bottom edge of a cell, so it lands on a column (or half of one) and, where the
+   * height isn't set by your text, on a row. A label column is two columns wide everywhere. */
+  --grid: repeat(12, minmax(0, 1fr));
+  --column: calc(100% / 12);       /* one column, inside something as wide as the page */
+  --row: 3.5rem;                   /* 56 */
+  --sidebar-width: 6rem;           /* 96 */
+  --pad: 1.5rem;                   /* 24: at both sides of every cell, always the same */
+  /* Above and below one line of text (24) in a row: with the row's hairline, exactly 56. */
+  --pad-line: 1rem 0 0.9375rem;
+  /* Above and below two lines (24 and 16) in a row. */
+  --pad-lines: 0.5rem 0 0.4375rem;
 
-  /* Shape: three radii. lg for a surface on the page (card, notice, banner, dialog); md for what sits inside one (a
-   * field, a row's highlight, a nested panel); pill for controls and tags. */
-  --radius-md: 0.75rem;
-  --radius-lg: 1.125rem;
-  --radius-pill: 999px;
-
-  /* Size: two control heights. Regular (36) on the page; small (30) on cards and in notices. */
-  --control-height: 2.25rem;
-  --control-height-sm: 1.875rem;
-  --tag-height: 1.375rem;
+  /* Size: two control heights. Regular (40) on the page; small (32) in a row. A button in the grid fills its cell. */
+  --control-height: 2.5rem;
+  --control-height-sm: 2rem;
+  --tag-height: 1.5rem;
   --icon-size: 1.125rem;
-  --sidebar-width: 5rem;
-  --frame: 0.5rem;             /* the sidebar's shade round the other three edges of the page */
-  --gutter: 1.375rem;          /* every page fills the window but for this at each side, so edges never move between pages */
 
   /* Motion. --ease-emphasized is a gentle spring-like curve; script animations read it (public/js/ui/motion.js). */
   --ease-emphasized: cubic-bezier(0.32, 0.72, 0, 1);
@@ -124,70 +106,56 @@
 
   /* Layers */
   --z-sidebar: 20;
-  --z-fab: 21;
+  --z-bar: 21;
   --z-scrim: 39;
   --z-drawer: 40;
   --z-toast: 50;
 }
 
-/* Dark: a near-black page with dark-gray surfaces. Not #fff on #000, whose glare tires the eyes: body text sits near
+/* Dark: one near-black sheet. Not #fff on #000, whose glare tires the eyes: body text sits near
  * 12–14:1, secondary near 8:1 and tertiary at least 5:1. */
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --color-page: #161413;
-  --color-frame: #080707;
-  --color-surface: #242220;
+  --color-page: #0d0c0b;
+  --color-surface: #0d0c0b;
+  --color-panel: #1b1917;
   --color-fill: rgb(255 255 255 / 0.08);
   --color-fill-strong: rgb(255 255 255 / 0.14);
   --color-fill-press: rgb(255 255 255 / 0.2);
-  --color-text: #e5e2df;
-  --color-text-secondary: #b9b5b0;
-  --color-text-tertiary: #94908b;
-  --color-border: rgb(255 255 255 / 0.1);
-  --color-border-strong: rgb(255 255 255 / 0.2);
-  /* A step brighter on black, so the orange glows rather than browns; text a lighter tint (6.8:1 on a card). */
-  --color-accent: #ff6a1a;
-  --color-accent-text: #ff8a50;
-  --color-accent-soft: rgb(255 106 26 / 0.16);   /* any stronger and a selected row turns brown */
+  --color-text: #eceae7;
+  --color-text-secondary: #b3aea8;
+  --color-text-tertiary: #96908a;
+  --color-border: #35312e;
+  --color-border-strong: #56504b;
+  --color-selected: #2f2b28;
+  --color-accent: #ffffff;
+  --color-on-accent: #0d0c0b;
+  --color-accent-hover: #dcd8d3;
+  --color-accent-press: #b3aea8;
   --color-bad: #f68199;
   --color-bad-soft: rgb(246 129 153 / 0.13);
   --color-warn: #e8c864;
   --color-ok: #7bd997;
-  --color-ok-soft: rgb(123 217 151 / 0.13);
   --color-scrim: rgb(0 0 0 / 0.55);
-  --color-glass: rgb(40 37 35 / 0.5);
-  --color-glass-hover: rgb(60 56 53 / 0.6);
-  --color-glass-edge: rgb(255 255 255 / 0.14);
-  --shadow-surface: 0 0 0 1px rgb(255 255 255 / 0.06);
-  --shadow-overlay: 0 24px 72px rgb(0 0 0 / 0.6), 0 0 0 1px var(--color-border-strong);
+  --shadow-overlay: 0 0 0 1px var(--color-border-strong), 0 24px 72px rgb(0 0 0 / 0.6);
 }
 
-/* Increased contrast: stronger secondary text and visible edges on every surface. */
+/* Increased contrast: stronger secondary text and stronger lines. */
 @media (prefers-contrast: more) {
   :root {
     --color-text-secondary: #1d1d1f;
     --color-text-tertiary: #3a3a3c;
     --color-border: rgb(0 0 0 / 0.24);
     --color-border-strong: rgb(0 0 0 / 0.45);
-    --shadow-surface: 0 0 0 1px var(--color-border-strong);
-    --focus-ring: 2px solid var(--color-accent);
   }
   :root[data-theme="dark"] {
     --color-text-secondary: #e5e5ea;
     --color-text-tertiary: #c7c7cc;
     --color-border: rgb(255 255 255 / 0.3);
     --color-border-strong: rgb(255 255 255 / 0.5);
-    --shadow-surface: 0 0 0 1px var(--color-border-strong);
   }
 }
 
 @media (width < 47.5rem) {
-  :root {
-    --gutter: 1rem;
-    --sidebar-width: 4.5rem;
-    --frame: 0.25rem;
-    /* A phone: every surface's inner padding steps down together, and so does the gap between sections. */
-    --pad-surface: var(--space-4);
-    --gap-section: var(--space-5);
-  }
+  :root { --sidebar-width: 4.5rem; --pad: 1rem; }
 }

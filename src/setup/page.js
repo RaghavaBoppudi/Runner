@@ -61,7 +61,7 @@ export function setupPage(env, template, { base = '/setup', preview = false } = 
         control: '<input class="input" id="MAIL_APP_PASSWORD" name="MAIL_APP_PASSWORD" type="password" autocomplete="off" spellcheck="false" required aria-describedby="MAIL_APP_PASSWORD-hint">' })}
       ${field({ id: 'DELIVERY_MODE', label: 'When you approve an email', hint: 'You can change this any time in Settings.',
         control: `<span class="select"><select id="DELIVERY_MODE" name="DELIVERY_MODE"><option value="send">Send it</option><option value="drafts"${env.DELIVERY_MODE === 'drafts' ? ' selected' : ''}>Save it to my Drafts; I’ll send it</option></select></span>` })}
-      <div class="toolbar">
+      <div class="inline-actions">
         <button type="button" class="btn btn--small" id="test-login">Test Login</button>
         <p class="setup__message" id="login-message" role="status"></p>
       </div>
@@ -71,7 +71,7 @@ export function setupPage(env, template, { base = '/setup', preview = false } = 
       <legend class="setup__heading">Resumes</legend>
       ${field({ id: 'RESUMES_DIR', label: 'Resume folder', hint: 'Every .docx or .pdf directly in it is one resume. Runner picks the best one for each job.',
         control: input(env, 'RESUMES_DIR', { attrs: ' required placeholder="~/Desktop/Resumes"' }) })}
-      <div class="toolbar">
+      <div class="inline-actions">
         <button type="button" class="btn btn--small" id="check-resumes">Check Folder</button>
         <p class="setup__message" id="resume-message" role="status"></p>
       </div>

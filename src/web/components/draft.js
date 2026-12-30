@@ -1,7 +1,7 @@
 // A draft in the Queue (or a held / failed email), and a queued email waiting to send.
 //
-// Top to bottom: what the job is, anything to check, where it goes, then the message, the match and the posting folded
-// away, then the actions. Everything on the card that depends on the chosen resume (warnings, actions, message, match
+// The match and what the job is, across the top. Under it, on the left, where the email goes and what it says; on the
+// right, anything to check, then the match and the posting folded away. The actions stay at the foot of the window. Everything on the card that depends on the chosen resume (warnings, actions, message, match
 // details) is built for every ranked resume up front and embedded as JSON, so the Resume menu swaps them instantly in
 // the browser (public/js/pages/queue.js) and the page always shows what Approve would send.
 import { recipientChoices } from '../../drafts/recipients.js';
@@ -53,7 +53,7 @@ export function draftView(app, job) {
   const noticesFor = noticesForResumes(app, job);
 
   const skip = `<button type="button" class="btn" data-act="skip" ${action('cardAction', `/api/skip/${app.id}`, app.id, EL, 'Skipped')} title="You can undo it">Skip</button>`;
-  const status = '<span class="draft__message" role="status"></span><span class="spacer"></span>';
+  const status = '<span class="draft__message" role="status"></span>';
   const actionsFor = (folder) => (held
     ? [skip, status, ...holdChoices(app, folder).map(([decision, label], i, all) =>
       `<button type="button" class="btn${i === all.length - 1 ? ' btn--primary' : ''}" ${action('holdAction', app.id, decision, EL)}>${esc(label)}</button>`)]
@@ -79,25 +79,29 @@ export function draftView(app, job) {
   }));
 
   const priority = app.status === 'draft' && job.source !== 'manual' && isPriority({ posted_utc: job.posted_utc });
-  const kicker = [priority ? '<span class="tag">New</span>' : '', manualTag(job),
-    `<span data-score>${app.match_score ?? chosen.score ?? '–'}% match</span>`].filter(Boolean).join('');
+  const kicker = `${priority ? '<span class="tag">New</span>' : ''}${manualTag(job)}`;
+  const score = `<p class="draft__score"><b data-score>${app.match_score ?? chosen.score ?? '–'}</b><span>% match</span></p>`;
 
   return `<article class="draft" id="app-${app.id}" data-id="${app.id}">
-${jobHeader(job, { kicker, notices: current.notices })}
+${jobHeader(job, { kicker, lead: score })}
+<div class="draft__columns">
 <section class="card form" aria-label="Email">
   <div class="field"><label class="field__label" for="resume-${app.id}">Resume</label><div class="field__stack"><span class="select"><select id="resume-${app.id}" name="resume_folder">${resumeOptions(app, ranked)}</select></span>${uploadButton(app)}</div></div>
   ${held ? heldRecipients(app) : suggestedTo(app, job)}
   <div class="field"><label class="field__label" for="subject-${app.id}">Subject</label><input id="subject-${app.id}" type="text" name="subject" value="${esc(app.subject)}"${disabled}></div>
   ${phoneField(job)}
   ${toldField(app)}
+<div class="field field--message"><label class="field__label" for="body-${app.id}">Message${edited ? '<span class="field__note">Edited by you</span>' : ''}</label><textarea id="body-${app.id}" name="body"${disabled}>${esc(app.body)}</textarea></div>
 </section>
-${fold({ title: 'Message', summary: edited ? 'Edited by you' : 'Your standard message for this role', open: edited,
-    body: `<textarea name="body" aria-label="Message"${disabled}>${esc(app.body)}</textarea>` })}
+<aside class="draft__aside">
+<div class="notices"${current.notices ? '' : ' hidden'}>${current.notices}</div>
 ${fold({ title: 'Why this resume', summary: `${(chosen.matched ?? []).length} found, ${(chosen.missing ?? []).length} missing`, summaryClass: 'js-keyword-count',
     body: `<div class="keywords">${keywordsHtml(chosen)}</div>` })}
+${jobDescription(job)}
+</aside>
+</div>
 <script type="application/json" class="js-variants">${jsonBlock(variants)}</script>
 ${held ? '' : `<script type="application/json" class="js-recipients">${jsonBlock({ recruiters: recipientChoices(app, job), cc: ccChoices(app) })}</script>`}
-${jobDescription(job)}
 <div class="draft__actions">${current.actions}</div>
 </article>`;
 }
@@ -110,7 +114,7 @@ export function queuedView(app, job) {
   const position = queuedInOrder().findIndex((r) => r.id === app.id) + 1;
   return `<article class="draft" id="app-${app.id}" data-id="${app.id}">
 ${emailView(app, job)}
-<div class="draft__actions"><span class="draft__message is-neutral">Waiting to send${position ? ` · #${position} in line` : ''}</span><span class="spacer"></span>
+<div class="draft__actions"><span class="draft__message is-neutral">Waiting to send${position ? ` · #${position} in line` : ''}</span>
   <button type="button" class="btn btn--primary" ${action('stopQueued', app.id, EL)} title="Take it out of the line and open it in Ready to edit">Stop and Edit</button></div>
 </article>`;
 }

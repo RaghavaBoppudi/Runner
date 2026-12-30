@@ -1,14 +1,15 @@
 // What a draft should tell you before it goes out. Nothing is blocked here: rules.js decides that at send time.
 //
 // Each notice is one line of the summary on the draft card (src/web/components/notice.js):
-//   { key, level, title, resumes[], next, status, notes[], rows[], held }
+//   { key, level, title, resumes[], about[], next, status, notes[], rows[], held }
 // level says how much it matters, and picks its colour and place:
 //   stop   it was not sent, or Runner would hold it if you approved it now
 //   check  it would go out, but something is worth settling first
 //   note   good to know; nothing to do before sending
-// title, resumes (the files that went out with the emails it is about) and next (the one thing to do) are what you
-// read; status, notes and rows wait under Details. rows are those earlier emails (past-sends.js). `held` marks the
-// notice that explains a hold.
+// title says what was found, in few enough words to fit one line. The top notice has one line under it: the email it is about, "address - resume" (about, or
+// the first of rows), or next when it is about none. Everything else waits under the arrow: rows, the earlier emails
+// (past-sends.js) with their dates; next, what Runner does with this email or the fix, never general advice; notes and
+// status. resumes names the files on a closed line. `held` marks the notice that explains a hold.
 //
 // One function per notice, each returning it or null. They share a context (contextFor), which hands every earlier
 // email to the first notice that claims it, so none is listed twice.
@@ -24,10 +25,10 @@ import { colleagueSends, companyConflict } from './sent-counts.js';
 
 /** Every kind of hold (resolveForSend, and mailer.js for the last two), in a few words. */
 export const HOLD_TITLES = {
-  blacklist: 'This recruiter is on your Blocked list', lock_missing: 'The locked resume is missing', lock_edited: 'This recruiter is locked to another resume',
-  lock_low_fit: 'The locked resume is a poor match', repost: 'You already sent them this job', same_jd_edited: 'This company already got another resume for this job',
-  weekly_cap: 'Weekly limit reached for this recruiter', same_day: 'You already emailed them today',
-  job_details: 'The email mentions details from the posting', dry_run: 'Dry run: nothing was sent',
+  blacklist: 'On your Blocked list', lock_missing: 'The locked resume is missing', lock_edited: 'Locked to another resume',
+  lock_low_fit: 'The locked resume is a poor match', repost: 'Sent them this job before', same_jd_edited: 'This company got another resume',
+  weekly_cap: 'Weekly limit reached', same_day: 'You already emailed them today',
+  job_details: 'Mentions details from the posting', dry_run: 'Dry run: nothing was sent',
 };
 const LOCK_HOLDS = new Set(['lock_missing', 'lock_edited', 'lock_low_fit']);
 
@@ -84,13 +85,13 @@ function contextFor(app, job, facts) {
 
 /** The same job already went to this address: held at send time unless you chose to send it again. */
 function repostHeadline({ app, repost, held, folder }, send) {
-  const next = held === 'repost' ? 'Not sent. Skip it, or send it anyway with the buttons below.'
+  const next = held === 'repost' ? 'Not sent.'
     : app.override_repost ? 'You chose to send it again, so approving sends it.'
-      : 'Skip it. If you approve it anyway, Runner asks you again before sending.';
+      : 'If you approve it, Runner asks you again before sending.';
   const otherResume = repost.folder && repost.folder !== folder ? ` This email uses ${folder}; pick ${repost.folder} in the Resume menu to resend the same one.` : '';
   return {
     kind: 'repost', level: app.override_repost && held !== 'repost' ? 'check' : 'stop',
-    title: `You already sent them this job${send?.day ? ` ${onDay(send.day)}` : ''}`, resumes: resumesOf([send]), next,
+    title: send?.day ? `Sent them this job ${onDay(send.day)}` : HOLD_TITLES.repost, resumes: resumesOf([send]), next,
     notes: [`${repost.why}.${otherResume}`],
   };
 }
@@ -102,7 +103,7 @@ const weeklyLimitHeadline = ({ held, week }) => ({
 
 const dailyLimitHeadline = ({ held }, sentToday) => ({
   kind: 'same_day', level: 'stop', title: HOLD_TITLES.same_day, resumes: resumesOf(sentToday),
-  next: held === 'same_day' ? 'Not sent. Send Tomorrow is the safe choice.' : 'If you approve it, Runner holds it, and you can send it tomorrow.',
+  next: held === 'same_day' ? 'Not sent.' : 'If you approve it, Runner holds it, and you can send it tomorrow.',
 });
 
 const weekHeadline = ({ week }) => ({
@@ -152,11 +153,10 @@ function pastedNotice({ app, pasted, repost, claim }) {
   if (!sameVendor(to, before)) return null;               // otherRecruiterNotice
   const whom = to.address === before.address ? 'this recruiter' : 'someone at this company';
   const sends = sendsById([pasted.id]);
-  // manualMatch returns the newest match, so after several sends this is the latest date.
-  const next = pasted.status === 'sent' ? `Sent on ${sentDate(pasted.sent_at)}.` : 'Skip it unless they asked for it again.';
+  claim(sends);   // listed here even when the week's notice has it too: this one is nothing without its date
   return {
-    key: 'manual', level: 'check', title: pasted.status === 'sent' ? `You already sent this job to ${whom}` : `This job is already queued to ${whom}`,
-    resumes: resumesOf(sends), next, status: pasted.how, rows: claim(sends).map(pastedTag),
+    key: 'manual', level: 'check', title: pasted.status === 'sent' ? `Sent to ${whom}` : `Queued to ${whom}`,
+    resumes: resumesOf(sends), status: pasted.how, rows: sends.map(pastedTag),
   };
 }
 
@@ -171,9 +171,9 @@ function otherRecruiterNotice({ app, pasted, repost, sameJd, alike, claim }) {
   const onlyQueued = viaPaste && viaPaste.status !== 'sent' && !rows.some((r) => r.status === 'sent');
   return {
     key: viaPaste ? 'manual' : 'jd', level: 'check',
-    title: onlyQueued ? 'This job is already queued to another recruiter'
-      : viaPaste || same.length ? 'You already sent this job through another recruiter' : 'You likely already sent this job through another recruiter',
-    resumes: resumesOf([...pastedSends, ...rows]), next: 'Ask who the client is before approving, so you aren’t submitted twice.', status: viaPaste?.how, rows,
+    title: onlyQueued ? 'Queued to another recruiter'
+      : viaPaste || same.length ? 'Sent through another recruiter' : 'Likely sent through another recruiter',
+    resumes: resumesOf([...pastedSends, ...rows]), status: viaPaste?.how, rows,
   };
 }
 
@@ -181,10 +181,10 @@ function otherRecruiterNotice({ app, pasted, repost, sameJd, alike, claim }) {
 function diceNotice({ onDice }) {
   if (!onDice.length) return null;
   const [last, ...others] = onDice;
+  const line = (j) => [j.title, j.company, `applied ${sentDate(j.updated_at)}`, `${j.alike}% same job description`].filter(Boolean).join(' · ');
   return {
-    key: 'dice', level: 'check', title: `You likely already applied to this job on Dice${last.company ? `, through ${last.company}` : ''}`,
-    next: 'Ask who the client is before approving, so you aren’t submitted twice.',
-    notes: [last, ...others].map((j) => `${j.title}${j.company ? `, ${j.company}` : ''}: applied ${j.updated_at.slice(0, 10)}, ${j.alike}% same job description.`),
+    key: 'dice', level: 'check', title: `Likely applied on Dice${last.company ? `, through ${last.company}` : ''}`,
+    next: line(last), notes: others.map(line),
   };
 }
 
@@ -194,8 +194,7 @@ function waitingNotice({ waiting, claim }) {
   const rows = claim(sendsById([...percent.keys()])).map((r) => ({ ...r, tag: `${percent.get(r.id)}% same JD` }));
   if (!rows.length) return null;
   return {
-    key: 'waiting', level: 'note', title: `${rows.length === 1 ? 'Another draft looks' : `${rows.length} other drafts look`} like this same job`,
-    next: 'Different recruiters, likely the same client. Pick one, or ask each who the client is.', rows,
+    key: 'waiting', level: 'note', title: `${rows.length === 1 ? 'Another draft looks' : `${rows.length} other drafts look`} like this same job`, rows,
   };
 }
 
@@ -209,8 +208,8 @@ function companyNotice({ app, prior, colleagues, held, folder, claim }) {
   const sameJob = rows.some((r) => r.id === prior?.id);
   const otherResume = rows.some((r) => r.id === conflict?.id);
   const headline = stopped ? { level: 'stop', title: HOLD_TITLES.same_jd_edited, next: 'Not sent. Back to Ready lets you fix it.' }
-    : sameJob ? { level: 'check', title: 'You already sent this job to someone else at this company', next: 'Skip it unless this recruiter asked for it too.' }
-      : { level: 'note', title: 'A colleague of theirs got a different resume' };
+    : sameJob ? { level: 'check', title: 'Sent to someone at this company' }
+      : { level: 'note', title: 'A colleague got a different resume' };
   // The headline is about the same job when there is one, so it names that email's resume; Details has the other.
   const about = stopped || sameJob ? sends.filter((r) => r.id === prior?.id) : rows;
   return {
@@ -231,8 +230,8 @@ function lockNotice({ app, lock, held, folder }) {
   const otherPicked = !held && lock.resume_folder !== folder;
   return {
     key: 'lock', level: stopped ? 'stop' : otherPicked ? 'check' : 'note', title: stopped ? HOLD_TITLES[held] : `Resume locked to ${lock.resume_folder}`,
-    next: stopped ? 'Not sent. Details say how to fix it.' : otherPicked ? `Pick ${lock.resume_folder} in the Resume menu.` : '', status: lockLabel(lock),
-    notes: [stopped && app.hold_reason, lock.reason, 'Change it in Settings → Resumes.'].filter(Boolean), held: stopped,
+    next: stopped ? app.hold_reason || 'Not sent.' : otherPicked ? `Pick ${lock.resume_folder} in the Resume menu.` : '', status: lockLabel(lock),
+    notes: [lock.reason, 'Change it in Settings → Resumes.'].filter(Boolean), held: stopped,
   };
 }
 
@@ -242,7 +241,7 @@ function postingNotice({ app }) {
   if (app.thin) flags.push(`Thin posting: the job description names fewer than ${config.minJdSkills} known skills, so the resume picked is a guess. Check the Resume menu.`);
   if (!flags.length) return null;
   return flags.length === 1 ? { key: 'post', level: 'check', title: 'Check one thing in the posting', next: flags[0] }
-    : { key: 'post', level: 'check', title: `Check ${flags.length} things in the posting`, next: 'Details list them.', notes: flags };
+    : { key: 'post', level: 'check', title: `Check ${flags.length} things in the posting`, notes: flags };
 }
 
 /**
@@ -254,8 +253,6 @@ function personalNotice({ app }) {
   if (!FREE_MAIL.has(domain) || domain === 'googlegroups.com') return null;
   return {
     key: 'personal', level: 'note', title: `Personal ${domain} address, may be profile marketing`,
-    notes: ['Before you send details or take a call, ask which client the role is for and which company they work for.',
-      'Posters on personal addresses often book a “screening call” that turns out to be a pitch to market your profile.'],
   };
 }
 
@@ -264,8 +261,8 @@ function otherHoldNotice({ app, job }) {
   const r = resolveForSend(app, job);
   if (r.action !== 'hold') return null;
   return {
-    key: 'hold', level: 'stop', title: HOLD_TITLES[r.kind] ?? 'Runner would hold this email', notes: [r.reason],
-    next: r.kind === 'blacklist' ? 'It can’t be approved. Skip it.' : 'Fix this first, or Runner holds it when you approve it. Details say how.',
+    key: 'hold', level: 'stop', title: HOLD_TITLES[r.kind] ?? 'Runner would hold this email',
+    next: r.kind === 'blacklist' ? 'It can’t be approved.' : `If you approve it, Runner holds it. ${r.reason}`,
   };
 }
 
@@ -274,6 +271,9 @@ function otherHoldNotice({ app, job }) {
 // The order they claim earlier emails in. Within a level, the card lists them in this order too.
 const NOTICES = [personalNotice, weekNotice, olderRepostNotice, pastedNotice, companyNotice, otherRecruiterNotice, diceNotice, waitingNotice, lockNotice, postingNotice];
 
+// The email about this same job first, then the newest.
+const inOrder = (rows) => [...rows].sort((a, b) => Number(b.tag === 'same job') - Number(a.tag === 'same job') || b.sent_at.localeCompare(a.sent_at));
+
 export function draftNotices(app, job, facts = noticeFacts(app, job)) {
   const ctx = contextFor(app, job, facts);
   const notices = NOTICES.map((build) => build(ctx)).filter(Boolean);
@@ -281,5 +281,5 @@ export function draftNotices(app, job, facts = noticeFacts(app, job)) {
     const hold = otherHoldNotice(ctx);
     if (hold) notices.unshift(hold);
   }
-  return notices.sort(heldFirst);
+  return notices.map((n) => (n.rows ? { ...n, rows: inOrder(n.rows) } : n)).sort(heldFirst);
 }

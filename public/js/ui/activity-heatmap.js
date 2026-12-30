@@ -1,8 +1,8 @@
-// The activity heatmap (src/web/components/activity-heatmap.js). Picking a day writes its count in the line below the
+// The activity heatmap (src/web/components/activity-heatmap.js). Picking a day writes its count in the line beside the
 // grid and marks the square; a click anywhere else clears it. Every day's label is already on its button, so this
 // never calls the server.
 //
-// The grid is centred on every page. Only once it is wider than the page does it scroll, and then it opens on the
+// Only once it is wider than the page does it scroll, and then it opens on the
 // newest week.
 
 function unpress(activity) {

@@ -7,7 +7,7 @@
 export const group = ({ title, aside = '', id = '', body }) =>
   `<section class="card settings-group"${id ? ` id="${id}"` : ''}>
   <h2 class="settings-group__title">${title}${aside !== '' ? ` <span class="settings-group__aside">${aside}</span>` : ''}</h2>
-  ${body}
+  <div class="settings-group__body">${body}</div>
 </section>`;
 
 /**

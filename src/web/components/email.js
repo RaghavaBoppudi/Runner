@@ -56,7 +56,8 @@ export function emailView(app, job) {
     + `${att.state === 'missing' ? '' : `<a class="btn btn--small" href="/app/${app.id}/attachment">Open</a><a class="btn btn--small" href="/app/${app.id}/attachment/file" download>Download</a>`}</span>`;
 
   return `<div class="email">
-${jobHeader(job, { kicker, notices: app.error ? `<div class="callout">${esc(app.error)}</div>` : '' })}
+${jobHeader(job, { kicker })}
+${app.error ? `<div class="notices"><div class="callout">${esc(app.error)}</div></div>` : ''}
 <section class="card form" aria-label="Email">
   ${listingField(job)}
   ${readOnlyField('From', esc(from))}
@@ -66,8 +67,8 @@ ${jobHeader(job, { kicker, notices: app.error ? `<div class="callout">${esc(app.
   ${readOnlyField('Subject', esc(app.subject.replace(/\*\*/g, '')))}
   ${readOnlyField('Resume', `${esc(app.resume_folder)} · ${app.match_score ?? '?'}%${app.locked ? ' · locked' : ''}`)}
   ${readOnlyField('Attached', attached)}
+  ${readOnlyField('Message', `<pre>${sentBodyHtml(app.body)}</pre>${app.auto_body && app.auto_body !== app.body ? '<p class="note">You edited this message before it was sent.</p>' : ''}`)}
 </section>
-<section class="card email__body" aria-label="Message"><pre>${sentBodyHtml(app.body)}</pre>${app.auto_body && app.auto_body !== app.body ? '<p class="note">You edited this message before it was sent.</p>' : ''}</section>
 ${jobDescription(job)}
 ${app.message_id ? `<p class="note">Message-ID ${esc(app.message_id)}</p>` : ''}
 </div>`;
@@ -82,7 +83,7 @@ const RESUME_NOTE = {
 export function resumePreview(app, att, html) {
   const safe = String(html).replace(/\s(href|src)="([^"]*)"/gi, (m, attr, value) =>
     ((attr.toLowerCase() === 'src' ? /^data:image\//i.test(value) : /^(https?:|mailto:)/i.test(value)) ? m : ''));
-  return `<div class="toolbar"><span class="spacer"></span><span class="muted">${esc(basename(att.path))} · ${esc(RESUME_NOTE[att.state] ?? '')}</span>
+  return `<div class="titlebar"><span class="muted">${esc(basename(att.path))} · ${esc(RESUME_NOTE[att.state] ?? '')}</span>
   <a class="btn btn--small" href="/app/${app.id}/attachment/file" download>Download</a></div>
 <div class="card resume-document">${safe}</div>`;
 }

@@ -1,15 +1,14 @@
-/* Sent: today and this week against the cap. */
+/* Sent: today and this week against the cap, side by side. */
 .stats { display: grid; grid-template-columns: 1fr 1fr; }
-.stat { min-width: 0; padding: var(--pad-surface); }
-.stat + .stat { border-left: 1px solid var(--color-border); }
+.stat { min-width: 0; padding: 1rem var(--pad) 0.9375rem; line-height: 1.5rem; }
 .stat__label { color: var(--color-text-secondary); font-size: var(--text-md); }
-.stat__value { display: flex; align-items: baseline; gap: var(--space-2); margin-top: 2px; }
-.stat__value b { font-size: var(--text-display); font-variant-numeric: tabular-nums; letter-spacing: -0.035em; line-height: 1.1; }
+.stat__value { display: flex; align-items: baseline; gap: var(--space-2); height: 4rem; }
+.stat__value b { font-size: 3.5rem; font-variant-numeric: tabular-nums; letter-spacing: -0.045em; line-height: 4rem; }
 .stat__value span { color: var(--color-text-secondary); font-size: var(--text-lg); }
-.stat__note { color: var(--color-text-secondary); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.stat__note { color: var(--color-text-secondary); font-size: var(--text-sm); }
 
 /* A thin bar of segments: sends that count toward the cap, over it, manual (no cap), and queued. */
-.meter { display: flex; height: 6px; margin: var(--space-4) 0 var(--space-3); overflow: hidden; border-radius: 3px; background: var(--color-fill-strong); }
+.meter { display: flex; height: 0.5rem; margin-block: 0.5rem; overflow: hidden; background: var(--color-fill-strong); }
 .meter__capped { background: var(--color-accent); }
 .meter__over { background: var(--color-warn); }
 .meter__manual { background: var(--color-text-tertiary); }
@@ -17,6 +16,5 @@
 
 @media (width < 47.5rem) {
   .stats { grid-template-columns: 1fr; }
-  .stat + .stat { border-top: 1px solid var(--color-border); border-left: 0; }
-  .stat__value b { font-size: 2.25rem; }
+  .stat + .stat { border-top: 1px solid var(--color-border); }
 }

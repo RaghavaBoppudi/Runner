@@ -71,7 +71,6 @@ export function addToldLine(button) {
     if (i < 0) i = paragraphs.length > 1 ? 1 : 0;
     paragraphs[i] = `${paragraphs[i].replace(/\s+$/, '')} ${line}`;
     textarea.value = paragraphs.join('\n\n');
-    textarea.closest('details').open = true;
     textarea.dispatchEvent(new Event('input', { bubbles: true }));
   }
   setLabel(button, 'Added');

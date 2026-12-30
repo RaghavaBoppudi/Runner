@@ -7,7 +7,7 @@ import { action, EL, swapLabel } from '../html.js';
 import { icon } from '../icons.js';
 
 const button = ({ data, run, busy = false, glyph, name, label, detail }) =>
-  `<button type="button" class="btn btn--small page-tool" ${data} ${run}${busy ? ' disabled aria-busy="true"' : ''} aria-label="${name}" title="${detail}">${icon(glyph)}${label}</button>`;
+  `<button type="button" class="btn page-tool" ${data} ${run}${busy ? ' disabled aria-busy="true"' : ''} aria-label="${name}" title="${detail}">${icon(glyph)}${label}</button>`;
 
 const refresh = () => button({ data: 'data-refresh', run: action('refreshAll', EL), glyph: 'refresh', name: 'Refresh',
   label: swapLabel('Refresh', 'Refreshing…'), detail: 'Check nvoids and Dice for new postings' });

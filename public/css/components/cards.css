@@ -1,59 +1,59 @@
-/* Surfaces: .card, folding cards, disclosures, and grouped settings rows. */
+/* Rows and folds. A .card is a block of the sheet: no box of its own, only the hairline that ends it. */
 
-.card { border-radius: var(--radius-lg); background: var(--color-surface); box-shadow: var(--shadow-surface); }
+.card { border-bottom: 1px solid var(--color-border); }
 
-/* ── A card that folds open: title, a quiet summary on the right, a chevron ── */
+/* ── A row that folds open: title, a quiet summary, a chevron. Both ends stand the same distance from the edge ── */
 .fold > summary {
   display: flex;
   align-items: center;
   gap: var(--space-4);
-  min-height: var(--row-height);
-  padding: var(--space-3) var(--pad-surface);
-  border-radius: var(--radius-lg);
+  min-height: calc(var(--row) - 1px);
+  padding: 0 var(--pad);
   user-select: none;
   transition: background-color var(--duration-fast);
 }
-.fold[open] > summary { border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
 @media (hover: hover) { .fold > summary:hover { background: var(--color-surface-hover); } }
 .fold > summary:active { background: var(--color-surface-press); }
-.fold__title { flex: none; font-size: var(--text-lg); font-weight: 600; }
-.fold__summary { flex: 1; min-width: 0; overflow: hidden; color: var(--color-text-secondary); font-size: var(--text-md); text-align: right; text-overflow: ellipsis; white-space: nowrap; }
-.fold__chevron { margin-left: auto; color: var(--color-text-tertiary); transition: rotate var(--duration-medium) var(--ease-emphasized); }
+.fold > summary:focus-visible { outline-offset: -2px; }
+.fold__title { flex: none; font-size: var(--text-base); font-weight: 500; line-height: 1.5rem; }
+.fold__summary { flex: 1; min-width: 0; overflow: hidden; color: var(--color-text-secondary); font-size: var(--text-md); text-overflow: ellipsis; white-space: nowrap; }
+.fold__chevron { margin-left: auto; width: 1rem; height: 1rem; color: var(--color-text-secondary); transition: rotate var(--duration-medium) var(--ease-emphasized); }
 .fold[open]:not(.is-closing) .fold__chevron { rotate: 180deg; }
-.fold > :not(summary, script) { margin: 0 var(--pad-surface) var(--pad-surface); }
-.fold > textarea { width: calc(100% - 2 * var(--pad-surface)); }
+.fold > :not(summary, script) { margin: 0 var(--pad) var(--pad); }
 
 /* A plain disclosure inside a card ("Add a lock…", "Change history"). */
-.disclosure { border-top: 1px solid var(--color-border); }
-.disclosure > summary { display: flex; align-items: center; gap: var(--space-2); min-height: 2.75rem; color: var(--color-accent-text); font-size: var(--text-md); transition: opacity var(--duration-fast); }
+.disclosure { border-bottom: 1px solid var(--color-border); }
+.disclosure > summary { display: flex; align-items: center; gap: var(--space-2); min-height: calc(var(--row) - 1px); padding: 0 var(--pad); color: var(--color-accent-text); font-size: var(--text-md); transition: opacity var(--duration-fast); }
 /* Accent words answer like the text buttons: dimmer under the pointer, dimmer still while pressed. */
 @media (hover: hover) { .disclosure > summary:hover { opacity: 0.75; } }
 .disclosure > summary:active { opacity: 0.5; transition-duration: var(--duration-press); }
 
-/* ── Grouped settings: a titled card of rows ──────────────────────────────── */
-.settings-group { padding: var(--space-2) var(--pad-surface) var(--space-3); }
-.settings-group__title { display: flex; align-items: center; gap: var(--space-3); margin-block: var(--space-4) var(--space-1); font-size: var(--text-lg); }
-.settings-group__aside { margin-left: auto; color: var(--color-text-tertiary); font-size: var(--text-sm); font-weight: 400; }
-.settings-group__note { padding-block: var(--space-2); color: var(--color-text-secondary); font-size: var(--text-sm); }
+/* ── Grouped settings: the group's name in the label column (--label), its rows beside it ──────────────────── */
+.settings-group { display: grid; grid-template-columns: var(--label, calc(100% / 6)) minmax(0, 1fr); border-bottom: 0; }
+.settings-group__title { padding: var(--pad-line); padding-inline: var(--pad) var(--space-2); border: solid var(--color-border); border-width: 0 1px 1px 0; font-size: var(--text-base); line-height: 1.5rem; }
+.settings-group__aside { display: block; color: var(--color-text-secondary); font-size: var(--text-sm); font-weight: 400; line-height: 1rem; }
+.settings-group__body { min-width: 0; }
+.settings-group__body .empty-state { display: block; padding: var(--pad-line); padding-inline: var(--pad); border-bottom: 1px solid var(--color-border); font-size: var(--text-md); line-height: 1.5rem; text-align: left; }
+.settings-group__note { padding: var(--pad-line); padding-inline: var(--pad); border-bottom: 1px solid var(--color-border); color: var(--color-text-secondary); font-size: var(--text-md); line-height: 1.5rem; }
 
 /* One row: label and detail on the left, a control on the right. Also the row of Log, Postings and Search lists. */
 .setting {
   display: flex;
   align-items: center;
   gap: var(--space-4);
-  min-height: var(--row-height);
-  padding-block: var(--space-3);
-  border-top: 1px solid var(--color-border);
+  min-height: var(--row);
+  padding: var(--pad-lines);
+  padding-inline: var(--pad);
+  border-bottom: 1px solid var(--color-border);
 }
-.settings-group__title + .setting, .rows > .setting:first-child { border-top: 0; }
 .setting > svg.i { color: var(--color-text-tertiary); }
-.setting__text { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
-.setting__detail { color: var(--color-text-secondary); font-size: var(--text-sm); }
+.setting__text { flex: 1; display: flex; flex-direction: column; min-width: 0; line-height: 1.5rem; overflow-wrap: anywhere; }
+.setting__detail { color: var(--color-text-secondary); font-size: var(--text-sm); line-height: 1rem; }
 .setting__value { color: var(--color-text-secondary); text-align: right; }
 .setting > input[type="text"] { flex: 1; }
 /* A row that is a link: all of it is the link, with its mark at the right end. */
 .setting--link { color: var(--color-text); }
-@media (hover: hover) { .setting--link:hover { color: var(--color-accent-text); text-decoration: none; } .setting--link:hover svg.i { color: inherit; } }
+@media (hover: hover) { .setting--link:hover { background: var(--color-fill); text-decoration: none; } }
 .setting--wrap { flex-wrap: wrap; gap: var(--space-2); }
 /* A setting you type: the field sits on the right like a switch does, a number with its unit after it. */
 .setting > .setting__input[data-setting] { flex: 0 1 20rem; min-width: 0; }
@@ -66,30 +66,32 @@
 /* Fields in a row stand at the row's button height (small, as everything on a card), so a field and its Save or
  * Block button share one top and one bottom. */
 .setting :is(input:not([type="checkbox"], [type="radio"]), select) { height: var(--control-height-sm); }
-.setting .segmented span { height: calc(var(--control-height-sm) - 4px); }
-/* Email rows in a group card: their text starts on the card's text column, their highlight 8px inside its edge. */
-.settings-group > .list-rows { margin-inline: calc(-1 * var(--space-3)); }
-
-.audit-line { padding-block: 2px; color: var(--color-text-secondary); font-size: var(--text-sm); }
+.setting .segmented span { height: calc(var(--control-height-sm) - 2px); }
+.disclosure > :not(summary, .setting) { margin-inline: var(--pad); }
+.disclosure > :last-child:not(summary, .setting) { margin-bottom: var(--space-4); }
+.disclosure > .setting:first-of-type { border-top: 1px solid var(--color-border); }
+.disclosure > .setting:last-child { border-bottom: 0; }
+.audit-line { padding-block: 0; color: var(--color-text-secondary); font-size: var(--text-xs); line-height: 1.5rem; }
 
 /* ── Cards of rows (Log, Postings, Search, Sent history) ─────────────────── */
-.rows { padding: var(--space-1) var(--pad-surface); }
-.rows + .rows { margin-top: var(--gap-section); }
-.rows__title { margin-block: var(--space-4) var(--space-1); font-size: var(--text-lg); }
-.rows__empty { padding-block: var(--space-5); }
+.rows { border-bottom: 0; }
+.rows__title { padding: var(--pad-line); padding-inline: var(--pad); border-bottom: 1px solid var(--color-border); font-size: var(--text-lg); line-height: 1.5rem; }
+.rows__empty { padding: var(--pad-line); padding-inline: var(--pad); }
 .row-title, .row-title a { color: var(--color-text); font-weight: 500; }
 @media (hover: hover) { .row-title a:hover { color: var(--color-accent-text); text-decoration: none; } }
-.rows > .setting { content-visibility: auto; contain-intrinsic-size: auto 4rem; }
-.show-more { margin-top: var(--gap-section); text-align: center; }
+.rows > .setting { content-visibility: auto; contain-intrinsic-size: auto 2.5rem; }
+/* More than a line of detail (Search): two rows. */
+.rows > .setting:has(.setting__detail ~ .setting__detail) { min-height: calc(2 * var(--row)); }
+.show-more { padding: var(--space-3) var(--pad); }
 
-.history-entry { padding: var(--space-4) var(--pad-surface); }
-.history-entry + .history-entry { margin-top: var(--gap-group); }
-.history-entry pre { font-size: var(--text-sm); line-height: 1.55; }
+.history-entry { padding: 1rem var(--pad) 0.9375rem; }
+.history-entry pre { font-size: var(--text-sm); line-height: 1.5rem; }
 
-/* Facts as small pills (a recruiter's page). */
-.facts { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-4); }
-.facts > * { display: inline-flex; align-items: center; height: var(--tag-height); padding: 0 var(--space-3); border-radius: var(--radius-pill); background: var(--color-fill); color: var(--color-text-secondary); font-size: var(--text-sm); }
-
+@media (width < 64rem) {
+  .settings-group { grid-template-columns: minmax(0, 1fr); }
+  .settings-group__title { border-right: 0; }
+  .settings-group__aside { display: inline; margin-left: var(--space-2); }
+}
 @media (width < 47.5rem) {
   .fold__summary { display: none; }
 }

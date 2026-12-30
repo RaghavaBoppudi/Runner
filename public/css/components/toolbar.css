@@ -1,0 +1,67 @@
+/* The first row of a page: its title, or a Back link, then its buttons, each filling a column (New email always the last).
+ * It stays at the top of the window while the page scrolls under it. The only lines in it are the ones the page under it
+ * carries on to the foot: --line-1 and --line-2 say after how many columns. */
+.toolbar {
+  position: sticky;
+  z-index: var(--z-bar);
+  top: 0;
+  display: flex;
+  height: var(--row);
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-page);
+}
+.toolbar > :is(.page-title, .back-nav) { flex: 1 1 0; min-width: 6rem; }
+.toolbar > .page-title { padding: 0 var(--pad); line-height: calc(var(--row) - 1px); }
+.toolbar::before, .toolbar::after { position: absolute; inset: 0 auto 0 0; border-right: 1px solid var(--color-border); pointer-events: none; }
+.toolbar::before { width: calc(var(--line-1) * var(--column)); }
+.toolbar::after { width: calc(var(--line-2) * var(--column)); }
+.queue:has(.draft__columns) > .toolbar { --line-1: 2; --line-2: 8; }
+@media (width >= 64rem) {
+  .toolbar:has(+ .panes) { --line-1: 2; }
+  .toolbar:has(+ .reader) { --line-1: 6; }
+}
+.toolbar:is(:has(+ .panes, + .reader), .queue:has(.draft__columns) > *)::before, .queue:has(.draft__columns) > .toolbar::after { content: ''; }
+.toolbar > :is(.btn, .queue__position, .search-pill) { flex: none; width: var(--column); }
+.toolbar > .search-pill { width: calc(2 * var(--column)); }
+.toolbar > .btn { height: 100%; padding: 0; border: 0; background: transparent; }
+.toolbar > .btn--icon { width: calc(var(--column) / 2); }
+.toolbar > .btn svg.i { flex: none; }
+.toolbar .swap-label::after { display: none; }   /* the button is as wide as its column either way */
+@media (hover: hover) { .toolbar > .btn:hover:not(:disabled) { background: var(--color-fill); } }
+.toolbar > .btn:active:not(:disabled) { background: var(--color-fill-press); }
+
+.back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 100%;
+  padding: 0 var(--pad);
+  color: var(--color-text);
+  font-size: var(--text-lg);
+  font-weight: 600;
+  transition: background-color var(--duration-fast);
+}
+.back-link span { max-width: 14rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (hover: hover) { .back-link:hover { background: var(--color-fill); text-decoration: none; } }
+.back-link:active { background: var(--color-fill-press); transition-duration: var(--duration-press); }
+
+/* The second row of a page that opens with a Back link: its title and controls. */
+.titlebar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); min-height: var(--row); padding: 0.4375rem var(--pad); border-bottom: 1px solid var(--color-border); }
+.titlebar > .page-title { margin-right: auto; }
+.titlebar input { height: var(--control-height-sm); }
+
+/* A smaller window has room for the words, then only for the icons (their names stay as tooltips). */
+@media (width < 96rem) { :is(.toolbar, .home) > .btn:not(.btn--icon):has(span) > svg.i { display: none; } }
+@media (width < 72rem) {
+  .toolbar > .btn { width: var(--row); }
+  .toolbar > .btn:not(.btn--icon):has(> svg.i) > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .toolbar > .btn:not(.btn--icon):has(> svg.i) > svg.i { display: block; }
+  .toolbar > .btn:not(:has(> svg.i)) { width: auto; padding-inline: var(--space-4); }
+  .toolbar > .queue__position { width: auto; padding-inline: var(--space-3); }
+  .toolbar > .search-pill { width: 11rem; }
+}
+@media (width < 47.5rem) {
+  .toolbar { height: auto; flex-wrap: wrap; }
+  .toolbar > :is(.btn, *) { height: calc(var(--row) - 1px); }
+  .toolbar > .btn { width: 2.75rem; }
+}

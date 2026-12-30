@@ -6,20 +6,33 @@ import { lastSendTo, resumesOf } from '../../drafts/past-sends.js';
 import { gmailLink } from '../../gmail/client.js';
 import { conversationWith } from '../../gmail/conversations.js';
 import { toldCheck, toldLine } from '../../gmail/told/check.js';
-import { shortWhen } from '../format.js';
+import { shortWhen, whenAgo } from '../format.js';
 import { action, EL, esc, plural, swapLabel } from '../html.js';
 import { noticeSummary } from './notice.js';
+
+/** The recruiter, and the resume in the last email you sent them: the line under a title. */
+const thisRecruiter = (app, lastSend) => [{ to: app.to_email, resume: lastSend?.resume }];
+
+/** The newest message of the conversation: who wrote it, when, and what it says. */
+function latestMessage(c) {
+  const read = Boolean(c.latest_at);
+  const title = !read ? 'Their latest email' : `Latest reply from ${c.latest_mine ? 'you' : c.latest_name || c.address}`;
+  const text = !read ? 'Runner shows the message here once it has read it from Gmail.' : c.latest_text || 'No text in this email. Open it in Gmail to see what it holds.';
+  return `<div class="check__message">
+  <p class="check__message-head"><span class="check__message-who">${esc(title)}</span><span class="check__message-when">${esc(whenAgo(c.latest_at ?? c.last_at))}</span></p>
+  <p class="check__message-text${read && c.latest_text ? '' : ' check__message-text--none'}">${esc(text)}</p>
+</div>`;
+}
 
 /** This recruiter has already written to you directly. Another email about a new job rarely helps. */
 function conversationNotice(app, lastSend) {
   const c = conversationWith(app.to_email);
   if (!c?.count) return null;
-  const when = shortWhen(c.last_at);
-  const link = gmailLink(c.message_id);
+  const link = gmailLink(c.latest_id ?? c.message_id);
   return {
-    key: 'talked', level: 'check', title: 'Already in a conversation with this recruiter', next: 'Reply there instead of sending a new email.', resumes: resumesOf([lastSend]), status: `${plural(c.count, 'email')} from them`,
-    notes: [`${app.to_email} has written to you directly${c.count > 1 ? ` ${c.count} times` : ''}${when ? `, most recently ${when}` : ''}${c.subject ? `: “${c.subject}”` : ''}. Another email about a new job is unlikely to help.`],
-    actions: link ? `<div class="notice__actions"><a class="btn btn--small" href="${esc(link)}" target="_blank" rel="noopener noreferrer" title="Opens their latest email in Gmail">Open in Gmail</a></div>` : '',
+    key: 'talked', level: 'check', title: 'Already in a conversation', about: thisRecruiter(app, lastSend), resumes: resumesOf([lastSend]), status: `${plural(c.count, 'email')} from them${c.subject ? `, the latest “${c.subject}”` : ''}`,
+    message: latestMessage(c),
+    actions: link ? `<div class="notice__actions"><a class="btn btn--small" href="${esc(link)}" target="_blank" rel="noopener noreferrer" title="Opens this conversation in Gmail">Open in Gmail</a></div>` : '',
   };
 }
 
@@ -31,22 +44,22 @@ function toldNotice(app, job, lastSend) {
   const told = c.told;
   const line = toldLine(told.place);
   const when = shortWhen(told.said_at);
-  const notes = [
+  const [said, ...notes] = [
     told.source === 'gmail' ? `${when ? `${when}, ` : ''}you wrote: “${told.quote}”` : `You set this yourself${when ? ` on ${when}` : ''}.`,
-    ...(c.colleague ? [`You told ${c.colleague.address}, at the same company, ${c.colleague.place}. Make sure both have the right one.`] : []),
+    ...(c.colleague ? [`${c.colleague.said_at ? `${shortWhen(c.colleague.said_at)}, ` : ''}you told ${c.colleague.address}, at the same company, ${c.colleague.place}.`] : []),
   ];
   const actions = `<div class="notice__actions"><button type="button" class="btn btn--small" data-line="${esc(line)}" ${action('addToldLine', EL)}>${swapLabel(`Add “${line}”`, 'Added')}</button>`
     + `${c.link ? `<a class="btn btn--small btn--ghost" href="${esc(c.link)}" target="_blank" rel="noopener noreferrer" title="Opens the email in Gmail">Open That Email</a>` : ''}</div>`;
-  return { key: 'told', level: 'check', title: elsewhere ? `You told them ${told.place}, and this job is in ${c.jobPlace}` : 'Their colleague heard a different city from you',
-    next: elsewhere ? `Mention ${told.place} again so what you’ve said stays the same.` : `You said ${told.place} here and ${c.colleague.place} there.`, status: told.source === 'gmail' ? 'from Gmail' : 'set by you', resumes: resumesOf([lastSend]), notes, actions };
+  return { key: 'told', level: 'check', title: elsewhere ? `You told them ${told.place}, and this job is in ${c.jobPlace}` : 'Their colleague heard another city',
+    next: elsewhere ? said : `${said}\n${notes.shift()}`, status: told.source === 'gmail' ? 'from Gmail' : 'set by you', about: thisRecruiter(app, lastSend), resumes: resumesOf([lastSend]), notes, actions };
 }
 
 const PAST_SEND_HOLDS = new Set(['repost', 'same_day', 'weekly_cap']);   // holds that are about an email they already got
 
 /** A hold no other notice explains (the limit has passed since, or it is about the email's own text). */
 const heldNotice = (app, lastSend) => ({
-  key: 'held', level: 'stop', title: HOLD_TITLES[app.hold_kind] ?? 'Not sent: needs your decision', next: 'Not sent. Choose what to do with the buttons below.',
-  resumes: PAST_SEND_HOLDS.has(app.hold_kind) ? resumesOf([lastSend]) : [], notes: [app.hold_reason ?? ''], held: true,
+  key: 'held', level: 'stop', title: HOLD_TITLES[app.hold_kind] ?? 'Not sent: needs your decision', next: app.hold_reason || 'Not sent.',
+  ...(PAST_SEND_HOLDS.has(app.hold_kind) && lastSend ? { about: thisRecruiter(app, lastSend), resumes: resumesOf([lastSend]) } : {}), held: true,
 });
 
 const failedNotice = (app) => ({ key: 'failed', level: 'stop', title: 'The last send failed', next: app.error ?? 'Unknown error', held: true });

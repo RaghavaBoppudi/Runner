@@ -7,7 +7,7 @@
   content: "";
   position: absolute;
   top: 50%;
-  right: var(--space-3);
+  right: var(--space-4);
   width: 0.4375rem;
   height: 0.4375rem;
   border: solid var(--color-text-tertiary);
@@ -17,25 +17,24 @@
   rotate: 45deg;
 }
 
-/* An email's fields: label on the left, value on the right, a hairline between rows. */
-.form { padding-block: var(--space-1); }
-.field {
-  display: grid;
-  grid-template-columns: 9.5rem minmax(0, 1fr);
-  align-items: center;
-  gap: var(--space-3);
-  min-height: var(--row-height);
-  padding: var(--space-2) var(--pad-surface);
-}
-.field + .field { border-top: 1px solid var(--color-border); }
-.field__label { color: var(--color-text-secondary); font-size: var(--text-md); }
-.field__value { overflow-wrap: anywhere; }
-/* A field's menu with a text button under it (Resume, then "+ Add custom resume"), a tight gap apart. The button's
- * text starts where the menu's text does, so the two read as one column. */
-.field__stack { display: flex; flex-direction: column; align-items: flex-start; gap: var(--gap-tight); min-width: 0; }
-.field__stack > .select { width: 100%; }
-/* Its label lines up with the menu, not with the middle of the two lines. */
-@media (width >= 47.5rem) { .field:has(> .field__stack) > .field__label { align-self: start; line-height: var(--control-height); } }
+/* An email's fields, a row each: the label in its own two columns (--label says how much of the row that is), the value
+ * beside it. A control fills its whole cell, so its text starts on the same line as everything else in the column. */
+.field { display: grid; grid-template-columns: var(--label, calc(100% / 6)) minmax(0, 1fr); min-height: var(--row); border-bottom: 1px solid var(--color-border); }
+.field > * { min-width: 0; }
+.field__label { padding: var(--pad-line); padding-inline: var(--pad) var(--space-2); border-right: 1px solid var(--color-border); color: var(--color-text-secondary); font-size: var(--text-md); line-height: 1.5rem; }
+.field__note { display: block; font-size: var(--text-xs); line-height: 1rem; }
+.field__value { padding: var(--pad-line); padding-inline: var(--pad); line-height: 1.5rem; overflow-wrap: anywhere; }
+.field .inline-actions { line-height: 1.5rem; }
+.field > .inline-actions { min-height: calc(var(--row) - 1px); padding: 0.5rem var(--pad) 0.4375rem; }
+.field :is(input:not([type="file"]), select, textarea) { width: 100%; height: 100%; min-height: calc(var(--row) - 1px); padding: 0 var(--pad); border: 0; background: transparent; }
+@media (hover: hover) { .field :is(input, select, textarea):hover:not(:disabled, :focus) { background-color: var(--color-fill); } }
+.field :is(input, select, textarea):focus { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+/* The Resume menu, with "Add custom resume" at the end of its row. */
+.field__stack { display: flex; }
+.field__stack > .select { flex: 1; }
+.field__stack > .btn { flex: none; height: auto; padding-inline: var(--space-2) var(--pad); }
+.field .select select { padding-right: calc(var(--pad) + 1.5rem); }
+.field .select::after { right: var(--pad); }
 
 /* A menu at work (the Resume menu scoring an uploaded file): a small spinner takes the chevron's place, as a Mac pop-up
  * button shows progress where its arrows were. */
@@ -44,18 +43,12 @@
   height: 0.875rem;
   border: 1.5px solid var(--color-text-tertiary);
   border-right-color: transparent;
-  border-radius: 50%;
   translate: 0 -50%;
+  border-radius: 50%;   /* the one thing that has to be round: it turns */
   rotate: 0deg;
   animation: spin 0.8s linear infinite;
 }
 .select.is-busy select { cursor: progress; }
-/* Inside a card the inputs are quiet until hovered or focused, so the card reads as a letter, not a form. */
-.form .field > :is(input, .select) { width: 100%; }
-.form .field input, .form .field select { margin-left: calc(-1 * var(--space-3)); width: calc(100% + var(--space-3)); border-color: transparent; background-color: transparent; }
-@media (hover: hover) { .form .field :is(input, select):hover:not(:disabled, :focus) { background-color: var(--color-fill); } }
-.form .field :is(input, select):focus { border-color: transparent; background-color: var(--color-fill); }
-
 /* A label above its control, with a hint under it (setup). */
 .form-field { display: flex; flex-direction: column; gap: var(--space-2); }
 .form-field__label { font-size: var(--text-sm); font-weight: 500; }
@@ -69,17 +62,16 @@
 .form-grid > label { color: var(--color-text-secondary); font-size: var(--text-md); }
 .form-grid > :is(input, .select) { width: 100%; }
 
-.input--code { font-family: var(--font-mono); font-size: var(--text-md); }
+.input--code { font-size: var(--text-md); }
 .input--city { width: 11rem; }
 .input--date { width: 8rem; font-variant-numeric: tabular-nums; }
 
 /* ── Switch: a checkbox with role="switch" ───────────────────────────────── */
-.switch { position: relative; display: inline-block; flex: none; width: 2.75rem; height: 1.625rem; }
+.switch { position: relative; display: inline-block; flex: none; width: 3rem; height: 1.5rem; }
 .switch input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .switch span {
   position: absolute;
   inset: 0;
-  border-radius: var(--radius-pill);
   background: var(--color-fill-strong);
   pointer-events: none;
   transition: background-color var(--duration-medium);
@@ -89,56 +81,50 @@
   position: absolute;
   top: 2px;
   left: 2px;
-  width: 1.375rem;
-  height: 1.375rem;
-  border-radius: 50%;
+  width: 1.25rem;
+  height: 1.25rem;
   background: #fff;
-  box-shadow: 0 1px 3px rgb(0 0 0 / 0.25);
   transition: translate var(--duration-medium) var(--ease-emphasized);
 }
 .switch input:checked + span { background: var(--color-accent); }
-.switch input:checked + span::after { translate: 1.125rem 0; }
+.switch input:checked + span::after { background: var(--color-on-accent); translate: 1.5rem 0; }
 .switch input:focus-visible + span { outline: var(--focus-ring); outline-offset: 1px; }
 
-/* ── Segmented control: a radio group drawn as pills (Appearance) ────────── */
-.segmented { display: inline-grid; grid-auto-flow: column; grid-auto-columns: 1fr; flex: none; margin: 0; padding: 2px; border: 0; border-radius: var(--radius-pill); background: var(--color-fill-strong); }
+/* ── Segmented control: a radio group in one box (Appearance) ────────── */
+.segmented { display: inline-grid; grid-auto-flow: column; grid-auto-columns: 1fr; flex: none; margin: 0; padding: 0; border: 1px solid var(--color-border-strong); }
 .segmented label { position: relative; display: grid; }
 .segmented input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .segmented span {
   display: grid;
   place-items: center;
   min-width: 4.25rem;
-  height: calc(var(--control-height) - 4px);   /* with the track's 2px each side, the control is a regular 36 */
+  height: calc(var(--control-height) - 2px);
   padding: 0 var(--space-4);
-  border-radius: var(--radius-pill);
   color: var(--color-text-secondary);
   font-size: var(--text-sm);
   pointer-events: none;
   transition: background-color var(--duration-fast), color var(--duration-fast);
 }
-.segmented input:checked + span { background: var(--color-surface); color: var(--color-text); box-shadow: 0 1px 3px rgb(0 0 0 / 0.15); }
+.segmented input:checked + span { background: var(--color-selected); color: var(--color-text); }
 .segmented input:focus-visible + span { outline: var(--focus-ring); outline-offset: 1px; }
 
 /* ── Chips: an address list you add to with Return (Settings → Cc) ───────── */
-.chip-field { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding-block: var(--space-2); }
-.chip { display: inline-flex; align-items: center; gap: var(--space-1); padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3); border-radius: var(--radius-pill); background: var(--color-fill); font-size: var(--text-sm); }
-.chip__remove { display: grid; place-items: center; width: 1.125rem; height: 1.125rem; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--color-text-tertiary); }
+.chip-field { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-height: var(--row); padding: 0.4375rem var(--pad); border-bottom: 1px solid var(--color-border); }
+.chip { display: inline-flex; align-items: center; gap: var(--space-1); padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3); border: 1px solid var(--color-border-strong); font-size: var(--text-sm); }
+.chip__remove { display: grid; place-items: center; width: 1.125rem; height: 1.125rem; padding: 0; border: 0; background: none; color: var(--color-text-tertiary); }
 .chip__remove svg.i { width: 0.8125rem; height: 0.8125rem; }
 @media (hover: hover) { .chip__remove:hover { background: var(--color-fill-strong); color: var(--color-text); } }
-.chip-field input { flex: 1; min-width: 9rem; border-color: transparent; background: none; }
+.chip-field input { flex: 1; min-width: 9rem; padding: 0; border-color: transparent; background: none; }
 
 /* ── Search fields ───────────────────────────────────────────────────────── */
-.search-field { position: relative; display: block; }
-.search-field svg.i { position: absolute; top: 50%; left: var(--space-4); color: var(--color-text-tertiary); pointer-events: none; translate: 0 -50%; }
-.search-field input { width: 100%; height: var(--control-height); padding-left: 2.75rem; border-color: transparent; border-radius: var(--radius-pill); box-shadow: var(--shadow-surface); }
-
-/* A compact filter beside a page title (Recruiters). */
-.search-pill { position: relative; display: inline-flex; align-items: center; width: 12.5rem; }
-.search-pill svg.i { position: absolute; left: var(--space-3); width: 0.875rem; height: 0.875rem; color: var(--color-text-tertiary); pointer-events: none; }
-.search-pill input { width: 100%; height: var(--control-height-sm); padding-left: 2rem; border-color: transparent; border-radius: var(--radius-pill); background: var(--color-fill); font-size: var(--text-sm); }
+/* Each fills the cell it is in: .search-field in a list's first row (Sent), .search-pill in the toolbar (Filter). */
+:is(.search-field, .search-pill) { position: relative; display: block; height: 100%; }
+:is(.search-field, .search-pill) svg.i { position: absolute; top: 50%; left: var(--pad); width: 1rem; height: 1rem; color: var(--color-text-secondary); pointer-events: none; translate: 0 -50%; }
+:is(.search-field, .search-pill) input { width: 100%; height: 100%; padding: 0 var(--space-3) 0 calc(var(--pad) + 1.75rem); border: 0; background: transparent; }
+:is(.search-field, .search-pill) input:focus { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+.search-pill { font-size: var(--text-md); }
 
 @media (width < 47.5rem) {
-  .field { grid-template-columns: 1fr; gap: var(--gap-tight); padding-block: var(--space-3); }
-  .field__label { font-size: var(--text-xs); letter-spacing: var(--tracking-small); }
-  .search-pill { order: 1; width: 100%; }   /* under the title and its buttons */
+  .field { grid-template-columns: 1fr; }
+  .field__label { padding-block: 0.5rem 0; border-right: 0; font-size: var(--text-xs); }
 }

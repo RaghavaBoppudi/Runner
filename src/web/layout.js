@@ -1,5 +1,5 @@
 // The frame around every dashboard page: the sidebar, the attention banner, the activity heatmap (at the bottom, so the
-// jobs come first; Home has its own place for it), the status line, and the floating "new email from a JD" button.
+// jobs come first; Home has its own place for it), and the status line.
 //
 // Calm by design: nothing in the frame moves or counts. Anything that needs you (mail not connected, sending paused,
 // a failed send) is said once, in the banner, with a link to where it is fixed.
@@ -14,7 +14,6 @@ import { SECTIONS, sidebar } from './components/sidebar.js';
 import { hasStatusLine, statusLine } from './components/status-line.js';
 import { documentHead } from './document.js';
 import { esc, plural } from './html.js';
-import { icon } from './icons.js';
 import { counts } from './queries.js';
 
 const isSection = (page) => SECTIONS.some((s) => s.page === page);
@@ -63,7 +62,6 @@ ${attention.length ? `<div class="banner" role="status">${attention.join('')}</d
 ${isSection(page) ? `<footer class="app-footer">${activityHeatmap()}</footer>` : ''}
 </div></main>
 ${hasStatusLine(body) ? '' : statusLine()}
-<button type="button" class="fab" data-open-paste aria-label="New email from a job description" title="New email from a job description (or paste one anywhere)">${icon('pen')}</button>
 ${script ? `<script type="module" src="/static/js/pages/${script}.js"></script>` : ''}
 </body>
 </html>`;

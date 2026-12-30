@@ -1,0 +1,10 @@
+/* New email and the places in the sidebar: the accent sweeps in from the left under the pointer and back out after it, as
+ * the edge of a lane on Home does. The page you are on stays filled. */
+.sweep { position: relative; isolation: isolate; overflow: clip; }
+.sweep::before { content: ''; position: absolute; z-index: -1; inset: 0; background: var(--color-accent); scale: 0 1; transform-origin: left; transition: scale var(--duration-medium) var(--ease-emphasized); }
+.sweep:is(:focus-visible, [aria-current="page"]) { color: var(--color-on-accent); }
+.sweep:is(:focus-visible, [aria-current="page"])::before { scale: 1; }
+@media (hover: hover) {
+  .sweep:hover:not(:disabled) { color: var(--color-on-accent); text-decoration: none; }
+  .sweep:hover:not(:disabled)::before { scale: 1; }
+}

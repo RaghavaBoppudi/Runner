@@ -8,6 +8,7 @@ import { dataSheet } from '../components/data-sheet.js';
 import { mailTools } from '../components/page-tools.js';
 import { statusLine } from '../components/status-line.js';
 import { tableFilter } from '../components/table-filter.js';
+import { pageTitle, toolbar } from '../components/toolbar.js';
 import { fmtN, shortWhen, telHref } from '../format.js';
 import { esc } from '../html.js';
 import { recruiterDetails, recruiterRoster } from '../queries.js';
@@ -34,16 +35,15 @@ export function recruitersPage() {
     const places = told.get(addr) ?? [];
     const { name, phone } = details.get(addr);
     return `<tr data-href="${recruiterHref(addr)}">
-  <td class="rec-col--name"><a class="data-sheet__strong" href="${recruiterHref(addr)}">${esc(name || addr.split('@')[0])}</a>${status ? `<span class="data-sheet__sub">${esc(VENDOR_STATUSES[status.status])}</span>` : ''}</td>
-  <td class="rec-col--email"><a href="${recruiterHref(addr)}">${esc(addr)}</a></td>
-  <td class="rec-col--places">${places.length ? places.map(esc).join('<br>') : '<span class="data-sheet__none">–</span>'}</td>
+  <td><a class="data-sheet__strong" href="${recruiterHref(addr)}">${esc(name || addr.split('@')[0])}</a>${status ? `<span class="data-sheet__sub">${esc(VENDOR_STATUSES[status.status])}</span>` : ''}</td>
+  <td><a href="${recruiterHref(addr)}">${esc(addr)}</a></td>
+  <td>${places.length ? places.map(esc).join('<br>') : '<span class="data-sheet__none">–</span>'}</td>
   <td class="nowrap">${phone ? `<a href="${telHref(phone)}">${esc(phone)}</a><span hidden>${phone.replace(/\D/g, '')}</span>` : '<span class="data-sheet__none">–</span>'}</td>
 </tr>`;
   }).join('');
-  return `<header class="page-head">
-  <div class="toolbar"><h1 class="page-title">Recruiters</h1>${statusLine()}${filter}${mailTools()}${[...details.values()].some((d) => d.phone) ? '<a class="btn btn--small" href="/export/recruiters.csv" title="Name, email and phone of every recruiter with a phone number. Nothing else, never a location.">Export</a>' : ''}</div>
-  <p class="page-head__summary" data-from-gmail>${auditSummary(people.length)}</p>
-</header>
-${rows ? dataSheet({ id: 'recruiter-list', head: ['Recruiter', 'Email', ['Location mentioned', 'Where you told them you live'], 'Phone'], body: rows })
-    : '<p class="muted">No recruiters yet. They appear after your first send, or once Runner has read your Gmail.</p>'}`;
+  const exportLink = [...details.values()].some((d) => d.phone) ? '<a class="btn" href="/export/recruiters.csv" title="Name, email and phone of every recruiter with a phone number. Nothing else, never a location.">Export</a>' : '';
+  return `${toolbar(pageTitle('Recruiters'), statusLine() + filter + mailTools() + exportLink)}
+<p class="page-summary" data-from-gmail>${auditSummary(people.length)}</p>
+${rows ? dataSheet({ id: 'recruiter-list', head: ['Recruiter', 'Email', ['Location mentioned', 'Where you told them you live'], 'Phone'], columns: [3, 4, 3, 2], body: rows })
+    : '<p class="page-empty">No recruiters yet. They appear after your first send, or once Runner has read your Gmail.</p>'}`;
 }

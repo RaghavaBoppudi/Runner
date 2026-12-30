@@ -22,8 +22,23 @@ test('conversation: a recruiter who has written to you gets the warning first, w
     .run('maya@northwind-talent.com', now());
   const html = draftView(...draft('maya@northwind-talent.com'));
   assert.equal(firstBox(html), 'talked');
-  assert.match(html, /Already in a conversation with this recruiter/);
+  assert.match(html, /Already in a conversation/);
   assert.match(html, /Open in Gmail/);
+  assert.match(html, /Their latest email/);   // found before Runner kept the latest reply
+});
+
+test('conversation: the warning shows the latest reply, who wrote it and when', () => {
+  const save = db.prepare(`INSERT INTO conversations (address, count, last_at, subject, message_id, checked_at, latest_at, latest_mine, latest_name, latest_text, latest_id)
+                           VALUES (?, 1, '2026-12-01 09:30:00', 'Re: ML Engineer', '<theirs@x>', ?, ?, ?, ?, ?, '<latest@x>')`);
+  save.run('theirs@latest-staffing.com', now(), now(), 0, 'Maya Rao', 'Can you talk at 3 <today>?');
+  save.run('mine@latest-staffing.com', now(), now(), 1, 'Jane Doe', 'Yes, 3 works.');
+  const theirs = draftView(...draft('theirs@latest-staffing.com'));
+  assert.match(theirs, /Latest reply from Maya Rao/);
+  assert.match(theirs, /Can you talk at 3 &lt;today&gt;\?/);
+  assert.match(theirs, / · today</);
+  assert.match(theirs, /latest%40x/);
+  const mine = draftView(...draft('mine@latest-staffing.com'));
+  assert.match(mine, /Latest reply from you/);
 });
 
 test('conversation: checked and nothing found, or never checked: no warning', () => {
@@ -67,7 +82,7 @@ test('summary: the same job to the same address leads with stop, and it really w
   assert.equal(resolveForSend(app, job).kind, 'repost');
   const html = draftView(app, job);
   assert.equal(levelOf(html), 'stop');
-  assert.match(html, /You already sent them this job/);
+  assert.match(html, /Sent them this job/);
   // Sending it again by choice: past the repost check, the daily limit is what holds it.
   const again = { ...app, override_repost: 1 };
   assert.equal(resolveForSend(again, job).kind, 'same_day');
@@ -82,11 +97,28 @@ test('summary: a blocked recruiter is stopped even though no other notice says s
 });
 
 // ── Which resume went out ──
-const leadOf = (html) => /check__item--lead[\s\S]*?check__title">([\s\S]*?)<\/span><span class="check__next/.exec(html)?.[1].replace(/<[^>]+>/g, '');
 
 test('resume: a warning about an earlier email names the file it carried', () => {
   sentEarlier('files.calm@gmail.com');
-  assert.match(leadOf(draftView(...waiting('files.calm@gmail.com'))), /You already sent them this job today - ml\.docx$/);
+  const html = draftView(...waiting('files.calm@gmail.com'));
+  assert.match(html, /Sent them this job today/);
+  assert.match(html, /check__email-what">ml\.docx/);
+});
+
+test('summary: under the top title only the address and resume; the rest is behind the arrow', () => {
+  sentEarlier('summary.calm@gmail.com', 2);
+  const html = draftView(...waiting('summary.calm@gmail.com'));
+  const lead = html.slice(html.indexOf('check__item--lead'), html.indexOf('</section>', html.indexOf('check__item--lead')));
+  assert.match(lead, /<span class="check__next check__next--email"[^>]*><span>summary\.calm@gmail\.com - ml\.docx<\/span><\/span>/);
+  assert.match(lead, /<details class="check__details">/);
+  assert.ok(lead.indexOf('</summary>') < lead.indexOf('Sent to summary.calm@gmail.com'));
+});
+
+test('details: the top warning lists the address, date and resume of the earlier email', () => {
+  sentEarlier('details.calm@gmail.com', 2);
+  const html = draftView(...waiting('details.calm@gmail.com'));
+  assert.match(html, /Sent to details\.calm@gmail\.com<\/span><span class="check__message-when">[^<]*\d:\d\d [AP]M · (?:today|yesterday)</);
+  assert.match(html, /check__email-what">ml\.docx · /);
 });
 
 test('resume: the same job through another recruiter names the file, even when that email is listed elsewhere', () => {
@@ -115,6 +147,6 @@ test('a pasted job already sent to this recruiter says when, using the latest se
   const posting = { ...job, source: 'nvoids', recruiter_email: to, jd_text: jd };
   // repost off: a job this alike is otherwise explained by the repost notice.
   const notice = draftNotices(app, posting, { ...noticeFacts(app, posting), repost: null }).find((x) => x.key === 'manual');
-  assert.equal(notice.title, 'You already sent this job to this recruiter');
-  assert.equal(notice.next, `Sent on ${sentAt[1].toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}.`);
+  assert.equal(notice.title, 'Sent to this recruiter');
+  assert.equal(notice.rows[0].sent_at, fmtLocal(sentAt[1]));
 });

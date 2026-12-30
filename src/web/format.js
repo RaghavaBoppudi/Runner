@@ -21,6 +21,15 @@ export function shortWhen(ts) {
   return Number.isNaN(d.getTime()) ? '' : SHORT.format(d);
 }
 
+/** "Dec 3, 1:32 PM · 2 days ago" (with the year once it is another one), or '' for a missing or unreadable time. */
+export function whenAgo(ts) {
+  const d = parseLocal(ts), today = new Date();
+  if (Number.isNaN(d.getTime())) return '';
+  const days = Math.max(0, Math.round((new Date(today).setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 86_400_000));
+  const since = days === 0 ? 'today' : days === 1 ? 'yesterday' : days < 60 ? `${days} days ago` : `${Math.round(days / 30.4)} months ago`;
+  return `${d.getFullYear() === today.getFullYear() ? SHORT.format(d) : DAY.format(d)} · ${since}`;
+}
+
 /** "Dec 3" for a local timestamp or a Date. */
 export const monthDay = (when) => MONTH_DAY.format(when instanceof Date ? when : parseLocal(when));
 

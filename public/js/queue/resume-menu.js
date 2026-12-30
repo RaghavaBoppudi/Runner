@@ -46,7 +46,7 @@ document.addEventListener('change', async (event) => {
     const keywordCount = card.querySelector('.js-keyword-count');
     if (keywordCount) keywordCount.textContent = `${v.found} found, ${v.missing} missing`;
     const score = card.querySelector('[data-score]');
-    if (score) score.textContent = `${v.score}% match`;
+    if (score) score.textContent = v.score;
     const notices = card.querySelector('.notices');
     if (notices) { notices.innerHTML = v.notices; notices.hidden = !v.notices; }
     const actions = card.querySelector('.draft__actions');

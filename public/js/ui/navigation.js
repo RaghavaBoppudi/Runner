@@ -1,7 +1,7 @@
 // Small navigation behaviours every page shares.
 import { closest, plainClick } from '../core/dom.js';
 
-// A pressed section is marked as the current one at once, and stays so while its page loads. Otherwise its pill lights up on
+// A pressed section is marked as the current one at once, and stays so while its page loads. Otherwise its highlight lights up on
 // the press, fades on release and lights up again with the new page, which looks like a double click.
 const currentTab = document.querySelector('a.sidebar__item[aria-current="page"]');
 function markTab(tab) {

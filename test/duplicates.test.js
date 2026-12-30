@@ -95,7 +95,7 @@ test('drafts: a reworded job already sent through another recruiter is worth a c
   email('lee@vendor-one.example', { status: 'sent', jd: `Client role in Austin. ${JD}` });
   const notice = draftNotices(...email('sam@vendor-two.example')).find((n) => n.key === 'jd');
   assert.equal(notice.level, 'check');
-  assert.match(notice.title, /likely already sent this job through another recruiter/);
+  assert.match(notice.title, /Likely sent through another recruiter/);
   assert.deepEqual(notice.resumes, ['ml.docx']);
 });
 
@@ -106,7 +106,7 @@ test('drafts: a similar draft from another recruiter is a note that opens it in 
   assert.equal(draftNotices(...mine).find((n) => n.key === 'waiting').level, 'note');
   assert.match(draftView(...mine), new RegExp(`/queue\\?open=${other.id}"`));
   dice({ company: 'Vendor Three', status: 'applied_site' });
-  assert.match(draftNotices(...mine).find((n) => n.key === 'dice').title, /applied to this job on Dice, through Vendor Three/);
+  assert.match(draftNotices(...mine).find((n) => n.key === 'dice').title, /applied on Dice, through Vendor Three/);
 });
 
 test('drafts: a different job says nothing', () => {

@@ -2,16 +2,15 @@
 // first send to today. Columns are weeks (Sunday at the top), oldest on the left. Intensity is relative to the busiest
 // day, in four steps, the way GitHub buckets its own graph, so one very heavy day doesn't wash every other day out.
 //
-// The grid is centred at the foot of the page and grows as history piles up; once it is wider than its place it scrolls,
-// opening on the newest week (public/js/ui/activity-heatmap.js). Picking a day shows its count below the grid without a
+// The grid starts on the same column at the foot of every page and grows as history piles up; once it is wider than its place it scrolls,
+// opening on the newest week (public/js/ui/activity-heatmap.js). Picking a day shows its count beside the grid without a
 // round trip: each day's numbers are on its button.
 import { db } from '../../core/db.js';
 import { fmtLocal } from '../../core/time.js';
-import { dayLabel, fmtN, ymd } from '../format.js';
+import { dayLabel, fmtN, monthDay, ymd } from '../format.js';
 import { EL, action, esc, plural } from '../html.js';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const WEEKDAYS = ['', 'Mon', '', 'Wed', '', 'Fri', ''];
 
 /** Every day from the Sunday before the first send through today, with that day's send count. */
 function dailySends() {
@@ -54,20 +53,20 @@ export function activityHeatmap() {
     const label = `${plural(d.n, 'application')} sent on ${dayLabel(d.date)}`;
     return `<button type="button" class="activity__day" data-level="${level(d.n)}" aria-pressed="false" aria-label="${esc(label)}" title="${esc(label)}" ${action('pickActivityDay', EL)}></button>`;
   };
-  const summary = `${fmtN(total)} ${total === 1 ? 'application' : 'applications'} sent since ${dayLabel(days[0].date)}`;
+  const summary = `${fmtN(total)} sent since ${monthDay(`${days[0].date} 00:00:00`)}`;
 
   return `<section class="activity" aria-label="Activity">
-  <p class="visually-hidden">${esc(summary)}</p>
+  <div class="activity__about">
+    <h2 class="activity__title">Activity</h2>
+    <p class="activity__summary">${esc(summary)}</p>
+    <p class="activity__detail" aria-live="polite"></p>
+    <span class="activity__legend" aria-hidden="true">Less ${[0, 1, 2, 3, 4].map((l) => `<i class="activity__swatch" data-level="${l}"></i>`).join('')} More</span>
+  </div>
   <div class="activity__scroller">
     <div class="activity__graph">
       <div class="activity__months" aria-hidden="true">${monthLabels(weeks).map((m) => `<span>${m}</span>`).join('')}</div>
-      <div class="activity__weekdays" aria-hidden="true">${WEEKDAYS.map((d) => `<span>${d}</span>`).join('')}</div>
       <div class="activity__weeks">${weeks.map((w) => `<div class="activity__week">${w.map(cell).join('')}</div>`).join('')}</div>
     </div>
-  </div>
-  <div class="activity__footer">
-    <p class="activity__detail" aria-live="polite"></p>
-    <span class="activity__legend" aria-hidden="true">Less ${[0, 1, 2, 3, 4].map((l) => `<i class="activity__swatch" data-level="${l}"></i>`).join('')} More</span>
   </div>
 </section>`;
 }

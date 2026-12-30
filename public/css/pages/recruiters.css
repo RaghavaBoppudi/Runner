@@ -1,7 +1,8 @@
-/* Recruiters: column widths for the list's data sheet (css/components/data-sheet.css); then one recruiter's page. */
-.data-sheet .rec-col--name { min-width: 10rem; max-width: 16rem; }
-.data-sheet .rec-col--email { min-width: 14rem; max-width: 20rem; overflow-wrap: anywhere; }
-.data-sheet .rec-col--places { min-width: 10rem; max-width: 16rem; }
-
-.recruiter > .stack { margin-top: var(--gap-section); }
-
+/* One recruiter's page: who they are, then a group of rows for each thing Runner knows or you can set. */
+.recruiter { --label: calc(100% / 6); }
+.recruiter__head { padding: 0.75rem var(--pad) 0.6875rem; border-bottom: 1px solid var(--color-border); }
+.recruiter__head .page-title { font-size: var(--text-3xl); word-spacing: var(--word-tight); line-height: var(--row); }
+.recruiter__head .lede { color: var(--color-text-secondary); font-size: var(--text-base); line-height: 1.5rem; }
+/* Facts in one line of plain words, a bar between them. */
+.facts { display: flex; flex-wrap: wrap; margin-top: var(--space-2); color: var(--color-text-secondary); font-size: var(--text-xs); line-height: 1.5rem; }
+.facts > * + *::before { content: "·"; margin-inline: var(--space-2); }

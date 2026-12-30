@@ -1,27 +1,26 @@
-/* A page of panes (Settings, Boards): the names on the left, the open pane beside them, which takes the rest
- * of the page. */
-.panes { display: grid; grid-template-columns: 11rem minmax(0, 1fr); align-items: start; gap: var(--gap-section) var(--space-7); }
-.panes > .panes__head { grid-column: 1 / -1; margin-bottom: 0; }
+/* A page of panes (Settings, Boards): the names on the left, two columns wide, and the open pane in the other ten. */
+.panes { display: grid; grid-template-columns: var(--grid); align-items: stretch; min-height: calc(100dvh - var(--above) - var(--row)); }
 
-.panes__nav { position: sticky; top: calc(var(--frame) + var(--gap-section)); display: flex; flex-direction: column; gap: 2px; margin-left: calc(-1 * var(--space-3)); }
-.panes__link { display: flex; align-items: center; gap: var(--space-3); min-height: var(--control-height); padding: 0 var(--space-3); border-radius: var(--radius-md); color: var(--color-text-secondary); font-size: var(--text-md); white-space: nowrap; transition: background-color var(--duration-fast), color var(--duration-fast); }
+.panes__nav { grid-column: span 2; border-right: 1px solid var(--color-border); }
+.panes__link { display: flex; align-items: center; gap: var(--space-3); height: var(--row); padding: 0 var(--pad); border-bottom: 1px solid var(--color-border); color: var(--color-text-secondary); font-size: var(--text-md); font-weight: 500; white-space: nowrap; transition: background-color var(--duration-fast), color var(--duration-fast); }
 .panes__link svg.i { width: 1rem; height: 1rem; }
-@media (hover: hover) { .panes__link:hover { color: var(--color-text); text-decoration: none; } }
-.panes__link:active { background: var(--color-fill); transition-duration: var(--duration-press); }
-.panes__link[aria-current] { background: var(--color-fill); color: var(--color-text); }
-.panes__count { margin-left: auto; color: var(--color-text-tertiary); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.panes__link:focus-visible { outline-offset: -2px; }
+@media (hover: hover) { .panes__link:hover { background: var(--color-fill); color: var(--color-text); text-decoration: none; } }
+.panes__link:active { background: var(--color-fill-press); transition-duration: var(--duration-press); }
+.panes__link[aria-current] { background: var(--color-selected); color: var(--color-text); }
+.panes__count { margin-left: auto; font-size: var(--text-xs); }
 
 /* One pane at a time: the one the address names, or the first. Opening one always starts at the top of the page. */
-.panes__pane { display: none; flex-direction: column; gap: var(--gap-section); scroll-margin-top: 100vh; }
+.panes__open { --label: 20%; grid-column: span 10; min-width: 0; }
+.panes__pane { display: none; flex-direction: column; scroll-margin-top: 100vh; }
 .panes__pane:target, .panes__open:not(:has(> :target)) > :first-child { display: flex; }
 
-.panes .settings-group__title + .settings-group__note { padding-top: 0; }
 /* A narrow window: a menu goes under its label, as the text fields do. */
 @media (width < 47.5rem) { .panes .setting:has(> .select) { flex-direction: column; align-items: stretch; gap: var(--space-2); } }
 
-@media (width < 56rem) {
-  /* No room for two columns: the names become one line above the pane and scroll sideways if they must. */
-  .panes { grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
-  .panes__nav { position: static; flex-direction: row; margin-inline: calc(-1 * var(--gutter)); padding-inline: var(--gutter); overflow-x: auto; scrollbar-width: none; }
-  .panes__link { flex: none; }
+@media (width < 64rem) {
+  /* No room for two columns: the names become one row above the pane and scroll sideways if they must. */
+  .panes { display: block; }
+  .panes__nav { display: flex; overflow-x: auto; border-right: 0; scrollbar-width: none; }
+  .panes__link { flex: none; border-right: 1px solid var(--color-border); }
 }

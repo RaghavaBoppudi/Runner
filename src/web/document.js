@@ -13,7 +13,7 @@ function applySavedTheme() {
   let mode = 'dark';
   try { if (localStorage.getItem('rv-theme') === 'light') mode = 'light'; } catch { /* storage blocked: dark */ }
   root.dataset.theme = mode;
-  if (mode === 'light') document.querySelector('meta[name="theme-color"]').content = '#e6e2de';
+  if (mode === 'light') document.querySelector('meta[name="theme-color"]').content = '#fbfaf8';
 }
 const THEME_SCRIPT = `(${applySavedTheme})();`;
 const sha256 = (text) => `'sha256-${createHash('sha256').update(text).digest('base64')}'`;
@@ -40,10 +40,11 @@ export const documentHead = ({ title, page = '', bodyData = {}, script = '/stati
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="color-scheme" content="dark light">
-<meta name="theme-color" content="#080707">
+<meta name="theme-color" content="#0d0c0b">
 <script>${THEME_SCRIPT}</script>
 <title>${esc(title)}</title>
 <link rel="stylesheet" href="/static/css/main.css">
+<script src="/static/js/ui/rows.js"></script>
 <link rel="icon" type="image/svg+xml" href="${runnerImage(runner, 'runner.svg')}">
 <link rel="alternate icon" type="image/png" sizes="32x32" href="${runnerImage(runner, 'favicon-32.png')}">
 <link rel="apple-touch-icon" href="${runnerImage(runner, 'apple-touch-icon.png')}">

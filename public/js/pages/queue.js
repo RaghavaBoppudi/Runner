@@ -2,13 +2,14 @@
 // straight to the next email, which was fetched ahead so it appears at once. ‹ › or the arrow keys step through the
 // list; Esc closes the drawer. Markup: src/web/pages/queue.js and src/web/components/draft.js.
 // The parts are in public/js/queue/: list.js (rows, filter, counts), stage.js (the open email), card-actions.js,
-// resume-menu.js, after-send.js (Undo, Stop, a hold after approving), bulk.js, fresh.js (new drafts) and steady.js.
+// resume-menu.js, after-send.js (Undo, Stop, a hold after approving), bulk.js, fresh.js (new drafts), message-size.js and steady.js.
 import { register } from '../core/actions.js';
 import { dialogOpen, typingIn } from '../core/dom.js';
 import { bulk, selectAllShown, toggleSelect } from '../queue/bulk.js';
 import { addToldLine, approveCard, cardAction, holdAction, saveTold } from '../queue/card-actions.js';
 import '../queue/fresh.js';
 import { filterBox, rowFor, visibleRows } from '../queue/list.js';
+import '../queue/message-size.js';
 import { uploadResume } from '../queue/resume-menu.js';
 import { drawer, fetchCard, move, openRow, params, showHtml, stage, updatePosition } from '../queue/stage.js';
 import { toastAction } from '../ui/toast.js';

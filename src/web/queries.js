@@ -71,4 +71,7 @@ export const recruiterDetails = (addresses) => new Map(DETAILS.all(JSON.stringif
 export const recruiterDetail = (address) => recruiterDetails([address]).get(address);
 
 /** The name a recruiter signs with, or ''. */
+/** The email that went out last: its posting's title and when. */
+export const lastSent = () => db.prepare(`SELECT j.title, a.sent_at FROM applications a JOIN jobs j ON j.id = a.job_id WHERE a.status = 'sent' ORDER BY a.sent_at DESC LIMIT 1`).get() ?? null;
+
 export const recruiterName = (address) => recruiterDetail(address).name;

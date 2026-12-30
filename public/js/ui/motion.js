@@ -58,8 +58,8 @@ function fold(details, open) {
   if (reducedMotion.matches || !summary) { details.classList.remove('is-closing'); details.open = open; return; }
 
   details.classList.toggle('is-closing', !open);
-  if (open) { details.open = true; fitWithin(details); }
-  const toHeight = open ? details.getBoundingClientRect().height : summary.getBoundingClientRect().height;
+  if (open) { details.open = true; fitWithin(details); details.dispatchEvent(new Event('fitrows', { bubbles: true })); }
+  const toHeight = open ? details.getBoundingClientRect().height : summary.getBoundingClientRect().height + details.offsetHeight - details.clientHeight;   // and the line under it
   details.style.overflow = 'hidden';
   const animation = details.animate({ height: [`${fromHeight}px`, `${toHeight}px`] }, { ...timing(), fill: 'forwards' });
   running.set(details, animation);

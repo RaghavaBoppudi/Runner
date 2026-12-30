@@ -12,6 +12,7 @@ import { dataSheet } from '../components/data-sheet.js';
 import { mailTools } from '../components/page-tools.js';
 import { statusLine } from '../components/status-line.js';
 import { tableFilter } from '../components/table-filter.js';
+import { pageTitle, toolbar } from '../components/toolbar.js';
 import { fmtN, shortWhen } from '../format.js';
 import { EL, esc, onChange } from '../html.js';
 import { recruiterHref } from './recruiter.js';
@@ -52,30 +53,30 @@ function row(r) {
   const what = r.docs_message_id ? 'your reply with your documents' : 'the RTR';
   return `<tr data-href="${recruiterHref(r.sender)}">
   ${td(esc(sheetDate(r.last_at)), 'nowrap')}
-  ${td(name, 'sub-col--name')}
-  ${td(`<a href="${recruiterHref(r.sender)}">${esc(r.sender)}</a>`, 'sub-col--email')}
-  <td class="data-sheet__input sub-col--phone"><input type="text" inputmode="tel" aria-label="Phone number" placeholder="Add" size="14" maxlength="40" autocomplete="off" value="${esc(r.phone)}" data-phone-of="${esc(r.sender)}" data-read="${esc(r.phone_read)}" ${onChange('saveSubmissionPhone', EL)}>${r.phone ? `<span hidden>${esc(r.phone)} ${r.phone.replace(/\D/g, '')}</span>` : ''}</td>
+  ${td(name)}
+  ${td(`<a href="${recruiterHref(r.sender)}">${esc(r.sender)}</a>`)}
+  <td class="data-sheet__input"><input type="text" inputmode="tel" aria-label="Phone number" placeholder="Add" size="14" maxlength="40" autocomplete="off" value="${esc(r.phone)}" data-phone-of="${esc(r.sender)}" data-read="${esc(r.phone_read)}" ${onChange('saveSubmissionPhone', EL)}>${r.phone ? `<span hidden>${esc(r.phone)} ${r.phone.replace(/\D/g, '')}</span>` : ''}</td>
   <td class="data-sheet__input"><input type="text" aria-label="IP / Client" placeholder="Add" size="10" maxlength="200" value="${esc(r.ip_client)}" ${onChange('saveSubmissionClient', r.id, EL)}></td>
-  ${td(role, 'sub-col--role')}
-  ${td(place && `<span${toldFrom ? ` title="${esc(toldFrom)}"` : ''}>${esc(place)}</span>`, 'sub-col--place')}
+  ${td(role)}
+  ${td(place && `<span${toldFrom ? ` title="${esc(toldFrom)}"` : ''}>${esc(place)}</span>`)}
   ${td(dl, 'nowrap')}
-  ${td(r.checked_at ? esc(r.status || 'RTR sent') : '<span class="data-sheet__none">Not checked yet</span>', 'sub-col--status')}
+  ${td(r.checked_at ? esc(r.status || 'RTR sent') : '<span class="data-sheet__none">Not checked yet</span>')}
   ${td(r.link_message_id ? `<a class="data-sheet__open" href="${esc(gmailLink(r.link_message_id))}" target="_blank" rel="noopener noreferrer" title="Opens ${what} in Gmail">Open</a>` : '', 'nowrap')}
 </tr>`;
 }
 
 const HEAD = ['Date', 'Name', 'Email', 'Phone Number', 'IP/Client', 'Role', 'Location', 'License used', 'Status', 'Thread'];
+const COLUMNS = [1, 1, 2, 1.5, 1, 1.5, 1, 1, 1, 1];   // of the page's twelve
 const TIPS = { Date: 'When the RTR came', 'Phone Number': 'Type or correct a number: it is saved for this recruiter everywhere. Clear it to go back to the one Runner read.', Location: 'Where the job is - where you told them you live', 'License used': 'The state on the driver\'s licence you sent, read on this Mac. Hover a state for the lines it was read from.',
   Thread: 'Your reply with your documents in Gmail (the RTR, if you didn\'t reply)' };
 
 export function submissionsPage() {
   const { rows, fromRecruiters } = submissionRows();
   const filter = tableFilter({ noun: 'submissions', table: 'submission-list', rows: rows.length });
-  return `<header class="page-head">
-  <div class="toolbar"><h1 class="page-title">Submissions</h1>${statusLine()}${filter}${mailTools()}${rows.length ? '<a class="btn btn--small" href="/export/submissions.csv" title="The same columns as this page, as a spreadsheet (CSV) you can paste into Google Sheets.">Export</a>' : ''}</div>
-  <p class="page-head__summary" data-from-gmail>${summary(rows, fromRecruiters)}</p>
-</header>
-${rows.length ? dataSheet({ id: 'submission-list', head: HEAD.map((h) => (TIPS[h] ? [h, TIPS[h]] : h)), body: rows.map(row).join('') }) : '<p class="muted">No RTRs yet. They appear as Runner reads your Gmail.</p>'}`;
+  const exportLink = rows.length ? '<a class="btn" href="/export/submissions.csv" title="The same columns as this page, as a spreadsheet (CSV) you can paste into Google Sheets.">Export</a>' : '';
+  return `${toolbar(pageTitle('Submissions'), statusLine() + filter + mailTools() + exportLink)}
+<p class="page-summary" data-from-gmail>${summary(rows, fromRecruiters)}</p>
+${rows.length ? dataSheet({ id: 'submission-list', head: HEAD.map((h) => (TIPS[h] ? [h, TIPS[h]] : h)), columns: COLUMNS, body: rows.map(row).join('') }) : '<p class="page-empty">No RTRs yet. They appear as Runner reads your Gmail.</p>'}`;
 }
 
 /** The spreadsheet: the page's columns, in its order. */

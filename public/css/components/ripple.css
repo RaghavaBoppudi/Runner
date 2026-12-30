@@ -1,15 +1,15 @@
-/* The press ripple: a light wave spreading from where a committing action was pressed (the primary buttons, such as
- * Approve, and the floating compose button). It is the app's only decorative motion. Only there: navigation, chips,
+/* The press ripple: a wave spreading from where a committing action was pressed (the primary buttons, such as
+ * Approve). With the lanes on Home sliding aside, it is the app's only decorative motion. Only there: navigation, chips,
  * rows and folds answer a press with a tint, never a wave. public/js/ui/press.js adds the wave on pointer down and
  * fades it on release. Reduce Motion: no wave at all. */
 
-:where(.btn--primary, .fab) { overflow: clip; }   /* both already isolate (buttons.css, layout.css) */
+:where(.btn--primary) { overflow: clip; }   /* already isolates (buttons.css) */
 
 .ripple {
   position: absolute;
   z-index: -1;   /* over the fill, under the label */
   border-radius: 50%;
-  background: #fff;
-  opacity: 0.32;
+  background: var(--color-on-accent);
+  opacity: 0.2;
   pointer-events: none;
 }

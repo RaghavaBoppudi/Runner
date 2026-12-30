@@ -4,16 +4,16 @@
 
 /* The root keeps the reader's own font size (16px by default), so 1rem is always that and every rem token means what
  * its comment says. Body text is set a step smaller on body, never on html: on html it would shrink 1rem itself and
- * with it every space, radius and control in the app. */
+ * with it every space and control in the app. */
 html {
   background: var(--color-page);
   color: var(--color-text);
-  font: 400 1rem / var(--leading-normal) var(--font-sans);
+  font: 400 1rem / var(--leading-normal) var(--font);
   -webkit-text-size-adjust: 100%;
   -webkit-font-smoothing: antialiased;
   /* No grey flash over a tapped control: every control shows its own pressed state instead. */
   -webkit-tap-highlight-color: transparent;
-  scroll-padding-top: calc(var(--frame) + var(--space-3));
+  scroll-padding-top: var(--row);
   scrollbar-color: var(--color-border-strong) transparent;
   /* Reserve the scrollbar's room on every page, short or long, so the layout never jumps sideways between them. */
   scrollbar-gutter: stable;
@@ -30,14 +30,16 @@ ul[role="list"], ol[role="list"] { padding: 0; list-style: none; }
 img, svg, video { max-width: 100%; }
 b, strong { font-weight: 600; }
 pre { font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
-code, kbd { font-family: var(--font-mono); font-size: 0.9em; }
+code, kbd { font-size: 0.9em; }
 [hidden] { display: none !important; }   /* the one !important: "hidden" must beat any display a component sets */
 
 a { color: var(--color-accent-text); text-decoration: none; }
+/* A link among text is the text's own colour, so it is underlined. */
+:where(.field, .field__value, .note, .setting__detail, .check__body, .jd, .recruiter__head, .lede) a:not(.btn, .check__email) { text-decoration: underline; text-decoration-color: var(--color-border-strong); text-underline-offset: 0.25em; }
 @media (hover: hover) { a:hover { text-decoration: underline; text-underline-offset: 0.15em; } }
 
 /* A ring for keyboard focus only: browsers match :focus-visible on Tab, not on a click or tap. */
-:focus-visible { outline: var(--focus-ring); outline-offset: 1px; }
+:focus-visible { outline: var(--focus-ring); outline-offset: -1px; }
 
 ::selection { background: color-mix(in srgb, var(--color-accent) 30%, transparent); }
 
@@ -49,19 +51,19 @@ svg.i {
   height: var(--icon-size);
   fill: none;
   stroke: currentcolor;
-  stroke-width: 1.75;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+  stroke-width: 1.5;
+  stroke-linecap: square;
+  stroke-linejoin: miter;
 }
+svg.i rect { rx: 0; ry: 0; }
 
 /* ── Form controls ───────────────────────────────────────────────────────── */
-button, input, select, textarea { font: inherit; color: inherit; }
+button, input, select, textarea { border-radius: 0; font: inherit; color: inherit; }
 button { cursor: pointer; }
 
 :where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]), select, textarea) {
   min-width: 0;
   border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-md);
   background: var(--color-surface);
   transition: border-color var(--duration-fast), background-color var(--duration-fast);
 }
@@ -84,8 +86,10 @@ textarea {
 :where(input, select, textarea):disabled { color: var(--color-text-secondary); }
 :where(input, textarea)[aria-invalid="true"] { border-color: var(--color-bad); }
 input[type="checkbox"], input[type="radio"] { width: 1rem; height: 1rem; margin: 0; accent-color: var(--color-accent); }
-/* Every search field is a capsule, like every button; text fields and text areas keep the rounded rectangle. */
-:where(input[type="search"]) { border-radius: var(--radius-pill); }
+/* A square check box, drawn here because the system's has round corners. */
+input[type="checkbox"]:not([role="switch"]) { appearance: none; border: 1px solid var(--color-border-strong); background: var(--color-page); cursor: pointer; }
+input[type="checkbox"]:not([role="switch"]):checked { border: 0; background: var(--color-accent); box-shadow: inset 0 0 0 3px var(--color-accent), inset 0 0 0 1rem var(--color-on-accent); }
+input[type="search"] { -webkit-appearance: none; appearance: none; }
 input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; }
 
 summary { list-style: none; cursor: pointer; }

@@ -7,6 +7,7 @@ import { escapeRegExp } from '../../text/patterns.js';
 import { emailView } from '../components/email.js';
 import { placeTag } from '../components/place-tag.js';
 import { sendMeters } from '../components/send-meters.js';
+import { pageTitle, toolbar } from '../components/toolbar.js';
 import { capitalize, cleanTitle, fmtN, shortWhen } from '../format.js';
 import { action, EL, esc } from '../html.js';
 import { icon } from '../icons.js';
@@ -117,14 +118,14 @@ function listCount(terms, rows, limit) {
 export function sentPage({ q = '', open = 0 } = {}) {
   const s = sentList({ q, open });
   const app = open ? getApp(open) : null;
-  return `<div class="toolbar"><h1 class="page-title">Sent</h1><a class="btn btn--small" href="/export/applications.csv">Export CSV</a></div>
+  return `${toolbar(pageTitle('Sent'), '<a class="btn" href="/export/applications.csv">Export CSV</a>')}
 <div class="reader" id="sent-reader"${app ? ` data-open="${app.id}"` : ''}>
 <div class="reader__list">
-  <label class="search-field">${icon('search')}<span class="visually-hidden">Search sent emails</span><input type="search" id="sent-search" value="${esc(s.query)}" placeholder="Search" title="Recruiter, address, company, subject, message or JD" autocomplete="off"></label>
-  <p class="reader__count" id="sent-count" role="status">${s.count}</p>
+  <div class="reader__bar"><label class="search-field">${icon('search')}<span class="visually-hidden">Search sent emails</span><input type="search" id="sent-search" value="${esc(s.query)}" placeholder="Search" title="Recruiter, address, company, subject, message or JD" autocomplete="off"></label>
+    <p class="reader__count" id="sent-count" role="status">${s.count}</p></div>
   <div class="list-rows reader__rows" id="sent-list" data-stamp="${esc(s.stamp)}">${s.list}</div>
 </div>
-<div class="reader__overview">${s.stats}<p class="muted">Pick an email to read it here.</p></div>
+<div class="reader__overview">${s.stats}<p class="page-empty">Pick an email to read it here.</p></div>
 <div class="reader__open">
   <button type="button" class="btn btn--icon reader__close" id="sent-close" aria-label="Close this email" title="Close (Esc)">${icon('close')}</button>
   <div id="sent-email">${app ? emailView(app, getJob(app.job_id)) : ''}</div>

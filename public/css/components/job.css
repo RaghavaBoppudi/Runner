@@ -1,22 +1,24 @@
-/* A posting and an email: the header (kicker, title, meta, warnings), the message, the job description. */
+/* A posting and an email: the header (title, meta), then a row per field, then the job description. */
 
-.job-header__kicker { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-bottom: var(--space-2); color: var(--color-text-secondary); font-size: var(--text-sm); }
-.job-header__title { font-size: var(--text-2xl); letter-spacing: var(--tracking-tight); overflow-wrap: anywhere; }
+/* Two rows of the grid high, and one more for each extra line of a long title. */
+.job-header { display: flex; border-bottom: 1px solid var(--color-border); }
+.job-header__what { flex: 1; min-width: 0; padding: 0.75rem var(--pad) 0.6875rem; }
+.job-header__title { font-size: var(--text-3xl); letter-spacing: -0.035em; word-spacing: var(--word-tight); line-height: var(--row); overflow-wrap: anywhere; }
 .job-header__title a { color: inherit; }
-.job-header__meta { margin-top: var(--gap-tight); color: var(--color-text-secondary); overflow-wrap: anywhere; }
+.job-header__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-4); min-height: 2rem; color: var(--color-text-secondary); font-size: var(--text-sm); line-height: 1.5rem; overflow-wrap: anywhere; }
 
-.jd { font-size: var(--text-md); line-height: 1.65; }
+.jd { font-size: var(--text-md); line-height: 1.5rem; }
 
 /* A sent email, read-only. */
-.email { display: flex; flex-direction: column; gap: var(--space-3); }
-.email__body { padding: var(--pad-surface); }
-.email__body pre { line-height: var(--leading-relaxed); }
+.email > .form { border-bottom: 0; }
+.email > .form > .field:last-child { border-bottom: 1px solid var(--color-border); }
+.email .field__value pre { line-height: 1.5rem; }
+.email > .note { padding: var(--pad-line); padding-inline: var(--pad); }
 
 /* A resume shown as a document. */
-.resume-document { max-width: 51.25rem; margin-top: var(--space-2); padding: var(--space-8) var(--space-8); border-radius: var(--radius-lg); background: var(--color-surface); box-shadow: var(--shadow-surface); line-height: var(--leading-relaxed); }
+.resume-document { max-width: 51.25rem; padding: var(--space-8) var(--pad); line-height: var(--leading-relaxed); }
 .resume-document img { max-width: 100%; }
 
-@media (width < 47.5rem) {
-  .job-header__title { font-size: 1.3125rem; }
-  .resume-document { padding: var(--space-5); }
-}
+@media (width < 100rem) { .reader__open .job-header__title { font-size: 1.75rem; } }
+@media (width < 72rem) { .job-header__title { font-size: 1.75rem; } }
+@media (width < 47.5rem) { .job-header__title { font-size: 1.3125rem; line-height: 1.75rem; } }

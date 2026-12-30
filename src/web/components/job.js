@@ -19,17 +19,15 @@ const jobMeta = (job) =>
   joinParts([job.company || job.recruiter_name, jobLocation(job) || 'Location not given', job.source === 'manual' ? 'pasted by you' : postedWhen(job), `#${job.id}`].map((p) => p && esc(p)));
 
 /**
- * The header of a draft or a sent email. kicker: tags above the title (already HTML). notices: warning boxes under it
- * (already HTML); pass null to leave the notices region out, '' to render it empty and hidden.
+ * The header of a draft or a sent email. kicker: tags before the meta line; lead: a cell on the title's left (both HTML).
  */
-export function jobHeader(job, { kicker = '', notices = null } = {}) {
+export function jobHeader(job, { kicker = '', lead = '' } = {}) {
   const title = titleWithoutPlace(cleanTitle(job.title), jobLocation(job));
-  const region = notices === null ? '' : `<div class="notices"${notices ? '' : ' hidden'}>${notices}</div>`;
   return `<header class="job-header">
-  ${kicker ? `<div class="job-header__kicker">${kicker}</div>` : ''}
-  <h2 class="job-header__title">${postingLink(job, { text: title })}</h2>
-  <p class="job-header__meta">${jobMeta(job)}</p>
-  ${region}
+  ${lead}<div class="job-header__what">
+    <h2 class="job-header__title">${postingLink(job, { text: title })}</h2>
+    <div class="job-header__meta">${kicker}<span>${jobMeta(job)}</span></div>
+  </div>
 </header>`;
 }
 
@@ -41,7 +39,7 @@ export const fold = ({ title, summary = '', open = false, body, className = '', 
 </details>`;
 
 export const jobDescription = (job, { open = false } = {}) =>
-  fold({ title: 'Job description', summary: 'The posting as it was read', open, body: `<pre class="jd">${esc(job.jd_text)}</pre>` });
+  fold({ title: 'Job description', summary: 'As it was posted', open, body: `<pre class="jd">${esc(job.jd_text)}</pre>` });
 
 const SITE_NAMES = { nvoids: 'Nvoids', dice: 'Dice' };
 

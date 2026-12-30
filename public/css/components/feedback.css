@@ -5,94 +5,93 @@
   align-items: center;
   height: var(--tag-height);
   padding: 0 var(--space-2);
-  border-radius: var(--radius-pill);
-  background: var(--color-fill);
+  border: 1px solid var(--color-border-strong);
   color: var(--color-text-secondary);
   font-size: var(--text-xs); letter-spacing: var(--tracking-small);
   font-weight: 500;
   white-space: nowrap;
 }
-.tag--bad { background: var(--color-bad-soft); color: var(--color-bad); }
+.tag--bad { border-color: currentcolor; color: var(--color-bad); }
 
 /* An error from the server, shown as sent. */
-.callout { padding: var(--space-3) var(--pad-surface); border-radius: var(--radius-md); background: var(--color-bad-soft); white-space: pre-line; }
+.callout { padding: var(--space-3) var(--pad); border: 1px solid var(--color-bad); background: var(--color-bad-soft); white-space: pre-line; }
 .note { margin-top: var(--space-3); color: var(--color-text-tertiary); font-size: var(--text-sm); overflow-wrap: anywhere; }
 
-/* ── Before you send: what Runner noticed about a draft, one card (src/web/components/notice.js) ─────────────── */
-/* The card is plain; only the icon carries the level's colour. The top line is larger and holds the one thing to do. */
-.notices { margin-top: var(--gap-section); }
-.check__item + .check__item { border-top: 1px solid var(--color-border); }
-.check__line { display: flex; align-items: center; gap: var(--space-3); min-height: var(--row-height-compact); padding: var(--space-2) var(--pad-surface); font-size: var(--text-md); }
+/* ── Before you send: what Runner noticed about a draft (src/web/components/notice.js) ─────────────── */
+/* A row of the grid each, level with the fields beside it (public/js/ui/rows.js keeps an open one to whole rows). Plain;
+ * only the icon carries the level's colour. The top one is larger and names the email it is about. What opens is text
+ * under the title's, with no box or line of its own. */
+.check { border-bottom: 0; }
+.check__item { border-bottom: 1px solid var(--color-border); }
+.check__line { display: flex; align-items: center; gap: var(--space-3); min-height: calc(var(--row) - 1px); padding: var(--pad-lines); padding-inline: var(--pad); font-size: var(--text-md); line-height: 1.25rem; }
 .check__text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.check__icon { margin-inline: 0.125rem; color: var(--level, var(--color-text-tertiary)); }
+.check__icon { width: 1.25rem; height: 1.25rem; color: var(--level, var(--color-text-tertiary)); }
 .check__item--stop { --level: var(--color-bad); }
 .check__item--check { --level: var(--color-warn); }
 .check__item--ok { --level: var(--color-ok); }
 .check__item--note .check__title { color: var(--color-text-secondary); }
-.check__item--lead .check__line { align-items: flex-start; padding-block: var(--space-4); }
-.check__item--lead .check__title { display: block; font-size: var(--text-lg); font-weight: 600; line-height: 1.3; }
-.check__item--lead .check__next { display: block; margin-top: var(--gap-tight); color: var(--color-text-secondary); font-size: var(--text-base); }
+.check__item--lead .check__title { display: block; font-size: var(--text-lg); font-weight: 600; line-height: 1.5rem; }
+.check__item--lead .check__next { display: block; color: var(--color-text-secondary); font-size: var(--text-sm); line-height: 1rem; white-space: pre-line; }
+/* An email always takes one line: a long address gives way, not the count after it. */
+.check__item--lead .check__next--email { display: flex; gap: 0.5em; font-size: var(--text-xs); white-space: nowrap; }
+.check__next--email > :first-child { overflow: hidden; text-overflow: ellipsis; }
 .check__resume { color: var(--color-text-secondary); font-weight: 400; }
-.check__item--lead .check__icon { width: 1.375rem; height: 1.375rem; margin-inline: 0; }
 .check__details > summary { transition: background-color var(--duration-fast); }
 @media (hover: hover) { .check__details > summary:hover { background: var(--color-surface-hover); } }
-.check__details > summary:focus-visible { outline-offset: -3px; border-radius: var(--radius-lg); }
-.check__chevron { color: var(--color-text-tertiary); transition: rotate var(--duration-medium) var(--ease-emphasized); }
+.check__details > summary:focus-visible { outline-offset: -2px; }
+.check__chevron { width: 1rem; height: 1rem; color: var(--color-text-secondary); transition: rotate var(--duration-medium) var(--ease-emphasized); }
 .check__details[open] .check__chevron { rotate: 180deg; }
-.check { overflow: hidden; }
-/* What opens starts on the text's column, past the icon. */
-.check__body { display: flex; flex-direction: column; gap: var(--space-2); padding: 0 var(--pad-surface) var(--space-4) calc(var(--pad-surface) + 1.375rem + var(--space-3)); color: var(--color-text-secondary); font-size: var(--text-md); }
-.check__item--lead > .notice__actions { padding: 0 var(--pad-surface) var(--space-4) calc(var(--pad-surface) + 1.375rem + var(--space-3)); }
+.check__body { display: flex; flex-direction: column; gap: var(--space-2); padding: 0.25rem var(--pad) 0.9375rem calc(var(--pad) + 2rem); color: var(--color-text-secondary); font-size: var(--text-md); line-height: 1.5rem; }
+/* The latest message of a conversation. */
+.check__message-head { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); font-size: var(--text-sm); }
+.check__message-who { color: var(--color-text); font-weight: 600; overflow-wrap: anywhere; }
+.check__message-when { color: var(--color-text-secondary); }
+.check__message-text { display: -webkit-box; overflow: hidden; max-width: 75ch; color: var(--color-text); font-size: var(--text-md); line-height: 1.5rem; white-space: pre-line; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 8; }
+.check__message-text--none { color: var(--color-text-secondary); }
 .check__body p { white-space: pre-line; overflow-wrap: anywhere; }
 .check__status { font-size: var(--text-sm); }
-.check__emails { margin-inline: calc(-1 * var(--space-3)); }
-.check__email { display: grid; grid-template-columns: 3.25rem minmax(0, 1fr); gap: var(--space-3); padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); color: var(--color-text); font-size: var(--text-sm); }
-@media (hover: hover) { .check__email:hover { background: var(--color-fill); text-decoration: none; } }
-.check__email:active { background: var(--color-fill-strong); }
-.check__day { color: var(--color-text-secondary); }
-.check__what { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
-.check__to { font-weight: 500; }
-.check__sub { color: var(--color-text-secondary); font-size: var(--text-xs); letter-spacing: var(--tracking-small); }
+/* The earlier emails a notice is about, one each. */
+.check__emails { display: flex; flex-direction: column; gap: var(--space-2); }
+.check__email { display: block; color: var(--color-text); }
+@media (hover: hover) { .check__email:hover { text-decoration: none; } .check__email:hover .check__message-who { text-decoration: underline; } }
+.check__email-what { display: block; color: var(--color-text-secondary); font-size: var(--text-md); overflow-wrap: anywhere; }
 
 /* A standalone message: the paste sheet's duplicate, the setup preview's note. */
-.notice { border-radius: var(--radius-lg); background: var(--color-fill); font-size: var(--text-md); }
+.notice { border: 1px solid var(--color-border-strong); font-size: var(--text-md); }
 .notice__title { font-weight: 600; overflow-wrap: anywhere; }
 .notice__note { margin-top: var(--space-1); color: var(--color-text-secondary); font-size: var(--text-sm); }
 .notice__actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.notice:has(> .notice__title) { margin-top: var(--space-4); padding: var(--space-3) var(--pad-surface); }
+.notice:has(> .notice__title) { margin-top: var(--space-4); padding: var(--space-3) var(--space-4); }
 .notice > .notice__actions { margin-top: var(--space-3); }
 /* Something to check before going on: a line of the level's colour down the side. */
-.notice--warn { border-radius: var(--radius-md); box-shadow: inset 3px 0 0 var(--color-warn); }
+.notice--warn { box-shadow: inset 3px 0 0 var(--color-warn); }
 
 /* ── Keywords: what a resume has and lacks ───────────────────────────────── */
-.keywords { font-size: var(--text-md); line-height: 1.9; }
-.keyword { display: inline-block; margin: 0 var(--space-1) var(--space-1) 0; padding: 0 var(--space-3); border-radius: var(--radius-pill); background: var(--color-fill); font-size: var(--text-sm); line-height: 1.6; }
-.keyword.is-found { background: var(--color-ok-soft); color: var(--color-ok); }
+.keywords { color: var(--color-text-secondary); font-size: var(--text-md); line-height: 2rem; }
+.keyword { display: inline-block; padding: 0 var(--space-2); border: 1px solid var(--color-border); color: var(--color-text-secondary); font-size: var(--text-xs); line-height: 1.375rem; vertical-align: middle; }
+.keyword + .keyword { margin-left: var(--space-1); }
+.keyword.is-found { border-color: var(--color-border-strong); color: var(--color-text); }
 
 /* ── Toast: one message at the bottom centre, with a button or two; and Save and Discard on Settings ───────── */
 :is(.toast, .save-bar) {
   position: fixed;
   z-index: var(--z-toast);
-  bottom: calc(var(--space-6) + env(safe-area-inset-bottom));
-  left: calc(50% + (var(--sidebar-width) - var(--frame)) / 2);   /* the middle of the page, not of the window */
+  bottom: calc(var(--row) + var(--space-6) + env(safe-area-inset-bottom));   /* clear of a draft's actions */
+  left: calc(50% + var(--sidebar-width) / 2);   /* the middle of the page, not of the window */
   display: flex;
   align-items: center;
   gap: var(--space-3);
   width: max-content;
   max-width: min(40rem, calc(100vw - var(--sidebar-width) - 2 * var(--space-4)));
-  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-5);
-  border-radius: var(--radius-pill);
-  background: var(--color-surface);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  background: var(--color-panel);
   box-shadow: var(--shadow-overlay);
   font-size: var(--text-md);
   translate: -50% 0;
 }
-.toast[role="alert"] { border-radius: var(--radius-lg); }
-.save-bar { z-index: var(--z-fab); }
-/* A narrow window has no room for both: the floating button steps aside for Save. */
-@media (width < 47.5rem) { body:has(.save-bar:not([hidden])) .fab { display: none; } }
+.save-bar { bottom: var(--space-6); z-index: var(--z-bar); }
 :is(.toast__text, .save-bar__text) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.toast[role="alert"] .toast__text::before { content: ""; display: inline-block; width: 0.5rem; height: 0.5rem; margin-right: var(--space-2); border-radius: 50%; background: var(--color-bad); vertical-align: 1px; }
+.toast[role="alert"] .toast__text::before { content: ""; display: inline-block; width: 0.5rem; height: 0.5rem; margin-right: var(--space-2); background: var(--color-bad); vertical-align: 1px; }
 
 /* The status line: progress and results (src/web/components/status-line.js). In a page's toolbar it takes the free room
  * between the title and the buttons, so nothing moves when it speaks. */
@@ -101,20 +100,20 @@
 .app-status__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .app-status__text:empty { display: none; }
 .app-status > .btn { flex: none; }
-.toolbar > .app-status { flex: 1 1 0; justify-content: flex-end; margin-right: var(--space-2); }
-/* Too little room beside the buttons: a line of its own under them. */
-@media (width < 75rem) { .toolbar > .app-status { flex: 1 0 100%; order: 2; justify-content: flex-start; margin-right: 0; } }
+.toolbar > .app-status { flex: 0 1 auto; max-width: 40%; padding-inline: var(--space-4); }
+@media (width < 47.5rem) { .toolbar > .app-status { flex: 1 0 100%; order: 2; max-width: none; } }
 
 /* A page without such buttons says it in its bottom corner. */
 body > .app-status {
   position: fixed;
-  z-index: var(--z-fab);
-  bottom: calc(var(--frame) + var(--space-5));
-  left: calc(var(--sidebar-width) + var(--gutter));
-  max-width: calc(100% - var(--sidebar-width) - 2 * var(--gutter) - 6rem);   /* clear of the floating button */
-  padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-pill);
-  background: var(--color-surface);
-  box-shadow: var(--shadow-overlay);
+  z-index: var(--z-bar);
+  bottom: 0;
+  left: var(--sidebar-width);
+  max-width: calc(100% - var(--sidebar-width));
+  min-height: var(--row);
+  padding: var(--space-2) var(--pad);
+  border: solid var(--color-border-strong);
+  border-width: 1px 1px 0 0;
+  background: var(--color-panel);
 }
-body:has(.save-bar:not([hidden])) > .app-status { bottom: calc(var(--frame) + 6rem); }   /* above Save */
+body:has(.save-bar:not([hidden])) > .app-status { bottom: calc(2 * var(--row)); }   /* above Save */

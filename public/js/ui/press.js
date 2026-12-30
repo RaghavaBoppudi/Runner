@@ -1,9 +1,9 @@
-// The press ripple on the filled controls (primary buttons, the floating button): a wave spreads from where the control
+// The press ripple on the filled controls (the primary buttons): a wave spreads from where the control
 // was pressed to its farthest corner, and fades once it is let go and has finished spreading. Its look is in ripple.css;
 // hover and the pressed colour are in the stylesheet alone. Reduce Motion: no ripple.
 import { closest, reducedMotion } from '../core/dom.js';
 
-const FILLED = '.btn--primary, .fab';
+const FILLED = '.btn--primary';
 const SPREAD = { duration: 450, easing: 'cubic-bezier(0.2, 0, 0, 1)' };
 const FADE = { duration: 300, easing: 'ease-out' };
 

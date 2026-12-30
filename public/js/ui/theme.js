@@ -6,7 +6,7 @@
 // first paint. Keep the two in step.
 
 const STORE_KEY = 'rv-theme';
-const THEME_COLOR = { light: '#e6e2de', dark: '#080707' };
+const THEME_COLOR = { light: '#fbfaf8', dark: '#0d0c0b' };
 const root = document.documentElement;
 
 function savedMode() {

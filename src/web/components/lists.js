@@ -1,6 +1,7 @@
 // Long lists that come a page at a time (Log, Postings, Sent history): the newest `step` rows, and Show Older adds the
 // next page, landing on the first new row (#at-N), so the page stays fast however much has piled up.
 import { esc } from '../html.js';
+import { pageTitle } from './toolbar.js';
 
 /** Rows to show for a ?limit= value: a multiple of step, at least one step, at most cap. */
 export const pageSize = (limit, step, cap) => Math.min(cap, Math.max(step, Math.round(Number(limit) / step) * step || step));
@@ -22,8 +23,8 @@ export const showOlder = (href, shown, step, noun) =>
 export const rowsCard = (rows, empty, { id = '' } = {}) =>
   `<div class="card rows"${id ? ` id="${id}"` : ''}>${rows || `<p class="muted rows__empty">${empty}</p>`}</div>`;
 
-/** A page title with controls on the right. */
-export const titleBar = (title, right = '') => `<div class="toolbar"><h1 class="page-title">${title}</h1>${right}</div>`;
+/** The second row of a page that opens with a Back link: its title, with controls on the right. */
+export const titleBar = (title, right = '') => `<div class="titlebar">${pageTitle(title)}${right}</div>`;
 
 /** One log entry. */
 export const eventRow = (e, anchor = '') => {

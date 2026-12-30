@@ -128,11 +128,12 @@ const needsFullSweep = () => !getState(STATE.sweptAt, '') || getState(STATE.read
 export const scanLocations = () => runSweep(needsFullSweep());
 
 // Recruiters with an email still waiting on you (Ready, Needs attention, Queued), not read in the last 30 min, or
-// never checked for a conversation (so the conversation check reaches every waiting recruiter on its first tick).
+// never checked for a conversation or for its latest reply (so both reach every waiting recruiter on the first ticks).
+const neverRead = (c) => !c || (c.count > 0 && !c.latest_at);
 function staleAddresses() {
   const cutoff = ago(SCAN_EVERY_MIN * MINUTE);
   return db.prepare(`SELECT DISTINCT lower(to_email) a FROM applications WHERE status IN ('draft','held','queued','failed')`).all()
-    .map(r => r.a).filter(a => a && (getState(`told_scan:${a}`, '') < cutoff || !conversationWith(a)));
+    .map(r => r.a).filter(a => a && (getState(`told_scan:${a}`, '') < cutoff || neverRead(conversationWith(a))));
 }
 
 export function startToldScanner() {

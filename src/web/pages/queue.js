@@ -12,6 +12,7 @@ import { isUploadId } from '../../matching/uploads.js';
 import { draftView, queuedView } from '../components/draft.js';
 import { postingTools } from '../components/page-tools.js';
 import { statusLine } from '../components/status-line.js';
+import { pageTitle, toolbar } from '../components/toolbar.js';
 import { age, cleanTitle, listedAt } from '../format.js';
 import { action, EL, esc, swapLabel } from '../html.js';
 import { icon } from '../icons.js';
@@ -103,18 +104,32 @@ function queueCard(app) {
 
 const EMPTY = '<div class="empty-state"><h2>All caught up</h2><p>Nothing waiting. Paste a job description anywhere to add one.</p></div>';
 
-export function queuePage({ open = 0 } = {}) {
+/** Every group of the list, in its order. */
+function draftGroups() {
   const rows = queueRows();
-  const groups = [
+  return [
     { kind: 'hot', label: `New · last ${config.priorityWindowMinutes} min`, list: rows.filter(isHot).sort(byMatch), always: true },
     { kind: 'attention', label: 'Needs attention', list: rows.filter((r) => r.status !== 'draft').sort(byMatch) },
     { kind: 'ready', label: 'Ready', list: rows.filter((r) => r.status === 'draft' && !isHot(r)).sort(byNewest), always: true },
     { kind: 'queued', label: 'Queued · in sending order', list: queuedInOrder().map((r, i) => ({ ...r, pos: i + 1 })) },
   ];
+}
+
+/** The drafts listed, in the order you step through them. */
+const inOrder = (groups) => groups.flatMap((g) => g.list.slice(0, LIST_LIMIT));
+
+/** The next draft waiting on you, for Home: { title, match }, or null. */
+export function nextDraft() {
+  const [first] = inOrder(draftGroups().filter((g) => g.kind !== 'queued'));
+  return first ? { title: cleanTitle(first.title), match: first.best_match_score ?? first.match_score } : null;
+}
+
+export function queuePage({ open = 0 } = {}) {
+  const groups = draftGroups();
 
   // The email that opens first (?open=id, else the top of the list) is drawn into the page, with its place in the list,
   // so the first paint is complete: nothing is fetched and dropped in afterwards.
-  const order = groups.flatMap((g) => g.list.slice(0, LIST_LIMIT));
+  const order = inOrder(groups);
   const first = getApp(open || order[0]?.id);
   const card = queueCard(first);
   const at = order.findIndex((r) => r.id === first?.id);
@@ -129,15 +144,11 @@ export function queuePage({ open = 0 } = {}) {
   };
 
   return `<div class="queue">
-  <div class="toolbar">
-    <h1 class="page-title">Drafts</h1>
-    ${statusLine()}
-    ${postingTools()}
-    <span class="queue__position" id="queue-position">${position}</span>
+  ${toolbar(pageTitle('Drafts'), `${statusLine()}${postingTools()}
     <button type="button" class="btn btn--icon" data-move="-1" aria-label="Previous draft" title="Previous draft"${at <= 0 ? ' disabled' : ''}>${icon('left')}</button>
+    <span class="queue__position" id="queue-position">${position}</span>
     <button type="button" class="btn btn--icon" data-move="1" aria-label="Next draft" title="Next draft"${at < 0 || at >= order.length - 1 ? ' disabled' : ''}>${icon('right')}</button>
-    <button type="button" class="btn" data-drawer-toggle aria-expanded="false" aria-controls="queue-drawer">${icon('list')}<span>All drafts</span></button>
-  </div>
+    <button type="button" class="btn" data-drawer-toggle aria-expanded="false" aria-controls="queue-drawer">${icon('list')}<span>All drafts</span></button>`)}
   <div class="queue__stage" id="queue-stage" aria-live="polite">${card || (order.length ? '' : EMPTY)}</div>
 </div>
 <div class="scrim" data-drawer-close></div>

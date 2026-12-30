@@ -1,43 +1,27 @@
-/* A list on the left and the picked item on the right (Sent). The list scrolls by itself and stays put while a long
- * email scrolls. [data-open] says an item is open; without it the right side shows an overview. */
-.reader { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: var(--space-7); }
+/* A list on the left and the picked item on the right (Sent), half the page each. The list scrolls by itself and stays
+ * put while a long email scrolls. [data-open] says an item is open; without it the right side shows an overview. */
+.reader { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
 
-/* It runs to the bottom of the window: the page's top inset, its title and the gap under it are what is above. */
-.reader__list {
-  position: sticky;
-  top: calc(var(--frame) + var(--gap-section));
-  display: flex;
-  flex-direction: column;
-  height: calc(100dvh - 2 * var(--frame) - var(--space-7) - var(--text-3xl) * var(--leading-tight) - var(--gap-section));
-  min-height: 20rem;
-  margin-left: calc(-1 * var(--space-3));   /* the rows' text on the page's text column, their highlight outside it */
-}
-.app-main:has(.banner) .reader__list { height: calc(100dvh - 2 * var(--frame) - var(--space-7) - var(--text-3xl) * var(--leading-tight) - 2 * var(--gap-section) - 2.75rem); }   /* a banner is above it too */
-.reader__list > .search-field { flex: none; margin-left: var(--space-3); }
-.reader__count { flex: none; padding: var(--space-3) var(--space-3) var(--space-2); color: var(--color-text-secondary); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
-.reader__rows { flex: 1; min-height: 0; gap: 2px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.reader__list { position: sticky; top: var(--row); display: flex; flex-direction: column; height: calc(100dvh - var(--above) - var(--row)); border-right: 1px solid var(--color-border); }
+.reader__bar { display: flex; flex: none; align-items: center; height: var(--row); border-bottom: 1px solid var(--color-border); }
+.reader__bar > .search-field { flex: 1; }
+.reader__count { flex: none; padding-right: var(--pad); color: var(--color-text-secondary); font-size: var(--text-xs); }
+.reader__rows { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 .reader__rows > * { flex: none; }
-.reader__rows .list-row { font-size: var(--text-md); }
-.reader__rows .list-row__title { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-.reader__rows .list-row__when { font-size: var(--text-xs); line-height: 1.75; }
 .reader__rows .list-row__status:empty { display: none; }
 .reader__rows .list-row:has(.list-row__status:empty) > .list-row__meta { grid-column: 1 / -1; }
-.reader__rows .list-row:has(.btn) > .list-row__status { grid-column: 1 / -1; justify-content: space-between; }
 
-.reader__overview { display: flex; flex-direction: column; gap: var(--gap-section); }
-.reader__open { position: relative; min-width: 0; }
-.reader__close { position: absolute; z-index: 1; top: calc(-1 * var(--space-2)); right: calc(-1 * var(--space-2)); }
-.reader__open .job-header__kicker { padding-right: var(--space-8); }   /* clear of Close */
+.reader__overview { min-width: 0; }
+.reader__open { --label: calc(100% / 3); position: relative; min-width: 0; min-height: calc(100dvh - var(--above) - var(--row)); }
+.reader__close { position: absolute; z-index: 1; top: 0; right: 0; width: var(--column); height: calc(var(--row) - 1px); border: 0; background: var(--color-page); }
+.reader__open .job-header__what { padding-right: calc(var(--column) + var(--space-2)); }   /* clear of Close */
 .reader[data-open] > .reader__overview, .reader:not([data-open]) > .reader__open { display: none; }
 
-/* Half of a smaller window is too narrow to read an email in: the list gives way. */
-@media (width < 75rem) { .reader { grid-template-columns: 19rem minmax(0, 1fr); } }
-
-@media (width < 56rem) {
+@media (width < 64rem) {
   /* No room for both: the list, and in its place the email you pick, until you close it. */
-  .reader { grid-template-columns: minmax(0, 1fr); gap: var(--gap-section); }
-  .reader__list { position: static; order: 1; min-height: 0; }
-  .reader__list, .app-main:has(.banner) .reader__list { height: auto; }
+  .reader { grid-template-columns: minmax(0, 1fr); }
+  .reader__list { position: static; order: 1; height: auto; border-right: 0; }
   .reader__rows { overflow: visible; }
-  .reader__overview > .muted, .reader[data-open] > .reader__list { display: none; }
+  .reader__open { --label: calc(100% / 6); }
+  .reader__overview > .page-empty, .reader[data-open] > .reader__list { display: none; }
 }
